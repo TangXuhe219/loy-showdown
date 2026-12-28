@@ -73,7 +73,7 @@ impl SkillEffectHandler {
                 .current_skill_choice
                 .clone()
                 .unwrap_or_else(|| "light".to_string());
-            let mut ctx = EngineContext::new_status(state, attacker_idx);
+            let mut ctx = EngineContext::new_status(state, attacker_idx).with_rules(&registry.rules);
             if effect.is_choice_skill() {
                 effect.apply_status_effect_with_choice(
                     &mut ctx,
@@ -744,7 +744,7 @@ impl SkillEffectHandler {
                 .current_skill_choice
                 .clone()
                 .unwrap_or_else(|| "light".to_string());
-            let mut ctx = EngineContext::new(state, attacker_idx, defender_idx);
+            let mut ctx = EngineContext::new(state, attacker_idx, defender_idx).with_rules(&registry.rules);
             ctx.set_actual_damage(result.actual_damage);
             if effect.is_choice_skill() {
                 effect.apply_after_damage_with_choice(
@@ -1034,7 +1034,7 @@ impl SkillEffectHandler {
                 .current_skill_choice
                 .clone()
                 .unwrap_or_else(|| "light".to_string());
-            let mut ctx = EngineContext::new(state, attacker_idx, defender_idx);
+            let mut ctx = EngineContext::new(state, attacker_idx, defender_idx).with_rules(&registry.rules);
             if effect.is_choice_skill() {
                 effect.apply_on_counter_success_with_choice(
                     &mut ctx,
@@ -1078,7 +1078,7 @@ impl SkillEffectHandler {
         skill: &BattleSkillSpec,
     ) {
         if let Some(effect) = registry.resolve(&skill.name) {
-            let mut ctx = EngineContext::new(state, attacker_idx, defender_idx);
+            let mut ctx = EngineContext::new(state, attacker_idx, defender_idx).with_rules(&registry.rules);
             effect.apply_on_counter_success_pre_damage(&mut ctx, attacker_idx, defender_idx, skill);
         }
     }
@@ -1093,7 +1093,7 @@ impl SkillEffectHandler {
         counter_success: bool,
     ) {
         if let Some(effect) = registry.resolve(&skill.name) {
-            let mut ctx = EngineContext::new(state, attacker_idx, defender_idx);
+            let mut ctx = EngineContext::new(state, attacker_idx, defender_idx).with_rules(&registry.rules);
             effect.refresh_after_status_skill_used(
                 &mut ctx,
                 attacker_idx,
@@ -1121,7 +1121,7 @@ impl SkillEffectHandler {
     ) {
         // 尝试通过 registry 调度
         if let Some(effect) = registry.resolve(&skill.name) {
-            let mut ctx = EngineContext::new(state, attacker_idx, defender_idx);
+            let mut ctx = EngineContext::new(state, attacker_idx, defender_idx).with_rules(&registry.rules);
             effect.apply_on_defeat_enemy(&mut ctx, attacker_idx, defender_idx, skill, result);
             return;
         }

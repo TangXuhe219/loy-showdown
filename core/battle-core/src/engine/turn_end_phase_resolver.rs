@@ -1236,6 +1236,54 @@ mod tests {
     }
 
     #[test]
+    fn nested_contexts_keep_their_own_rules() {
+        use crate::abilities::{TraitAwareHooks, TraitRegistry};
+        use crate::engine::effect_context::EffectContext;
+        use crate::engine::skill_effect_handler::SkillEffectHandler;
+        use crate::models::battle_skill_spec::BattleSkillSpec;
+        use std::sync::Arc;
+
+        struct Probe;
+        impl crate::abilities::r#trait::Trait for Probe {
+            fn on_turn_end(&self, ctx: &mut dyn EffectContext, _: usize) {
+                assert_eq!(ctx.battle_rules().version(), Some("outer"));
+                let nested = engine_with_traits().with_rules(Arc::new(
+                    crate::balance::sample("inner", 4, "", 0.0, 0),
+                ));
+                assert_eq!(nested.rules().snow_freeze_stacks(), 4);
+                assert_eq!(ctx.snow_freeze_stacks(), 7);
+                ctx.add_log("outer-hook".into());
+            }
+        }
+        impl crate::abilities::skill_effect::SkillEffect for Probe {
+            fn apply_status_effect(&self, ctx: &mut dyn EffectContext, _: usize, _: &BattleSkillSpec) {
+                assert_eq!(ctx.battle_rules().version(), Some("outer"));
+                assert_eq!(ctx.snow_freeze_stacks(), 7);
+                ctx.add_log("outer-skill".into());
+            }
+        }
+        let hooks = || {
+            let mut registry = TraitRegistry::new();
+            registry.register("probe", Box::new(Probe));
+            Box::new(TraitAwareHooks::new(registry))
+        };
+        let mut engine = BattleEngine::new(
+            Some(hooks()),
+            Some(crate::engine::faint_handler::FaintHandler::new(hooks())),
+            |_, _| 1.0,
+        ).with_rules(Arc::new(crate::balance::sample("outer", 7, "", 0.0, 0)));
+        let mut state = create_test_state();
+        state.sides[0].current_pet_mut().spec.trait_name = Some("probe".into());
+        engine.ability_hooks.on_turn_end(&mut state, 0);
+        engine.faint_handler.ability_hooks.on_turn_end(&mut state, 0);
+        let skill = BattleSkillSpec::willpower_strike("probe".into(), "ice", 1, 1);
+        engine.skill_effect_registry.register(&skill.name, Box::new(Probe));
+        SkillEffectHandler::handle_status_effect(&mut state, &engine.skill_effect_registry, 0, &skill);
+        assert_eq!(state.log.iter().filter(|s| s.as_str() == "outer-hook").count(), 2);
+        assert!(state.log.iter().any(|s| s == "outer-skill"));
+    }
+
+    #[test]
     fn snow_preview_matches_weather_tick() {
         let engine = engine_with_traits();
         let mut base = create_test_state();

@@ -8,6 +8,7 @@ use crate::models::pet_battle_state::PetBattleState;
 /// 按特性名注册 [Trait] 实例，引擎通过 [resolve] 方法查询当前精灵的特性。
 /// 未注册的特性名回退到 None（由调用方决定默认行为）。
 pub struct TraitRegistry {
+    pub(crate) rules: std::sync::Arc<crate::balance::BattleRules>,
     traits: HashMap<String, Box<dyn Trait>>,
 }
 
@@ -15,6 +16,7 @@ impl TraitRegistry {
     /// 创建空的特性注册表。
     pub fn new() -> Self {
         Self {
+            rules: std::sync::Arc::new(crate::balance::BattleRules::UPSTREAM),
             traits: HashMap::new(),
         }
     }

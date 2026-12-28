@@ -97,8 +97,12 @@ impl TraitAwareHooks {
 }
 
 impl AbilityHooks for TraitAwareHooks {
+    fn bind_battle_rules(&mut self, rules: std::sync::Arc<crate::balance::BattleRules>) {
+        self.registry.rules = rules;
+    }
+
     fn on_turn_start(&self, state: &mut BattleState, side_idx: usize) {
-        self.on_turn_start_with_rules(state, side_idx, &crate::balance::BattleRules::UPSTREAM);
+        self.on_turn_start_with_rules(state, side_idx, &self.registry.rules);
     }
 
     fn on_turn_start_with_rules(
@@ -137,7 +141,7 @@ impl AbilityHooks for TraitAwareHooks {
         }
         // 1. 换入方自己的入场特性（所有入场类型都触发）
         if let Some(t) = self.trait_of(state, side_idx) {
-            let mut ctx = EngineContext::new_status(state, side_idx);
+            let mut ctx = EngineContext::new_status(state, side_idx).with_rules(&self.registry.rules);
             t.on_switch_in(&mut ctx, side_idx, pet_idx, entry_type);
         }
         // 0.5 骰子账本 upsert：入场特性已把掷点写入 POINTS_KEY（「游戏的本质」
@@ -207,7 +211,7 @@ impl AbilityHooks for TraitAwareHooks {
         if entry_type == EntryType::Active {
             let opponent_idx = 1 - side_idx;
             if let Some(t) = self.trait_of(state, opponent_idx) {
-                let mut ctx = EngineContext::new_status(state, opponent_idx);
+                let mut ctx = EngineContext::new_status(state, opponent_idx).with_rules(&self.registry.rules);
                 t.on_opponent_switch_in(&mut ctx, opponent_idx, pet_idx);
             }
             self.mark_trait_triggered(state, opponent_idx);
@@ -228,7 +232,7 @@ impl AbilityHooks for TraitAwareHooks {
     ) {
         state.phase_context.inherited_on_exit = false;
         if let Some(t) = self.trait_of(state, side_idx) {
-            let mut ctx = EngineContext::new_status(state, side_idx);
+            let mut ctx = EngineContext::new_status(state, side_idx).with_rules(&self.registry.rules);
             t.on_switch_out(&mut ctx, side_idx, old_pet_idx, new_pet_idx);
         }
         self.mark_trait_triggered(state, side_idx);
@@ -246,7 +250,7 @@ impl AbilityHooks for TraitAwareHooks {
     ) {
         let my_side_idx = 1 - opponent_side_idx;
         if let Some(t) = self.trait_of(state, my_side_idx) {
-            let mut ctx = EngineContext::new_status(state, my_side_idx);
+            let mut ctx = EngineContext::new_status(state, my_side_idx).with_rules(&self.registry.rules);
             t.on_opponent_switch_out(&mut ctx, opponent_side_idx, old_pet_idx, new_pet_idx);
         }
         self.mark_trait_triggered(state, my_side_idx);
@@ -264,7 +268,7 @@ impl AbilityHooks for TraitAwareHooks {
     ) {
         let my_side_idx = 1 - opponent_side_idx;
         if let Some(t) = self.trait_of(state, my_side_idx) {
-            let mut ctx = EngineContext::new_status(state, my_side_idx);
+            let mut ctx = EngineContext::new_status(state, my_side_idx).with_rules(&self.registry.rules);
             t.on_opponent_switch_out_after_clear(&mut ctx, opponent_side_idx, old_pet_idx, new_pet_idx);
         }
         self.mark_trait_triggered(state, my_side_idx);
@@ -290,7 +294,7 @@ impl AbilityHooks for TraitAwareHooks {
             .collect();
         for (pet_idx, trait_name) in entries {
             if let Some(t) = trait_name.as_deref().and_then(|name| self.registry.resolve(name)) {
-                let mut ctx = EngineContext::new_status(state, side_idx);
+                let mut ctx = EngineContext::new_status(state, side_idx).with_rules(&self.registry.rules);
                 t.on_ally_switch_out(&mut ctx, side_idx, pet_idx, old_pet_idx, new_pet_idx);
             }
         }
@@ -381,7 +385,7 @@ impl AbilityHooks for TraitAwareHooks {
         skill: &BattleSkillSpec,
     ) {
         if let Some(t) = self.trait_of(state, attacker_idx) {
-            let mut ctx = EngineContext::new(state, attacker_idx, defender_idx);
+            let mut ctx = EngineContext::new(state, attacker_idx, defender_idx).with_rules(&self.registry.rules);
             t.on_before_skill_damage(&mut ctx, attacker_idx, defender_idx, skill);
         }
         self.mark_trait_triggered(state, attacker_idx);
@@ -390,13 +394,13 @@ impl AbilityHooks for TraitAwareHooks {
     fn on_opponent_released(&self, state: &mut BattleState, actor: usize, skill: &BattleSkillSpec) {
         let opponent = state.opponent_index(actor);
         if let Some(t) = self.trait_of(state, opponent) {
-            t.on_opponent_released(&mut EngineContext::new_status(state, opponent), actor, skill);
+            t.on_opponent_released(&mut EngineContext::new_status(state, opponent).with_rules(&self.registry.rules), actor, skill);
         }
     }
 
     fn on_self_skill_used(&self, state: &mut BattleState, side_idx: usize, skill: &BattleSkillSpec) {
         if let Some(t) = self.trait_of(state, side_idx) {
-            let mut ctx = EngineContext::new_status(state, side_idx);
+            let mut ctx = EngineContext::new_status(state, side_idx).with_rules(&self.registry.rules);
             t.on_self_skill_used(&mut ctx, side_idx, skill);
         }
         self.mark_trait_triggered(state, side_idx);
@@ -417,7 +421,7 @@ impl AbilityHooks for TraitAwareHooks {
         if let Some(t) = self.trait_of(state, attacker_idx) {
             let countered = state.phase_context.counter_success_side == Some(attacker_idx)
                 && !state.phase_context.is_extra_burst_execution;
-            let mut ctx = EngineContext::new(state, attacker_idx, defender_idx);
+            let mut ctx = EngineContext::new(state, attacker_idx, defender_idx).with_rules(&self.registry.rules);
             t.on_after_skill_damage(
                 &mut ctx,
                 attacker_idx,
@@ -441,7 +445,7 @@ impl AbilityHooks for TraitAwareHooks {
             .collect();
         for (i, trait_name) in entries {
             if let Some(t) = trait_name.as_deref().and_then(|name| self.registry.resolve(name)) {
-                let mut ctx = EngineContext::new(state, attacker_idx, defender_idx);
+                let mut ctx = EngineContext::new(state, attacker_idx, defender_idx).with_rules(&self.registry.rules);
                 t.on_ally_after_skill_damage(
                     &mut ctx, attacker_idx, i, defender_idx, skill, type_modifier,
                 );
@@ -498,7 +502,7 @@ impl AbilityHooks for TraitAwareHooks {
 
     fn on_faint(&self, state: &mut BattleState, side_idx: usize, fainted_pet: &PetBattleState) {
         if let Some(t) = self.trait_of(state, side_idx) {
-            let mut ctx = EngineContext::new_status(state, side_idx);
+            let mut ctx = EngineContext::new_status(state, side_idx).with_rules(&self.registry.rules);
             t.on_faint(&mut ctx, side_idx, fainted_pet);
         }
         self.mark_trait_triggered(state, side_idx);
@@ -583,7 +587,7 @@ impl AbilityHooks for TraitAwareHooks {
     ) {
         let enemy_idx = state.opponent_index(side_idx);
         if let Some(t) = self.trait_of(state, side_idx) {
-            let mut ctx = EngineContext::new(state, side_idx, enemy_idx);
+            let mut ctx = EngineContext::new(state, side_idx, enemy_idx).with_rules(&self.registry.rules);
             t.on_burst_triggered(&mut ctx, side_idx, skill);
         }
         self.mark_trait_triggered(state, side_idx);
@@ -842,7 +846,7 @@ impl AbilityHooks for TraitAwareHooks {
 
     fn on_turn_end(&self, state: &mut BattleState, side_idx: usize) {
         if let Some(t) = self.trait_of(state, side_idx) {
-            let mut ctx = EngineContext::new_status(state, side_idx);
+            let mut ctx = EngineContext::new_status(state, side_idx).with_rules(&self.registry.rules);
             t.on_turn_end(&mut ctx, side_idx);
         }
         self.mark_trait_triggered(state, side_idx);
@@ -860,7 +864,7 @@ impl AbilityHooks for TraitAwareHooks {
 
     fn on_leader_transform(&self, state: &mut BattleState, side_idx: usize) {
         if let Some(t) = self.trait_of(state, side_idx) {
-            let mut ctx = EngineContext::new_status(state, side_idx);
+            let mut ctx = EngineContext::new_status(state, side_idx).with_rules(&self.registry.rules);
             t.on_leader_transform(&mut ctx, side_idx);
         }
         self.mark_trait_triggered(state, side_idx);
@@ -868,7 +872,7 @@ impl AbilityHooks for TraitAwareHooks {
 
     fn on_energy_gained(&self, state: &mut BattleState, side_idx: usize, amount: i32) {
         if let Some(t) = self.trait_of(state, side_idx) {
-            let mut ctx = EngineContext::new_status(state, side_idx);
+            let mut ctx = EngineContext::new_status(state, side_idx).with_rules(&self.registry.rules);
             t.on_energy_gained(&mut ctx, side_idx, amount);
         }
         self.mark_trait_triggered(state, side_idx);
@@ -876,7 +880,7 @@ impl AbilityHooks for TraitAwareHooks {
 
     fn on_healed(&self, state: &mut BattleState, side_idx: usize, requested: i32, actual: i32) {
         if let Some(t) = self.trait_of(state, side_idx) {
-            let mut ctx = EngineContext::new_status(state, side_idx);
+            let mut ctx = EngineContext::new_status(state, side_idx).with_rules(&self.registry.rules);
             t.on_healed(&mut ctx, side_idx, requested, actual);
         }
     }
@@ -946,7 +950,7 @@ impl AbilityHooks for TraitAwareHooks {
         stacks: i32,
     ) {
         if let Some(t) = self.trait_of(state, my_side_idx) {
-            let mut ctx = EngineContext::new_status(state, my_side_idx);
+            let mut ctx = EngineContext::new_status(state, my_side_idx).with_rules(&self.registry.rules);
             t.on_opponent_status_applied(&mut ctx, my_side_idx, status_type, stacks);
         }
         self.mark_trait_triggered(state, my_side_idx);
@@ -1016,7 +1020,7 @@ impl AbilityHooks for TraitAwareHooks {
                 // 1. 自身特性（可放大）
                 if !state.sides[gained_side].current_pet().fainted {
                     if let Some(t) = self.trait_of(state, gained_side) {
-                        let mut ctx = EngineContext::new_status(state, gained_side);
+                        let mut ctx = EngineContext::new_status(state, gained_side).with_rules(&self.registry.rules);
                         t.on_stat_buff_gained(&mut ctx, gained_side, &label, delta);
                     }
                     self.mark_trait_triggered(state, gained_side);
@@ -1036,7 +1040,7 @@ impl AbilityHooks for TraitAwareHooks {
                 let observer_side = 1 - gained_side;
                 if amplified > 0 && !state.sides[observer_side].current_pet().fainted {
                     if let Some(t) = self.trait_of(state, observer_side) {
-                        let mut ctx = EngineContext::new_status(state, observer_side);
+                        let mut ctx = EngineContext::new_status(state, observer_side).with_rules(&self.registry.rules);
                         t.on_opponent_stat_buff_gained(&mut ctx, observer_side, &label, amplified);
                     }
                     self.mark_trait_triggered(state, observer_side);
@@ -1065,14 +1069,14 @@ impl AbilityHooks for TraitAwareHooks {
                     other => format!("{:?}", other),
                 };
                 if let Some(t) = self.trait_of(state, lost_side) {
-                    let mut ctx = EngineContext::new_status(state, lost_side);
+                    let mut ctx = EngineContext::new_status(state, lost_side).with_rules(&self.registry.rules);
                     t.on_stat_buff_lost(&mut ctx, lost_side, &label, amount);
                 }
                 self.mark_trait_triggered(state, lost_side);
                 let observer_side = 1 - lost_side;
                 if !state.sides[observer_side].current_pet().fainted {
                     if let Some(t) = self.trait_of(state, observer_side) {
-                        let mut ctx = EngineContext::new_status(state, observer_side);
+                        let mut ctx = EngineContext::new_status(state, observer_side).with_rules(&self.registry.rules);
                         t.on_opponent_stat_buff_lost(&mut ctx, observer_side, &label, amount);
                     }
                     self.mark_trait_triggered(state, observer_side);
@@ -1143,7 +1147,7 @@ impl AbilityHooks for TraitAwareHooks {
         damage: i32,
     ) {
         if let Some(t) = self.trait_of(state, my_side_idx) {
-            let mut ctx = EngineContext::new_status(state, my_side_idx);
+            let mut ctx = EngineContext::new_status(state, my_side_idx).with_rules(&self.registry.rules);
             t.on_opponent_status_tick(
                 &mut ctx, my_side_idx, opponent_side_idx, status_type, damage,
             );
@@ -1204,7 +1208,7 @@ impl AbilityHooks for TraitAwareHooks {
         shortfall: i32,
     ) -> bool {
         if let Some(t) = self.trait_of(state, side_idx) {
-            let mut ctx = EngineContext::new_status(state, side_idx);
+            let mut ctx = EngineContext::new_status(state, side_idx).with_rules(&self.registry.rules);
             t.on_energy_shortfall(&mut ctx, side_idx, effective_cost, shortfall)
         } else {
             false
@@ -1240,7 +1244,7 @@ impl AbilityHooks for TraitAwareHooks {
     ) {
         // 免疫/保留1血生效方的副作用回调：写每场1次标记、对攻击方施加灼烧等
         if let Some(t) = self.trait_of(state, defender_idx) {
-            let mut ctx = EngineContext::new_status(state, defender_idx);
+            let mut ctx = EngineContext::new_status(state, defender_idx).with_rules(&self.registry.rules);
             t.on_fatal_damage_immunized(&mut ctx, defender_idx, attacker_idx);
         }
         self.mark_trait_triggered(state, defender_idx);
@@ -1249,7 +1253,7 @@ impl AbilityHooks for TraitAwareHooks {
     fn on_counter_success(&self, state: &mut BattleState, side_idx: usize) {
         // 1. 出战精灵自身特性
         if let Some(t) = self.trait_of(state, side_idx) {
-            let mut ctx = EngineContext::new_status(state, side_idx);
+            let mut ctx = EngineContext::new_status(state, side_idx).with_rules(&self.registry.rules);
             t.on_counter_success(&mut ctx, side_idx);
         }
         self.mark_trait_triggered(state, side_idx);
@@ -1263,7 +1267,7 @@ impl AbilityHooks for TraitAwareHooks {
             .collect();
         for (i, trait_name) in entries {
             if let Some(t) = trait_name.as_deref().and_then(|name| self.registry.resolve(name)) {
-                let mut ctx = EngineContext::new_status(state, side_idx);
+                let mut ctx = EngineContext::new_status(state, side_idx).with_rules(&self.registry.rules);
                 t.on_ally_counter_success(&mut ctx, side_idx, i);
             }
         }
@@ -1277,7 +1281,7 @@ impl AbilityHooks for TraitAwareHooks {
         enemy_skill_index: i32,
     ) {
         if let Some(t) = self.trait_of(state, my_side_idx) {
-            let mut ctx = EngineContext::new_status(state, my_side_idx);
+            let mut ctx = EngineContext::new_status(state, my_side_idx).with_rules(&self.registry.rules);
             t.on_interrupt_enemy(&mut ctx, my_side_idx, enemy_side_idx, enemy_skill_index);
         }
         self.mark_trait_triggered(state, my_side_idx);
@@ -1371,7 +1375,7 @@ impl AbilityHooks for TraitAwareHooks {
         for (pet_idx, names) in entries {
             for name in names {
                 if let Some(t) = self.registry.resolve(&name) {
-                    let mut ctx = EngineContext::new_status(state, my_side_idx);
+                    let mut ctx = EngineContext::new_status(state, my_side_idx).with_rules(&self.registry.rules);
                     t.on_opponent_skill_used_from_bench(
                         &mut ctx, my_side_idx, pet_idx, opponent_side_idx, skill,
                     );
@@ -1404,7 +1408,7 @@ impl AbilityHooks for TraitAwareHooks {
         for (pet_idx, names) in entries {
             for name in names {
                 if let Some(t) = self.registry.resolve(&name) {
-                    let mut ctx = EngineContext::new_status(state, my_side_idx);
+                    let mut ctx = EngineContext::new_status(state, my_side_idx).with_rules(&self.registry.rules);
                     t.on_opponent_switch_in_from_bench(&mut ctx, my_side_idx, pet_idx, opponent_side_idx);
                 }
             }
@@ -1413,7 +1417,7 @@ impl AbilityHooks for TraitAwareHooks {
 
     fn on_pre_transmission(&self, state: &mut BattleState, side_idx: usize) {
         if let Some(t) = self.trait_of(state, side_idx) {
-            let mut ctx = EngineContext::new_status(state, side_idx);
+            let mut ctx = EngineContext::new_status(state, side_idx).with_rules(&self.registry.rules);
             t.on_pre_transmission(&mut ctx, side_idx);
         }
         self.mark_trait_triggered(state, side_idx);
@@ -1421,7 +1425,7 @@ impl AbilityHooks for TraitAwareHooks {
 
     fn on_after_transmission(&self, state: &mut BattleState, side_idx: usize) {
         if let Some(t) = self.trait_of(state, side_idx) {
-            let mut ctx = EngineContext::new_status(state, side_idx);
+            let mut ctx = EngineContext::new_status(state, side_idx).with_rules(&self.registry.rules);
             t.on_after_transmission(&mut ctx, side_idx);
         }
         self.mark_trait_triggered(state, side_idx);
@@ -1455,7 +1459,7 @@ impl AbilityHooks for TraitAwareHooks {
 
     fn on_enter_charging_state(&self, state: &mut BattleState, side_idx: usize) {
         if let Some(t) = self.trait_of(state, side_idx) {
-            let mut ctx = EngineContext::new_status(state, side_idx);
+            let mut ctx = EngineContext::new_status(state, side_idx).with_rules(&self.registry.rules);
             t.on_enter_charging_state(&mut ctx, side_idx);
         }
         self.mark_trait_triggered(state, side_idx);
@@ -1479,7 +1483,7 @@ impl AbilityHooks for TraitAwareHooks {
         choice: SkillChoice,
     ) {
         if let Some(t) = self.trait_of(state, side_idx) {
-            let mut ctx = EngineContext::new_status(state, side_idx);
+            let mut ctx = EngineContext::new_status(state, side_idx).with_rules(&self.registry.rules);
             t.apply_granted_choice_status_effect(&mut ctx, side_idx, skill, choice);
         }
         self.mark_trait_triggered(state, side_idx);
@@ -1495,7 +1499,7 @@ impl AbilityHooks for TraitAwareHooks {
         choice: SkillChoice,
     ) {
         if let Some(t) = self.trait_of(state, side_idx) {
-            let mut ctx = EngineContext::new(state, side_idx, defender_idx);
+            let mut ctx = EngineContext::new(state, side_idx, defender_idx).with_rules(&self.registry.rules);
             t.apply_granted_choice_after_damage(&mut ctx, side_idx, defender_idx, skill, result, choice);
         }
         self.mark_trait_triggered(state, side_idx);
@@ -1509,7 +1513,7 @@ impl AbilityHooks for TraitAwareHooks {
         choice: SkillChoice,
     ) {
         if let Some(t) = self.trait_of(state, side_idx) {
-            let mut ctx = EngineContext::new_status(state, side_idx);
+            let mut ctx = EngineContext::new_status(state, side_idx).with_rules(&self.registry.rules);
             t.on_choice_skill_used(&mut ctx, side_idx, skill, choice);
         }
         self.mark_trait_triggered(state, side_idx);
