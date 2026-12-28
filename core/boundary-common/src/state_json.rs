@@ -18,33 +18,38 @@
 //
 // ✅ 符合 L1-001~019，L2-001~018（Rust boundary-common / 纯逻辑层）
 
-use battle_core::abilities::{
-    AbilityHooks, SkillEffectRegistry, TraitAwareHooks, TraitRegistry,
-};
 use battle_core::engine::battle_engine::BattleEngine;
 use battle_core::engine::skill_phase_resolver::SkillPhaseResolver;
 use battle_core::models::battle_state::BattleState;
 use battle_core::models::snapshot::{
-    buff_key_str, devotion_str, mark_to_json, polarity_str, stat_buff_display_text,
-    stat_buff_to_json, status_type_str, weather_str,
+    buff_key_str, devotion_str, mark_to_json, polarity_str, stat_buff_display_text_with_rules,
+    stat_buff_to_json_with_rules, status_type_str, weather_str,
 };
 
 /// 战斗状态 → 客户端视图 JSON（ffi / wasm 共用单点，超集双发）。
 pub fn state_to_json(state: &BattleState) -> serde_json::Value {
-    // L1-015：注册表 / 引擎每快照只构建一次（default_registry 每次全新注册数百条目）。
-    let effect_registry = SkillEffectRegistry::default_registry();
-    // P1-2：特性被动数值标签（对齐 Flutter TraitNameRow passiveLabel）——
-    // TraitAwareHooks::get_passive_bonus_label 查询当前出战精灵特性。
-    let trait_hooks = TraitAwareHooks::new(TraitRegistry::default_registry());
-    // 有效能耗预览引擎（只消费 ability_hooks + skill_effect_registry，
-    // type_resolver / FaintHandler 不参与预览，取默认即可）。
-    let cost_engine = BattleEngine::new(None, None, crate::parse::type_multiplier);
+    let engine = BattleEngine::new(None, None, crate::parse::type_multiplier);
+    let source = state.sides.iter().flat_map(|side| side.pets.iter())
+        .find_map(|pet| pet.parameter_source.as_ref());
+    let engine = match source {
+        Some(rules) => engine.with_rules(rules.clone()),
+        None => engine,
+    };
+    state_to_json_with_engine(state, &engine)
+}
+
+/// Reuse the session engine so costs, granted choices and labels agree. Hosts
+/// restoring a snapshot must bind its verified rules before projecting it.
+pub fn state_to_json_with_engine(state: &BattleState, cost_engine: &BattleEngine) -> serde_json::Value {
+    let rules = cost_engine.rules();
+    let trait_hooks = cost_engine.ability_hooks.as_ref();
+    let effect_registry = &cost_engine.skill_effect_registry;
 
     let side_json = |side_idx: usize| -> serde_json::Value {
         let side = &state.sides[side_idx];
         // 当前出战精灵 instance（被动标签仅对当前出战精灵有意义，bench 为 null）。
         let current_instance_id = side.current_pet().instance_id;
-        let passive_label = AbilityHooks::get_passive_bonus_label(&trait_hooks, state, side_idx);
+        let passive_label = trait_hooks.get_passive_bonus_label(state, side_idx);
         // 愿力冲击（决策期技能面，2026-10-31 用户报障「技能列表里没有愿力冲击」）：
         // 共鸣「愿力强化」+ 系别血脉 ⇒ 引擎本回合可以「技能＋共鸣」形态使用愿力冲击。
         // 它是**决策期授予**（`runtime_skills_for_side` 末位追加），不属于 `skills`
@@ -95,7 +100,7 @@ pub fn state_to_json(state: &BattleState) -> serde_json::Value {
                     .iter()
                     .chain(pet.permanent_buffs.iter())
                     .chain(pet.permanent_debuffs.iter())
-                    .filter_map(|(k, e)| stat_buff_to_json(k, e))
+                    .filter_map(|(k, e)| stat_buff_to_json_with_rules(k, e, rules))
                     .collect();
                 // 增益减益三数组独立形态（WASM/TS 方言：会话W 2026-09-08 永久增益/减益
                 // 单独导出，供互搏效果总览区分临时/永久标签；条目 = key/stacks/polarity/display）。
@@ -107,7 +112,7 @@ pub fn state_to_json(state: &BattleState) -> serde_json::Value {
                         "polarity": polarity_str(v.polarity),
                         // 展示文本（「物攻+100%」等规范写法，2026-09-21 新增；
                         // 数值口径单一真相源在引擎，客户端禁止自行换算）
-                        "display": stat_buff_display_text(k, v),
+                        "display": stat_buff_display_text_with_rules(k, v, rules),
                     })
                 };
                 let buffs: Vec<serde_json::Value> =
@@ -183,7 +188,7 @@ pub fn state_to_json(state: &BattleState) -> serde_json::Value {
                     .trait_buffs
                     .iter()
                     .filter_map(|(k, v)| {
-                        battle_core::models::snapshot::trait_buff_display_text(k, *v)
+                        battle_core::models::snapshot::trait_buff_display_text_with_rules(k, *v, rules)
                             .map(|label| (k.clone(), serde_json::json!(label)))
                     })
                     .collect::<serde_json::Map<_, _>>()
@@ -212,7 +217,7 @@ pub fn state_to_json(state: &BattleState) -> serde_json::Value {
                         .map(|(slot, s)| {
                             let effective_cost = if pet.instance_id == current_instance_id {
                                 SkillPhaseResolver::preview_effective_energy_cost(
-                                    state, &cost_engine, side_idx, slot,
+                                    state, cost_engine, side_idx, slot,
                                 )
                             } else {
                                 s.energy_cost
@@ -236,14 +241,14 @@ pub fn state_to_json(state: &BattleState) -> serde_json::Value {
                             // （hooks 按 side 解析出战精灵特性），场下精灵仅固有。
                             let choice_pair = if pet.instance_id == current_instance_id {
                                 crate::snapshot::skill_choice_pair(
-                                    state, side_idx, s, &effect_registry, &trait_hooks,
+                                    state, side_idx, s, effect_registry, trait_hooks,
                                 )
                             } else {
                                 crate::snapshot::skill_choice_pair(
                                     state,
                                     side_idx,
                                     s,
-                                    &effect_registry,
+                                    effect_registry,
                                     &crate::snapshot::NoGrantHooks,
                                 )
                             };
@@ -687,6 +692,52 @@ mod tests {
         assert!(list.is_array(), "skill_overrides_list 应为 array（Kotlin 契约）");
         assert_eq!(list[0]["skill_name"], "测试技能");
         assert_eq!(list[0]["power_delta"], 20);
+    }
+
+    #[test]
+    fn versioned_projection_uses_the_bound_stat_unit_in_both_dialects() {
+        use super::{BattleEngine, state_to_json_with_engine};
+        use battle_core::balance::BattleRules;
+        use battle_core::parameters::{Parameters, INTEGERS, RATES, SCHEMA};
+
+        // Synthetic rows use the published lower bounds and strictly ordered cuts.
+        let mut ints: Vec<_> = INTEGERS.iter().map(|&(key, lo, _)| (key, lo)).collect();
+        let mut rates: Vec<_> = RATES.iter().map(|&(key, lo, _)| (key, lo)).collect();
+        for (i, slot) in [770, 782, 784, 786, 788, 772, 774, 776, 778].into_iter().enumerate() {
+            ints[slot].1 = i as i32 + 1;
+        }
+        for group in [[194, 195, 196, 197, 198], [204, 190, 191, 192, 193]] {
+            for (i, slot) in group.into_iter().enumerate() {
+                rates[slot].1 = i as f64 + 1.0;
+            }
+        }
+        rates[177].1 = 0.17;
+        let rules = BattleRules::load(
+            "projection-test", BattleRules::LAYOUT,
+            &[(BattleRules::SNOW_KEY, 1), ("status.burn_decay_divisor", 1),
+              ("status.poison_base_ticks", 1)],
+            &[("status.parasite_tick_damage", 0.02), ("status.burn_tick_damage", 0.03),
+              ("status.poison_tick_damage", 0.04)],
+        ).unwrap().with_parameters(Parameters::load(SCHEMA, &ints, &rates).unwrap()).unwrap();
+        let engine = BattleEngine::new(None, None, crate::parse::type_multiplier)
+            .with_rules(std::sync::Arc::new(rules));
+        let mut state = make_state();
+        engine.bind_state_parameters(&mut state);
+        state.sides[0].current_pet_mut().buffs.insert(
+            BuffKey::Typed {
+                buff_type: BuffType::Attack,
+                halved: false,
+                source: None,
+                from_trait: false,
+            },
+            battle_core::models::buff_entry::BuffEntry::positive(2),
+        );
+        for view in [state_to_json_with_engine(&state, &engine), state_to_json(&state)] {
+            let pet = &view["sides"][0]["pets"][0];
+            for key in ["stat_buffs", "buffs"] {
+                assert_eq!(pet[key][0]["display"], "物攻+34%");
+            }
+        }
     }
 
     #[test]
