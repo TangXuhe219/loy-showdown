@@ -802,11 +802,13 @@ impl SkillEffect for JuDuSkillEffect {
 pub struct BingDianSkillEffect;
 impl SkillEffect for BingDianSkillEffect {
     fn apply_status_effect(&self, ctx: &mut dyn EffectContext, attacker_idx: usize, _skill: &BattleSkillSpec) {
-        ctx.add_status(ctx.opponent_index(attacker_idx), StatusType::Freeze, 5);
+        let amount = ctx.battle_rules().status_amount(crate::balance::StatusAmount::IcePoint);
+        ctx.add_status(ctx.opponent_index(attacker_idx), StatusType::Freeze, amount);
     }
 
     fn apply_on_counter_success(&self, ctx: &mut dyn EffectContext, _attacker_idx: usize, defender_idx: usize, _skill: &BattleSkillSpec, _result: &crate::models::damage_result::DamageResult) {
-        ctx.add_status(defender_idx, StatusType::Freeze, 5);
+        let amount = ctx.battle_rules().status_amount(crate::balance::StatusAmount::IcePointCounter);
+        ctx.add_status(defender_idx, StatusType::Freeze, amount);
     }
 }
 

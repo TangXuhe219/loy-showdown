@@ -1769,7 +1769,8 @@ impl SkillEffect for DaPenTiSkillEffect {
         attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) {
-        ctx.add_status(ctx.opponent_index(attacker_idx), StatusType::Freeze, 1);
+        let amount = ctx.battle_rules().status_amount(crate::balance::StatusAmount::Sneeze);
+        ctx.add_status(ctx.opponent_index(attacker_idx), StatusType::Freeze, amount);
     }
 }
 // ════════════════════════════════════════════════════════════════

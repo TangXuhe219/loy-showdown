@@ -1284,6 +1284,58 @@ mod tests {
     }
 
     #[test]
+    fn named_status_amounts_reach_skills_counters_and_traits() {
+        use crate::balance::{sample, STATUS_FIELDS};
+        use crate::engine::skill_effect_handler::SkillEffectHandler;
+        use crate::models::battle_skill_spec::BattleSkillSpec;
+        use crate::models::damage_result::DamageResult;
+        let base = || sample("status", 2, "", 0.0, 0);
+        let mut rows = std::array::from_fn::<_, { STATUS_FIELDS.len() }, _>(|i| {
+            (STATUS_FIELDS[i], 11 + i as i32)
+        });
+        assert!(base().with_status_amounts(&rows[1..]).is_err());
+        let id = base().with_status_amounts(&rows).unwrap().identity();
+        assert_ne!(base().identity().layout, id.layout);
+        let mut invalid = rows;
+        invalid[0].1 = 0;
+        assert!(base().with_status_amounts(&invalid).is_err());
+        invalid[0] = rows[1];
+        assert!(base().with_status_amounts(&invalid).is_err());
+        rows.reverse();
+        let rules = base().with_status_amounts(&rows).unwrap();
+        assert_eq!(rules.identity(), id);
+        let custom = engine_with_traits().with_rules(std::sync::Arc::new(rules));
+        let legacy = engine_with_traits();
+        for (name, kind, old, new) in [
+            ("冰点", StatusType::Freeze, 5, 11),
+            ("引燃", StatusType::Burn, 10, 13),
+            ("毒孢子", StatusType::Poison, 5, 14),
+            ("打喷嚏", StatusType::Freeze, 1, 15),
+            ("孢子", StatusType::Parasite, 3, 16),
+        ] {
+            for (engine, expected) in [(&legacy, old), (&custom, new), (&legacy, old)] {
+                let mut state = create_test_state();
+                let spec = BattleSkillSpec { name: name.into(), ..Default::default() };
+                let registry = &engine.skill_effect_registry;
+                SkillEffectHandler::handle_status_effect(&mut state, registry, 0, &spec);
+                assert_eq!(state.sides[1].current_pet().status_stacks(kind), expected, "{name}");
+                assert_eq!(state.sides[0].current_pet().status_stacks(kind), 0);
+                if name == "冰点" {
+                    SkillEffectHandler::handle_counter_success(&mut state, registry, 0, 1,
+                        &spec, &DamageResult::new(0, 0, 0, 1.0, 1, 0));
+                    let extra = if expected == old { 5 } else { 12 };
+                    assert_eq!(state.sides[1].current_pet().status_stacks(kind), expected + extra);
+                }
+            }
+        }
+        let mut state = create_test_state();
+        state.sides[0].current_pet_mut().spec.trait_name = Some("冰封".into());
+        custom.dispatch_turn_start(&mut state, 0);
+        assert_eq!(state.sides[1].current_pet().status_stacks(StatusType::Freeze), 17);
+    }
+
+
+    #[test]
     fn matrix_identity_and_burn_preview_follow_the_battle() {
         use damage_core::ElementType;
         use crate::balance::BattleRules;
