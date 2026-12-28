@@ -6893,7 +6893,9 @@ pub fn round_assembly_reset() -> String {
 /// 入参 `{"sideOrDirection":"my|enemy|c2s|s2c|","kind":"cast|switch|damage|faint|magic",
 /// "isTrait":bool,"describe":"…"}`；出参 `{"side":"my|enemy|unknown",
 /// "countsAsAction":bool,"counter":bool}`。语义 = protocol-wire golden 向量锁定的 FFI 基线
-/// （`counter` 仅 cast 行派生 `!is_trait && contains("应对")`）。未知 kind 报错——
+/// （`counter` 仅 cast 行派生 `!is_trait && contains("应对")`；**ADR-582 起
+/// `cast + isTrait` 不计行动**——特性是自动行为，防开局入场特性凑齐 bothActed 收束出
+/// 幽灵回合 1 导致整局回合 +1 错位）。未知 kind 报错——
 /// 调用方（TS 桥）自行回退旧文本判据，不猜。
 #[wasm_bindgen]
 pub fn round_assembly_derive_action(json: &str) -> Result<String, JsValue> {
