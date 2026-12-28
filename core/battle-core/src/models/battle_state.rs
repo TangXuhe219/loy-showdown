@@ -33,6 +33,9 @@ pub enum Weather {
 }
 
 impl Weather {
+    /// 雪天基础冻结层数。实际施加、状态预览和致死预判共用，免疫及替代由各路径判定。
+    pub(crate) const SNOW_FREEZE_STACKS: i32 = 2;
+
     /// 协议天气键（大小写不敏感）→ 枚举。
     ///
     /// ADR-452 D10：未知/未建模键返回 `None`（调用方据此判 `unknown`，不静默落成无天气）。

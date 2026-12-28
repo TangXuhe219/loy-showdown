@@ -388,7 +388,7 @@ impl PreTurnPhaseResolver {
             if state.sides[side_idx].current_pet().fainted {
                 continue;
             }
-            engine.ability_hooks.on_turn_start(state, side_idx);
+            engine.dispatch_turn_start(state, side_idx);
         }
 
         // 特性可能造成伤害，检查阵亡

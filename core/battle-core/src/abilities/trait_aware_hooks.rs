@@ -98,8 +98,14 @@ impl TraitAwareHooks {
 
 impl AbilityHooks for TraitAwareHooks {
     fn on_turn_start(&self, state: &mut BattleState, side_idx: usize) {
+        self.on_turn_start_with_rules(state, side_idx, &crate::balance::BattleRules::UPSTREAM);
+    }
+
+    fn on_turn_start_with_rules(
+        &self, state: &mut BattleState, side_idx: usize, rules: &crate::balance::BattleRules,
+    ) {
         if let Some(t) = self.trait_of(state, side_idx) {
-            let mut ctx = EngineContext::new_status(state, side_idx);
+            let mut ctx = EngineContext::new_status(state, side_idx).with_rules(rules);
             t.on_turn_start(&mut ctx, side_idx);
         }
         self.mark_trait_triggered(state, side_idx);
