@@ -59,6 +59,111 @@ pub struct ReplayRound {
     pub reason: FinalizeReason,
 }
 
+// ── 账本 ndjson 解析（ADR-583 D2；bin / 桌面迁移共用，v1 已声明近似）──────────
+
+/// et → kind 词汇（[`RoundActionKind::parse`] 输入）；其余 et（2/3/5…效果/印记 tick）
+/// 在在线链不生成行动行（走状态栏/效果处理），重放同样跳过。
+fn kind_of_et(et: u64) -> Option<&'static str> {
+    match et {
+        1 => Some("cast"),
+        4 => Some("damage"),
+        6 => Some("switch"),
+        7 => Some("faint"),
+        _ => None,
+    }
+}
+
+/// v1 近似：is_trait = skill_id ∈ 200000..=299999（id 段近似；在线链另有 traits 表
+/// 与 300xxx 段扩展——残差登记为 P4 对拍项）。
+fn is_trait_id(skill_id: i64) -> bool {
+    (200_000..=299_999).contains(&skill_id)
+}
+
+/// v1 近似：侧别 = actorSlot 阈值（实测 3=我方 / 402=敌方；空或异常 = unknown 不猜；
+/// 换人 et6 帧 actorSlot 常为空——边界权威口径下 acted 标志不参与收束，无碍归轮）。
+fn side_of_actor_slot(slot: Option<i64>) -> &'static str {
+    match slot {
+        Some(s) if (1..=6).contains(&s) => "my",
+        Some(s) if s >= 100 => "enemy",
+        _ => "",
+    }
+}
+
+/// 账本 ndjson 整体解析产物：事件流（按行序 = 到达序）+ 元信息。
+pub struct ParsedLedger {
+    pub events: Vec<ReplayEvent>,
+    pub ledger_id: Option<String>,
+    pub battle_id: Option<String>,
+}
+
+/// 解析账本 ndjson 行集（`kind=event` 的 `turn_observation` / `perform` 参与归轮；
+/// `battle_action`（选操作指令同步帧）、阵容/快照通道不参与；header/settle 取元信息）。
+pub fn parse_ledger_ndjson(lines: impl IntoIterator<Item = impl AsRef<str>>) -> ParsedLedger {
+    let mut out = ParsedLedger { events: Vec::new(), ledger_id: None, battle_id: None };
+    for line in lines {
+        let Ok(o) = serde_json::from_str::<serde_json::Value>(line.as_ref()) else {
+            continue; // 坏行跳过（不炸批量）
+        };
+        match o.get("kind").and_then(|v| v.as_str()) {
+            Some("header") => {
+                out.ledger_id =
+                    o.get("ledger_id").and_then(|v| v.as_str()).map(str::to_string);
+            }
+            Some("settle") => {
+                out.battle_id = o.get("battle_id").and_then(|v| v.as_str()).map(str::to_string);
+            }
+            Some("event") => match o.get("event_kind").and_then(|v| v.as_str()).unwrap_or("") {
+                "turn_observation" => {
+                    let round_no = o.get("round_no").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+                    out.events.push(ReplayEvent::TurnHint { round_no });
+                }
+                "perform" => {
+                    // payload.events 可能是 JSON 字符串或数组（双形态兼容）。
+                    let raw_events = o
+                        .pointer("/payload/events")
+                        .map(|v| {
+                            if let Some(s) = v.as_str() {
+                                serde_json::from_str::<serde_json::Value>(s)
+                                    .unwrap_or(serde_json::Value::Null)
+                            } else {
+                                v.clone()
+                            }
+                        })
+                        .unwrap_or(serde_json::Value::Null);
+                    if let Some(arr) = raw_events.as_array() {
+                        for ev in arr {
+                            let et = ev.get("et").and_then(|v| v.as_u64()).unwrap_or(0);
+                            let Some(kind) = kind_of_et(et) else {
+                                continue; // 效果/印记 tick 不生成行动行（与在线链同口径）
+                            };
+                            let skill_id = ev
+                                .get("skillId")
+                                .and_then(|v| v.as_i64())
+                                .or_else(|| ev.get("skill_id").and_then(|v| v.as_i64()))
+                                .unwrap_or(-1);
+                            let slot = ev
+                                .get("actorSlot")
+                                .and_then(|v| v.as_i64())
+                                .or_else(|| ev.get("actor_slot").and_then(|v| v.as_i64()));
+                            let describe =
+                                ev.get("describe").and_then(|v| v.as_str()).unwrap_or("");
+                            out.events.push(ReplayEvent::Action {
+                                side_or_direction: side_of_actor_slot(slot).to_string(),
+                                kind: kind.to_string(),
+                                is_trait: et == 1 && is_trait_id(skill_id),
+                                describe: describe.to_string(),
+                            });
+                        }
+                    }
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+    out
+}
+
 /// 按现行语义重放事件流，产出回合分组。
 ///
 /// 空回合（漏 hint 跨轮）显式留痕（`action_indices` 为空，L1-019 不隐瞒）。
@@ -277,5 +382,64 @@ mod tests {
         assert_eq!(rounds.len(), 3, "settle 口径 3 回合");
         assert_eq!(rounds[2].round, 3);
         assert!(rounds[2].action_indices.is_empty(), "终局空轮显式留痕");
+    }
+
+    /// 账本 ndjson 解析：双形态 payload.events、et 过滤、is_trait/侧别近似、
+    /// 选操作指令同步帧不参与、坏行跳过、header/settle 元信息。
+    #[test]
+    fn adr583_parse_ledger_ndjson_forms() {
+        let lines = vec![
+            r#"{"kind":"header","ledger_id":"L1"}"#,
+            r#"{"kind":"event","event_kind":"turn_observation","round_no":1}"#,
+            // 字符串形态 payload.events：我方技能 + 敌方特性（id 段近似）。
+            r#"{"kind":"event","event_kind":"perform","payload":{"events":"[{\"et\":1,\"actorSlot\":3,\"skillId\":7020620,\"describe\":\"力量增效\"},{\"et\":1,\"actorSlot\":402,\"skillId\":200138}]"}}"#,
+            // 数组形态 payload.events：et=2 效果 tick 跳过；换人（actorSlot 空 ⇒ unknown）；伤害。
+            r#"{"kind":"event","event_kind":"perform","payload":{"events":[{"et":2,"actorSlot":3},{"et":6},{"et":4,"actorSlot":402,"skillId":9}]}}"#,
+            // 选操作指令同步帧：不参与归轮。
+            r#"{"kind":"event","event_kind":"battle_action","payload":{"action":"{}"}}"#,
+            r#"{"kind":"settle","battle_id":"123"}"#,
+            "not json",
+        ];
+        let p = parse_ledger_ndjson(lines);
+        assert_eq!(p.ledger_id.as_deref(), Some("L1"));
+        assert_eq!(p.battle_id.as_deref(), Some("123"));
+        assert_eq!(p.events.len(), 5, "hint + 4 条动作（et2 跳过、指令同步不参与）");
+        assert_eq!(p.events[0], ReplayEvent::TurnHint { round_no: 1 });
+        assert_eq!(
+            p.events[1],
+            ReplayEvent::Action {
+                side_or_direction: "my".into(),
+                kind: "cast".into(),
+                is_trait: false,
+                describe: "力量增效".into(),
+            }
+        );
+        assert_eq!(
+            p.events[2],
+            ReplayEvent::Action {
+                side_or_direction: "enemy".into(),
+                kind: "cast".into(),
+                is_trait: true,
+                describe: String::new(),
+            }
+        );
+        assert_eq!(
+            p.events[3],
+            ReplayEvent::Action {
+                side_or_direction: String::new(),
+                kind: "switch".into(),
+                is_trait: false,
+                describe: String::new(),
+            }
+        );
+        assert_eq!(
+            p.events[4],
+            ReplayEvent::Action {
+                side_or_direction: "enemy".into(),
+                kind: "damage".into(),
+                is_trait: false,
+                describe: String::new(),
+            }
+        );
     }
 }
