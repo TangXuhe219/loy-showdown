@@ -528,8 +528,10 @@ fn observe_damage_candidates_impl(
         });
     }
     let skill_mult = attacker.skill_power_multiplier(&skill);
+    // 混合判定 % 入参含 trait_power_delta（ADR-561 第一乘区成员），漏入参会
+    // 在「雨+特性威力%」时误走 flat 截尾（复核实证，与正算/威胁估算同口径）。
     let (rain_pct, rain_flat) = state.weather.water_power_bonus(
-        &skill, total_fixed_power, power_percent_delta, skill_mult,
+        &skill, total_fixed_power, power_percent_delta + trait_power_delta, skill_mult,
     );
     let context = BattleContext::new(
         // ADR-338：反推/观测通道按战斗内实际等级（协议真值 f91 或引擎三通道），

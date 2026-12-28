@@ -589,10 +589,11 @@ pub fn predict_skill_damage(
             .get_conditional_stat_bonus(state, side_idx, stat)
     };
     // #562：雨天单独增幅水系时先截尾威力再进入本系/克制（正算/威胁估算/反推共用
-    // `water_power_bonus`；混合增幅沿用 percent 通道）。
+    // `water_power_bonus`；混合增幅沿用 percent 通道）。混合判定 % 入参含
+    // trait_power_delta（ADR-561 第一乘区成员），漏入参会误走 flat 截尾。
     let skill_mult = attacker.skill_power_multiplier(skill);
     let (rain_pct, rain_flat) = state.weather.water_power_bonus(
-        skill, trait_fixed_power_delta, power_percent_delta, skill_mult,
+        skill, trait_fixed_power_delta, power_percent_delta + trait_power_delta, skill_mult,
     );
     let single_damage = engine.calculate_skill_damage(
         attacker,

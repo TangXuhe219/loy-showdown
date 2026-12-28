@@ -388,3 +388,49 @@ fn de_cun_jin_chi_rain_and_physical_boost_add_instead_of_multiply() {
         "雨+增效加法合并 = 3.0（旧乘法 4.0 ≠ 观测 162/108）"
     );
 }
+
+/// 复核修复钉子（2026-12-28）：雨 + 特性威力%（get_power_modifier 通道，
+/// “国王”的威严 = 原始能耗 1 的技能威力 +50%）时，`water_power_bonus` 的
+/// 混合判定 % 入参必须含 trait_power_delta → 回落 percent 通道（不截尾）。
+/// 漏入参时误走 flat 截尾：power=125+93=218、percent 只剩 0.5+0.75，
+/// display 327 ≠ percent 口径 281（=trunc(125×(1+0.75+0.5))，percent 应用后
+/// 取整与 master 同款），较 master 偏高。三路（正算/威胁估算/反推）共用同一
+/// 判定，此处钉正算路径。
+#[test]
+fn rain_with_trait_power_bonus_keeps_percent_channel() {
+    use battle_core::models::battle_state::Weather;
+    let engine = engine();
+    let mut state = battle_with_my_trait(
+        "\u{201C}国王\u{201D}的威严",
+        vec![typed_skill("水炮", 125, "water")],
+        vec![],
+    );
+    state.weather = Weather::Rain;
+    state.weather_turns = 4;
+    engine.execute_pre_action(&mut state);
+    engine.execute_turn(&mut state, use_skill(0), BattleAction::Wait);
+    let (_, derivation) = state
+        .events
+        .iter()
+        .find_map(|e| match e {
+            BattleEvent::Damage {
+                damage,
+                derivation: Some(d),
+                ..
+            } => Some((*damage, d)),
+            _ => None,
+        })
+        .expect("physical hit carries derivation");
+    assert!(
+        (derivation.formula.display_power - 281.0).abs() < 1e-6,
+        "雨+特性威力% 应回落 percent 通道不截尾（实际 {}）",
+        derivation.formula.display_power
+    );
+    let rain = derivation
+        .channels
+        .iter()
+        .find(|c| c.channel == "weather_rain")
+        .expect("rain channel recorded");
+    assert_eq!(rain.percent_delta, 0.75, "混合增幅走 percent 通道");
+    assert_eq!(rain.flat_delta, 0, "混合增幅不落 flat 截尾");
+}

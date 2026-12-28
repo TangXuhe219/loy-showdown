@@ -4009,8 +4009,11 @@ impl SkillPhaseResolver {
             + trait_fixed_power
             + dice_fixed_power
             + next_attack_flat_bonus;
+        // 混合判定入参须含全部既有威力通道：% 侧含 trait_power_delta（ADR-561
+        // 第一乘区成员）。漏入参会在「雨+特性威力%」时误走 flat 截尾（复核实证，
+        // 较 percent 通道伤害偏高）。
         let (rain_pct, rain_flat) = state.weather.water_power_bonus(
-            skill, total_fixed_power, power_percent_delta, skill_power_mult,
+            skill, total_fixed_power, power_percent_delta + trait_power_delta, skill_power_mult,
         );
         power_percent_delta += rain_pct;
         let total_fixed_power = total_fixed_power + rain_flat;
