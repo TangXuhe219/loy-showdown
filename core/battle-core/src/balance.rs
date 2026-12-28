@@ -192,14 +192,22 @@ pub(crate) fn sample(
     rate: f64,
     amount: i32,
 ) -> BattleRules {
-    let mut ints = std::array::from_fn::<_, { INT_KEYS.len() }, _>(|j| (INT_KEYS[j], BattleRules::UPSTREAM.ints[j]));
-    ints[0].1 = snow;
-    let mut rates = std::array::from_fn::<_, { RATE_KEYS.len() }, _>(|j| (RATE_KEYS[j], BattleRules::UPSTREAM.rates[j]));
+    let mut ints = std::array::from_fn::<_, { INT_KEYS.len() }, _>(|j| {
+        (INT_KEYS[j], BattleRules::UPSTREAM.ints[j])
+    });
+    ints[IntSlot::FreezeStacks as usize].1 = snow;
+    let mut rates = std::array::from_fn::<_, { RATE_KEYS.len() }, _>(|j| {
+        (RATE_KEYS[j], BattleRules::UPSTREAM.rates[j])
+    });
     if !changed.is_empty() {
         rates.iter_mut().find(|r| r.0 == changed).unwrap().1 = rate;
         if amount > 0 {
-            let last = ints.iter_mut().find(|row| row.0.split('.').nth(1).unwrap().split('_').next() == changed.split('.').nth(1).unwrap().split('_').next()).unwrap();
-            last.1 = amount;
+            let slot = match changed {
+                "status.burn_tick_damage" => IntSlot::BurnDecayDivisor,
+                "status.poison_tick_damage" => IntSlot::PoisonBaseTicks,
+                _ => panic!("no paired integer for {changed}"),
+            };
+            ints[slot as usize].1 = amount;
         }
     }
     BattleRules::load(version, BattleRules::LAYOUT, &ints, &rates).unwrap()
@@ -268,4 +276,63 @@ mod tests {
         assert!(BattleRules::UPSTREAM.verify("v", id).is_err());
         assert_eq!(original.identity(), id);
     }
+
+
+    const I: [(&str, i32); 3] = [
+        ("status.poison_base_ticks", 99),
+        (BattleRules::SNOW_KEY, 10_000),
+        ("status.burn_decay_divisor", 7),
+    ];
+    const F: [(&str, f64); 3] = [
+        ("status.burn_tick_damage", 0.125),
+        ("status.poison_tick_damage", 1.0),
+        ("status.parasite_tick_damage", 0.0),
+    ];
+
+    #[test]
+    fn named_rows_permute_without_crossing_slots() {
+        for a in 0..3 {
+            for b in 0..3 {
+                let (mut i, mut f) = (I, F);
+                i.rotate_left(a);
+                f.rotate_right(b);
+                let rules = BattleRules::load("synthetic", BattleRules::LAYOUT, &i, &f).unwrap();
+                // Independent little-endian reference vector for layout 4.
+                assert_eq!(rules.identity().layout, [216, 68, 26, 226, 229, 235, 72, 165, 86, 222, 177, 92, 132, 176, 96, 141, 73, 122, 185, 18, 49, 184, 145, 48, 112, 11, 100, 175, 16, 31, 88, 199]);
+                assert_eq!(rules.identity().content, [254, 84, 139, 76, 202, 31, 195, 214, 176, 47, 23, 57, 235, 219, 233, 223, 53, 90, 15, 92, 92, 239, 115, 100, 245, 222, 167, 16, 39, 144, 123, 254]);
+                assert_eq!(rules.version(), Some("synthetic"));
+                assert_eq!(rules.snow_freeze_stacks(), 10_000);
+                assert_eq!(rules.poison_base_ticks(), 99);
+                assert_eq!(rules.burn_decay_divisor(), 7);
+                assert_eq!(rules.burn_tick_damage(), 0.125);
+                assert_eq!(rules.poison_tick_damage(), 1.0);
+                assert_eq!(rules.parasite_tick_damage(), 0.0);
+            }
+        }
+    }
+
+    #[test]
+    fn invalid_partial_and_wrong_column_inputs_are_atomic() {
+        let load = |i: &[(&str, i32)], f: &[(&str, f64)]| BattleRules::load("v", BattleRules::LAYOUT, i, f);
+        let live = load(&I, &F).unwrap();
+        for j in 0..3 {
+            let (mut i, mut f) = (I, F);
+            i[j].0 = F[j].0;
+            f[j].0 = I[j].0;
+            assert!(load(&i, &F).is_err());
+            assert!(load(&I, &f).is_err());
+            i[j] = I[(j + 1) % 3];
+            f[j] = F[(j + 1) % 3];
+            assert!(load(&i, &F).is_err());
+            assert!(load(&I, &f).is_err());
+            assert!(load(&I[..j], &F).is_err());
+            assert!(load(&I, &F[..j]).is_err());
+        }
+        let mut i = I;
+        i[0].1 = 100;
+        assert!(load(&i, &F).is_err());
+        assert_eq!(live.poison_base_ticks(), 99);
+        assert_eq!(live.burn_decay_divisor(), 7);
+    }
+
 }
