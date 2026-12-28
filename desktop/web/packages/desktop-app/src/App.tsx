@@ -28,6 +28,9 @@ import { useThemeStore } from '@web/stores/themeStore';
 import { useToolsHubOrderStore } from '@web/stores/toolsHubOrderStore';
 import { useLanguage } from '@web/i18n/useLanguage';
 import { startVerifyProbeUploader } from './lib/verifyProbeUploader';
+import { runSilentRoundMigration } from '@web/service/battleRecordRoundMigration';
+import { loadBattleRecords, saveBattleRecord } from '@web/data/battleRecordStore';
+import { getReplayForBattle, saveReplay } from '@web/data/replayStore';
 // 全站面包屑（2026-10-28）：与 Web 共用同一组件与路由层级表（@web 别名直连）。
 import { AppBreadcrumb } from '@web/components/AppBreadcrumb';
 // 数据包热更（ADR-256 P3 · B 方案「已就绪待重启」）
@@ -530,6 +533,22 @@ function AppLayout({ children }: { children: ReactNode }) {
   // ADR-472 D3：验证探针排水上传器（启动 + 每 5min；队列空零开销，失败留队列重试）。
   useEffect(() => {
     startVerifyProbeUploader();
+  }, []);
+  // ADR-583 P3（2026-12-28 用户口径「热更之后静默自动修复」）：存量对局记录/回放帧
+  // 幽灵回合迁移——启动跑一次，幂等（roundSemantics 盖章跳过已修），全程静默无 UI。
+  useEffect(() => {
+    void runSilentRoundMigration({
+      loadRecords: loadBattleRecords,
+      saveRecord: saveBattleRecord,
+      getReplay: (battleId) => getReplayForBattle(battleId),
+      saveReplay: (p) => saveReplay(p),
+    }).then((s) => {
+      if (s.recordsMigrated > 0) {
+        console.info(
+          `[round-migration] 存量回合迁移：扫描 ${s.recordsScanned} 局 / 修正 ${s.recordsMigrated} 局 / 回放帧 ${s.replayFramesMigrated} 局（ADR-583 P3）`,
+        );
+      }
+    });
   }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

@@ -396,7 +396,8 @@ import { isRandomFormConf } from '@web/core/randomSlot';
 import { upsertSidePet, battleCurrentSnapshot, battlePrepareTurn } from '@web/wasm/battleCore';
 // RM-REC-001（2026-11-10）：引擎写入口的来源收窄类型（L1-020 视觉零权级）。
 import type { TruthOrigin } from '@web/lib/truthOrigin';
-import { saveBattleRecord, type BattleTurnEvent } from '@web/data/battleRecordStore';
+import { saveBattleRecord, type BattleRecord, type BattleTurnEvent } from '@web/data/battleRecordStore';
+import { ROUND_SEMANTICS_ADR582 } from '@web/service/battleRecordRoundMigration';
 // ADR-143（2026-10-18）：对局回放——回合收束后截影子帧，结算前落 IndexedDB（按空间上限淘汰）。
 import { saveReplay } from '@web/data/replayStore';
 // 2026-11-24（用户口径：云端回放与本机影子回放完全一致）：本机落库后另传云端（尽力而为）。
@@ -6927,7 +6928,9 @@ async function settleBattle(
       ...(battleMeta?.seasonId ? { seasonId: battleMeta.seasonId } : {}),
       ...(battleMeta?.packId ? { packId: battleMeta.packId } : {}),
       ...(Number.isFinite(packVersionNum) ? { packVersion: packVersionNum } : {}),
-    });
+      // ADR-583 P3：回合语义版本盖章（ADR-582 起的新记录不经启动迁移重扫）。
+      roundSemantics: ROUND_SEMANTICS_ADR582,
+    } as BattleRecord);
   } catch (e) {
     await showBriefNote(
       i18n.t('win_assistant_auto_history_failed', { message: e instanceof Error ? e.message : String(e) }),
