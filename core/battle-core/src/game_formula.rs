@@ -128,10 +128,10 @@ fn normalize_level(value: f64) -> f64 {
 }
 
 /// `qkDamageLevelTermF32V1`：`fround(fround(fround(fround(L)*45)/100) + 10)`。
-fn level_term(value: f64) -> f64 {
+fn level_term(rules: &crate::balance::BattleRules, value: f64) -> f64 {
     let level = normalize_level(value);
     qk_f32(
-        qk_f32(qk_f32(qk_f32(level) * qk_f32(45.0)) / qk_f32(100.0)) + qk_f32(10.0),
+        qk_f32(qk_f32(qk_f32(level) * qk_f32(rules.param_f64(259, 45.0))) / qk_f32(100.0)) + qk_f32(rules.param_f64(258, 10.0)),
     )
 }
 
@@ -170,6 +170,18 @@ pub fn k0_damage(
     stab: bool,
     options: &K0Options,
 ) -> K0Damage {
+    k0_damage_with_rules(&crate::balance::BattleRules::UPSTREAM, attack, defense, power, effectiveness, stab, options)
+}
+
+pub fn k0_damage_with_rules(
+    rules: &crate::balance::BattleRules,
+    attack: f64,
+    defense: f64,
+    power: f64,
+    effectiveness: f64,
+    stab: bool,
+    options: &K0Options,
+) -> K0Damage {
     // z = max(1, fround(power + flat))
     let z = f64::max(1.0, qk_f32(power + options.flat_power_bonus));
 
@@ -190,15 +202,15 @@ pub fn k0_damage(
     let hit_count = f64::max(1.0, options.hit_count.round()) as usize;
 
     // w = fround(attack / fround(fround(41) * defense))
-    let w = qk_f32(applied_attack / qk_f32(qk_f32(41.0) * applied_defense));
+    let w = qk_f32(applied_attack / qk_f32(qk_f32(rules.param_f64(257, 41.0)) * applied_defense));
 
     // S = fround(fround(f * levelTerm) * w)
-    let per_hit_base = qk_f32(qk_f32(f * level_term(options.attacker_level)) * w);
+    let per_hit_base = qk_f32(qk_f32(f * level_term(rules, options.attacker_level)) * w);
 
     // 乘区顺序与 k0 的 D 数组一致：克制 → 本系 → 步骤 → 显示层 → 攻方独立 → 守方独立。
     let mut steps: Vec<f64> = Vec::new();
     steps.push(f64::max(0.0, effectiveness));
-    steps.push(if stab { 1.25 } else { 1.0 });
+    steps.push(if stab { rules.param_f64(146, 1.25) } else { 1.0 });
     for percent in damage_percent_steps(options) {
         steps.push(f64::max(0.0, damage_percent_factor(percent)));
     }

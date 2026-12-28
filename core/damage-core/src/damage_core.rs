@@ -543,17 +543,53 @@ pub fn calculate_pet_stats_at(
     cultivation: crate::cultivation::Cultivation,
     rounding_mode: RoundingMode,
 ) -> PetStats {
+    calculate_pet_stats_with_formula(StatFormula::LEGACY, base_stats, individual_values, nature, cultivation, rounding_mode)
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct StatFormula {
+    offsets: [f32; 3],
+    scale: [i32; 2],
+    divisors: [f32; 4],
+}
+
+impl StatFormula {
+    pub const LEGACY: Self = Self {
+        offsets: [25.0, 50.0, 10.0],
+        scale: [2, 2],
+        divisors: [100.0, 100.0, 200.0, 200.0],
+    };
+
+    /// Offsets are HP, non-HP and final. Divisors are base and IV for HP, then non-HP.
+    pub fn new(offsets: [f32; 3], scale: [i32; 2], divisors: [f32; 4]) -> Result<Self, &'static str> {
+        if !offsets.iter().all(|v| (0.000001..=10000.0).contains(v))
+            || !scale.iter().all(|v| (1..=100).contains(v))
+            || !divisors.iter().all(|v| (1.0..=10000.0).contains(v)) {
+            return Err("invalid stat coefficients");
+        }
+        Ok(Self { offsets, scale, divisors })
+    }
+}
+
+pub fn calculate_pet_stats_with_formula(
+    formula: StatFormula,
+    base_stats: &PetBaseStats,
+    individual_values: &IndividualValues,
+    nature: &NatureModifier,
+    cultivation: crate::cultivation::Cultivation,
+    rounding_mode: RoundingMode,
+) -> PetStats {
     validate_base_stats(base_stats);
     validate_individual_values(individual_values);
     validate_cultivation(&cultivation);
 
     PetStats::new(
-        stat_value(base_stats.hp, individual_values.hp, nature.modifier_for(StatType::Hp), cultivation, StatType::Hp, rounding_mode),
-        stat_value(base_stats.attack, individual_values.attack, nature.modifier_for(StatType::Attack), cultivation, StatType::Attack, rounding_mode),
-        stat_value(base_stats.magic_attack, individual_values.magic_attack, nature.modifier_for(StatType::MagicAttack), cultivation, StatType::MagicAttack, rounding_mode),
-        stat_value(base_stats.defense, individual_values.defense, nature.modifier_for(StatType::Defense), cultivation, StatType::Defense, rounding_mode),
-        stat_value(base_stats.magic_defense, individual_values.magic_defense, nature.modifier_for(StatType::MagicDefense), cultivation, StatType::MagicDefense, rounding_mode),
-        stat_value(base_stats.speed, individual_values.speed, nature.modifier_for(StatType::Speed), cultivation, StatType::Speed, rounding_mode),
+        stat_value(formula, base_stats.hp, individual_values.hp, nature.modifier_for(StatType::Hp), cultivation, StatType::Hp, rounding_mode),
+        stat_value(formula, base_stats.attack, individual_values.attack, nature.modifier_for(StatType::Attack), cultivation, StatType::Attack, rounding_mode),
+        stat_value(formula, base_stats.magic_attack, individual_values.magic_attack, nature.modifier_for(StatType::MagicAttack), cultivation, StatType::MagicAttack, rounding_mode),
+        stat_value(formula, base_stats.defense, individual_values.defense, nature.modifier_for(StatType::Defense), cultivation, StatType::Defense, rounding_mode),
+        stat_value(formula, base_stats.magic_defense, individual_values.magic_defense, nature.modifier_for(StatType::MagicDefense), cultivation, StatType::MagicDefense, rounding_mode),
+        stat_value(formula, base_stats.speed, individual_values.speed, nature.modifier_for(StatType::Speed), cultivation, StatType::Speed, rounding_mode),
     )
 }
 
@@ -973,6 +1009,7 @@ pub fn calculate_both_directions(
 /// 定案：f32 乘算在 .5 边界错落半点——125×0.9 = 112.49999f32 → 112，实机 113；
 /// 见迪莫觉醒5魔防 163，ADR-290），最后加星级成长值（round-then-add）。
 fn stat_value(
+    formula: StatFormula,
     base_stat: i32,
     formula_iv: i32,
     nature_modifier: f64,
@@ -983,16 +1020,15 @@ fn stat_value(
     // 属性流水线 f32（IEEE-754 binary32），与游戏 float 口径逐位一致。
     // 禁止改成 f64、禁止把 base/iv 合并回单 core、也禁止调换乘除顺序——都会改变 .5 边界落点。
     let level = cultivation.level as f32;
-    let raw = if matches!(stat, StatType::Hp) {
-        let lv = level + 25.0f32;
-        let base_term = (base_stat * 2) as f32 / 100.0f32 * lv;
-        let iv_term = formula_iv as f32 / 100.0f32 * lv;
-        base_term + iv_term + level + 10.0f32
+    let group = usize::from(!matches!(stat, StatType::Hp));
+    let lv = level + formula.offsets[group];
+    let base_term = (i64::from(base_stat) * i64::from(formula.scale[group])) as f32
+        / formula.divisors[group * 2] * lv;
+    let iv_term = formula_iv as f32 / formula.divisors[group * 2 + 1] * lv;
+    let raw = if group == 0 {
+        base_term + iv_term + level + formula.offsets[2]
     } else {
-        let lv = level + 50.0f32;
-        let base_term = (base_stat * 2) as f32 / 200.0f32 * lv;
-        let iv_term = formula_iv as f32 / 200.0f32 * lv;
-        base_term + iv_term + 10.0f32
+        base_term + iv_term + formula.offsets[2]
     };
     let before_nature = round_stat_f32(raw, rounding_mode);
 
@@ -1011,12 +1047,12 @@ fn stat_value(
     // 1~5 星非边界值与 f32 逐位一致；对 846 金标准的 ↓性格边界行需复核（见 cargo test）。
     let after_nature = match rounding_mode {
         RoundingMode::Normal => {
-            let scaled = before_nature * (100 + percent);
-            (f64::from(scaled) / 100.0 + 0.5).floor() as i32
+            let scaled = i64::from(before_nature) * i64::from(100 + percent);
+            (scaled as f64 / 100.0 + 0.5).floor() as i32
         }
-        RoundingMode::Floor => (f64::from(before_nature * (100 + percent)) / 100.0).floor() as i32,
+        RoundingMode::Floor => ((i64::from(before_nature) * i64::from(100 + percent)) as f64 / 100.0).floor() as i32,
         RoundingMode::Ceil => {
-            let v = f64::from(before_nature * (100 + percent)) / 100.0;
+            let v = (i64::from(before_nature) * i64::from(100 + percent)) as f64 / 100.0;
             let f = v.floor() as i32;
             if (f64::from(f) - v).abs() > f64::EPSILON {
                 f + 1
@@ -1026,7 +1062,7 @@ fn stat_value(
         }
     };
 
-    after_nature + crate::cultivation::growth_bonus(stat, cultivation.growth_level)
+    after_nature.saturating_add(crate::cultivation::growth_bonus(stat, cultivation.growth_level))
 }
 
 /// 属性链取整（f32 口径）：`Normal` = UE4 `RoundToInt` = `floor(x + 0.5)`。
@@ -1355,5 +1391,35 @@ mod tests {
     fn test_calculate_final_modifier() {
         let modifier = calculate_final_modifier(0.2, &[0.7]);
         assert!((modifier - 0.84).abs() < 1e-10);
+    }
+}
+#[cfg(test)]
+mod versioned_formula_tests {
+    use super::*;
+
+    #[test]
+    fn damage_coefficient_and_mark_curve_are_independent() {
+        let custom = DamageFormula::new(20.0, 2.0, 4.0, 3).unwrap();
+        assert_eq!(custom.coefficient(10), 1.0);
+        assert_eq!(custom.mark_power(0), 0);
+        assert_eq!(custom.mark_power(1), 1);
+        assert_eq!(custom.mark_power(3), 15);
+        assert_eq!(level_coefficient(60), 37.0 / 41.0);
+        assert!(DamageFormula::new(1.0, 2.0, 0.0, 3).is_err());
+        assert!(DamageFormula::new(f64::NAN, 2.0, 4.0, 3).is_err());
+    }
+
+    #[test]
+    fn stat_formula_validates_each_denominator_and_distinguishes_hp() {
+        for i in 0..4 {
+            let mut divisors = [20.0; 4];
+            divisors[i] = 0.0;
+            assert!(StatFormula::new([2.0; 3], [1; 2], divisors).is_err());
+        }
+        let formula = StatFormula::new([20.0, 40.0, 3.0], [2, 3], [20.0; 4]).unwrap();
+        let stat = |kind| stat_value(formula, 10, 0, 0.0,
+            crate::cultivation::Cultivation::wild(60), kind, RoundingMode::Normal);
+        assert_eq!(stat(StatType::Hp), 143);
+        assert_eq!(stat(StatType::Attack), 153);
     }
 }

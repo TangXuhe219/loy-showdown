@@ -38,7 +38,7 @@ impl Parameters {
 }
 
 
-pub const SCHEMA: &str = "083550bb6934b8dfd7ad7781dcb9ff2598a8c3cd362f992ea5894591a0a227ad";
+pub const SCHEMA: &str = "d75de9c2f301a26f31f96e94cd2e0ae371d21a9630e6cc74e13c55675bc1c55f";
 pub const INTEGERS: &[(&str, i32, i32)] = &[
     ("AnMianTrait.get_self_cost_increase.amount.1", 1, 10000),
     ("AnMianTrait.on_turn_end.gain_energy.1", 1, 10000),
@@ -902,6 +902,8 @@ pub const INTEGERS: &[(&str, i32, i32)] = &[
     ("status.induction_cost", 1, 10000),
     ("water_wing.discount_cap", 0, 999),
     ("formula.starfall_curve", 1, 10000),
+    ("pvp.damage_core.stat_value.1", 1, 100),
+    ("pvp.damage_core.stat_value.4", 1, 100),
 ];
 pub const RATES: &[(&str, f64, f64)] = &[
     ("AnTuXiSkillEffect.lifesteal_rate.factor.1", 0.0, 100.0),
@@ -1164,6 +1166,10 @@ pub const RATES: &[(&str, f64, f64)] = &[
     ("formula.defense_factor", 0.000001, 10000.0),
     ("formula.level_offset", 0.000001, 10000.0),
     ("formula.level_rate", 0.000001, 10000.0),
+    ("pvp.damage_core.stat_value.2", 1.0, 10000.0),
+    ("pvp.damage_core.stat_value.3", 1.0, 10000.0),
+    ("pvp.damage_core.stat_value.5", 1.0, 10000.0),
+    ("pvp.damage_core.stat_value.6", 1.0, 10000.0),
 ];
 const STAT_CUTS: &[usize] = &[770, 782, 784, 786, 788, 772, 774, 776, 778];
 const WEIGHT_CUTS: &[usize] = &[194, 195, 196, 197, 198];

@@ -660,7 +660,7 @@ impl PetBattleState {
                 );
                 let nature = damage_core::parse_nature_modifier(self.spec.nature_name.as_deref());
                 let cultivation = Cultivation::new(target, damage_core::cultivation::PVP_STANDARD_STAGE);
-                return Some(damage_core::calculate_pet_stats_at(
+                return Some(damage_core::calculate_pet_stats_with_formula(self.parameter_rules().stat_formula(),
                     &base,
                     &formula_ivs,
                     &nature,
@@ -1857,7 +1857,7 @@ impl PetBattleState {
             ivs.speed,
         );
         let nature = damage_core::parse_nature_modifier(self.spec.nature_name.as_deref());
-        let stats = damage_core::calculate_pet_stats_at(
+        let stats = damage_core::calculate_pet_stats_with_formula(self.parameter_rules().stat_formula(),
             &base,
             &formula_ivs,
             &nature,
@@ -2295,10 +2295,12 @@ impl PetBattleState {
         let base = damage_core::PetBaseStats::new(
             s.hp, s.attack, s.magic_attack, s.defense, s.magic_defense, s.speed,
         );
-        let stats = damage_core::calculate_pet_stats(
+        let stats = damage_core::calculate_pet_stats_with_formula(
+            self.parameter_rules().stat_formula(),
             &base,
             &damage_core::IndividualValues::balanced_max(),
             &damage_core::NatureModifier::neutral(),
+            damage_core::cultivation::Cultivation::pvp(),
             damage_core::RoundingMode::Normal,
         );
         self.max_hp = stats.hp.max(1);

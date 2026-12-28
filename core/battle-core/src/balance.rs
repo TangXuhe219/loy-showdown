@@ -509,3 +509,15 @@ impl BattleRules {
         ).expect("validated damage coefficient schema")
     }
 }
+
+impl BattleRules {
+    pub fn stat_formula(&self) -> damage_core::StatFormula {
+        damage_core::StatFormula::new(
+            [self.param_f64(245, 25.0) as f32, self.param_f64(246, 50.0) as f32,
+             self.param_f64(247, 10.0) as f32],
+            [self.param_i32(862, 2), self.param_i32(863, 2)],
+            [self.param_f64(260, 100.0) as f32, self.param_f64(261, 100.0) as f32,
+             self.param_f64(262, 200.0) as f32, self.param_f64(263, 200.0) as f32],
+        ).expect("validated stat coefficient schema")
+    }
+}
