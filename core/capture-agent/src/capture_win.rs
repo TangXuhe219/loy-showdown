@@ -18,7 +18,7 @@ use std::sync::Arc;
 /// 单帧回调：链路层帧 + 到达时刻（微秒）+ 该网卡的 DLT（链路层类型，回环网卡不是以太网）。
 pub type FrameSink = Box<dyn FnMut(&[u8], u64, i32) + Send>;
 
-/// 可流量采集网卡。
+/// 可抓包网卡。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IfaceInfo {
     pub name: String,
@@ -33,6 +33,21 @@ pub fn list_ifaces() -> Result<Vec<IfaceInfo>, String> {
 #[cfg(not(windows))]
 pub fn start_capture(_iface: &str, _sink: FrameSink) -> Result<CaptureHandle, String> {
     Err("实时取流仅支持 Windows（Npcap）".to_string())
+}
+
+/// 只发不收句柄的非 Windows 占位（ADR-587 中继仅支持 Windows；跨平台编译保形状）。
+#[cfg(not(windows))]
+pub struct SendHandle;
+
+#[cfg(not(windows))]
+impl SendHandle {
+    pub fn open(_iface: &str) -> Result<SendHandle, String> {
+        Err("中继帧注入仅支持 Windows（Npcap）".to_string())
+    }
+
+    pub fn send(&self, _frame: &[u8]) -> Result<(), String> {
+        Err("中继帧注入仅支持 Windows（Npcap）".to_string())
+    }
 }
 
 #[cfg(not(windows))]
@@ -120,6 +135,8 @@ mod windows_impl {
         next_ex: unsafe extern "C" fn(PcapT, *mut *mut PcapPkthdr, *mut *const u8) -> c_int,
         close: unsafe extern "C" fn(PcapT),
         geterr: unsafe extern "C" fn(PcapT) -> *const c_char,
+        // ADR-587 盒子中继：ARP 引流帧注入（只发不收的 SendHandle 用）。
+        sendpacket: unsafe extern "C" fn(PcapT, *const u8, c_int) -> c_int,
     }
 
     fn load() -> Result<(&'static libloading::Library, Api), String> {
@@ -147,6 +164,7 @@ mod windows_impl {
                     next_ex: *lib.get(b"pcap_next_ex\0").map_err(|e| e.to_string())?,
                     close: *lib.get(b"pcap_close\0").map_err(|e| e.to_string())?,
                     geterr: *lib.get(b"pcap_geterr\0").map_err(|e| e.to_string())?,
+                    sendpacket: *lib.get(b"pcap_sendpacket\0").map_err(|e| e.to_string())?,
                 };
                 return Ok((Box::leak(Box::new(lib)), api));
             }
@@ -316,6 +334,59 @@ fn capture_loop(owned: OwnedHandle, api: Api, mut sink: FrameSink, stop: Arc<Ato
             .map_err(|error| format!("启动采集线程失败：{error}"))?;
 
         Ok(CaptureHandle { stop, join: Some(join) })
+    }
+
+    /// 只发不收的句柄（ADR-587 中继 ARP 注入专用）：无 BPF、不混杂、不建采集线程。
+    ///
+    /// 与 `start_capture`（收帧链）完全独立：中继只往网卡注入自构 ARP 帧，
+    /// 不读帧（读帧仍走既有 8195 采集链，L1-016 零改动）。
+    pub struct SendHandle {
+        handle: PcapT,
+        api: Api,
+    }
+
+    impl SendHandle {
+        pub fn open(iface: &str) -> Result<SendHandle, String> {
+            let (_lib, api) = load()?;
+            let device = CString::new(iface).map_err(|e| format!("网卡名非法：{e}"))?;
+            let mut errbuf = [0 as c_char; PCAP_ERRBUF_SIZE];
+            // 不混杂（发送不需要收别人的帧）；超时 100ms 与采集口径一致（本句柄不读帧，仅保险）。
+            // SAFETY: 设备名是本地 CString；句柄 close 在 Drop。
+            let handle = unsafe {
+                (api.open_live)(device.as_ptr(), 65_535, 0, 100, errbuf.as_mut_ptr())
+            };
+            if handle.is_null() {
+                return Err(format!(
+                    "打开网卡失败：{}（中继需要网卡仍存在；权限不足时请以管理员运行）",
+                    readable_error(&errbuf_text(&errbuf))
+                ));
+            }
+            Ok(SendHandle { handle, api })
+        }
+
+        /// 注入一帧（链路层完整帧，含以太网头）。失败返回可读原因（不 panic）。
+        pub fn send(&self, frame: &[u8]) -> Result<(), String> {
+            if frame.is_empty() || frame.len() > 65_535 {
+                return Err(format!("帧长度非法：{} 字节", frame.len()));
+            }
+            // SAFETY: handle 在本结构生命周期内有效；帧缓冲长度如实传递。
+            let rc = unsafe { (self.api.sendpacket)(self.handle, frame.as_ptr(), frame.len() as c_int) };
+            if rc == 0 {
+                Ok(())
+            } else {
+                // SAFETY: geterr 返回的串在下次 pcap 调用前有效。
+                let message =
+                    unsafe { CStr::from_ptr((self.api.geterr)(self.handle)) }.to_string_lossy();
+                Err(format!("注入帧失败：{}", readable_error(&message)))
+            }
+        }
+    }
+
+    impl Drop for SendHandle {
+        fn drop(&mut self) {
+            // SAFETY: Drop 时无其他使用者（句柄归属单线程）。
+            unsafe { (self.api.close)(self.handle) };
+        }
     }
 }
 

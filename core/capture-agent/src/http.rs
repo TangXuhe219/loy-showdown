@@ -66,6 +66,20 @@ pub struct AgentState {
     pub data_dir: Option<std::path::PathBuf>,
     /// 第二屏对战面板：手机端推送的 panel_snapshot/v2（ADR-426 D3.5）。
     pub battle_panel: Mutex<Option<BattlePanelState>>,
+    /// 中继运行态（ADR-587；None = 未布防）。
+    pub relay: Mutex<Option<crate::box_app::RelayRuntime>>,
+    /// 中继运行态摘要（box_health 用："armed:<iface>→<target>" / "error:<原因>" / None）。
+    pub box_relay: Mutex<Option<String>>,
+    /// 中继目标 IP（抓包 sink 分向计数的依据；布防期间 Some）。
+    pub relay_target: std::sync::RwLock<Option<std::net::Ipv4Addr>>,
+    /// 中继 c2s 段数（目标 → 服务器方向）。
+    pub relay_c2s: std::sync::atomic::AtomicU64,
+    /// 中继 s2c 段数（服务器 → 目标方向；只见 c2s 不见 s2c ⇒ 网关拦截）。
+    pub relay_s2c: std::sync::atomic::AtomicU64,
+    /// 解码成功帧数（中继状态面板：0 解码 ⇒ 密钥错过提示）。
+    pub decode_decoded: std::sync::atomic::AtomicU64,
+    /// 不可解密帧数（LiveDecoder 的累计值快照）。
+    pub decode_undecryptable: std::sync::atomic::AtomicU64,
     /// 注入时钟（单测可控；生产 = SystemTime）。
     clock: fn() -> u64,
 }
@@ -84,6 +98,13 @@ impl AgentState {
             capture: Mutex::new(None),
             data_dir: None,
             battle_panel: Mutex::new(None),
+            relay: Mutex::new(None),
+            box_relay: Mutex::new(None),
+            relay_target: std::sync::RwLock::new(None),
+            relay_c2s: std::sync::atomic::AtomicU64::new(0),
+            relay_s2c: std::sync::atomic::AtomicU64::new(0),
+            decode_decoded: std::sync::atomic::AtomicU64::new(0),
+            decode_undecryptable: std::sync::atomic::AtomicU64::new(0),
             clock: now_secs,
         }
     }
@@ -146,6 +167,10 @@ pub fn router(state: Arc<AgentState>) -> Router {
         .route("/v1/box/capture/ifaces", get(capture_ifaces))
         .route("/v1/box/capture/start", post(capture_start))
         .route("/v1/box/capture/stop", post(capture_stop))
+        // ADR-587 盒子中继模式（写面：必须鉴权；状态读取同样走配对门槛）
+        .route("/v1/box/relay/status", get(relay_status))
+        .route("/v1/box/relay/arm", post(relay_arm))
+        .route("/v1/box/relay/disarm", post(relay_disarm))
         // 第二屏对战面板（手机推 → 浏览器看）
         .route("/battle", get(battle_page))
         .route("/v1/battle/panel", get(battle_panel_get).post(battle_panel_push))
@@ -417,6 +442,8 @@ struct BoxHealthResponse {
     capture_state: crate::contract::CaptureStatus,
     /// 盒子实时取流：null = 未配置；running:<iface> / error:<原因>。
     box_capture: Option<String>,
+    /// 中继运行态（ADR-587）：null = 未布防；arming / armed:<iface>→<target> / error:<原因>。
+    box_relay: Option<String>,
     /// 取流侧已投递的 TCP 段数（0 = 还没有 8195 流量）。
     box_frames: u64,
     /// 取流侧收到的原始链路层帧数（与 box_frames 对照可区分「没抓到」/「抓到了但没解出」）。
@@ -469,6 +496,7 @@ async fn box_health(State(state): State<Arc<AgentState>>, headers: HeaderMap) ->
     }
     let stats = state.boxes.lock().await.stats();
     let box_capture = state.box_capture.lock().await.clone();
+    let box_relay = state.box_relay.lock().await.clone();
     let box_frames = state.capture_frames.load(std::sync::atomic::Ordering::Relaxed);
     let box_raw_frames = state
         .capture_raw_frames
@@ -480,6 +508,7 @@ async fn box_health(State(state): State<Arc<AgentState>>, headers: HeaderMap) ->
         parser_rev: state.source.parser_rev(),
         capture_state: state.source.state(),
         box_capture,
+        box_relay,
         box_frames,
         box_raw_frames,
         stats,
@@ -705,6 +734,74 @@ async fn capture_stop(State(state): State<Arc<AgentState>>, headers: HeaderMap) 
     crate::box_app::stop_capture(&state, true).await;
     Json(serde_json::json!({ "schema": BOX_SCHEMA, "box_capture": serde_json::Value::Null }))
         .into_response()
+}
+
+// ---- 盒子中继模式（ADR-587，规划 §4.2 契约）----------------------------------
+
+async fn relay_status(State(state): State<Arc<AgentState>>, headers: HeaderMap) -> Response {
+    if let Err(resp) = box_guard(&state, &headers).await {
+        return resp;
+    }
+    let snapshot = crate::box_app::relay_snapshot(&state).await;
+    let mut body = serde_json::to_value(&snapshot).unwrap_or(serde_json::Value::Null);
+    if let Some(object) = body.as_object_mut() {
+        object.insert("schema".to_string(), serde_json::json!(BOX_SCHEMA));
+    }
+    Json(body).into_response()
+}
+
+#[derive(Deserialize)]
+struct RelayArmRequest {
+    iface: String,
+    target_ip: String,
+}
+
+async fn relay_arm(
+    State(state): State<Arc<AgentState>>,
+    headers: HeaderMap,
+    body: String,
+) -> Response {
+    // 先鉴权再解析 body（与采集控制同口径）。
+    if let Err(resp) = box_guard(&state, &headers).await {
+        return resp;
+    }
+    let req = match serde_json::from_str::<RelayArmRequest>(&body) {
+        Ok(req) => req,
+        Err(error) => {
+            return err_response(
+                StatusCode::BAD_REQUEST,
+                "bad_request",
+                format!("请求体必须是 JSON：iface / target_ip 字段；解析失败：{error}"),
+            );
+        }
+    };
+    match crate::box_app::arm_relay(&state, req.iface, req.target_ip).await {
+        Ok(()) => {
+            let snapshot = crate::box_app::relay_snapshot(&state).await;
+            let mut body = serde_json::to_value(&snapshot).unwrap_or(serde_json::Value::Null);
+            if let Some(object) = body.as_object_mut() {
+                object.insert("ok".to_string(), serde_json::json!(true));
+                object.insert("schema".to_string(), serde_json::json!(BOX_SCHEMA));
+            }
+            Json(body).into_response()
+        }
+        Err((code, message)) => {
+            let status = match code.as_str() {
+                "relay_busy" => StatusCode::CONFLICT,
+                "relay_arm_failed" => StatusCode::SERVICE_UNAVAILABLE,
+                _ => StatusCode::BAD_REQUEST,
+            };
+            err_response(status, &code, message)
+        }
+    }
+}
+
+async fn relay_disarm(State(state): State<Arc<AgentState>>, headers: HeaderMap) -> Response {
+    if let Err(resp) = box_guard(&state, &headers).await {
+        return resp;
+    }
+    crate::box_app::disarm_relay(&state).await;
+    Json(serde_json::json!({ "schema": BOX_SCHEMA, "ok": true })).into_response()
 }
 
 #[cfg(test)]
@@ -1315,5 +1412,131 @@ mod tests {
             .unwrap();
         assert_eq!(resp.status(), StatusCode::NOT_FOUND);
         assert_eq!(body_json(resp).await["code"], "box_uid_not_found");
+    }
+
+    // ---- 盒子中继模式（ADR-587）--------------------------------------------
+
+    /// 中继端点是写面/状态面：未配对一律 401（与盒子其余端点同闸，无后门）。
+    #[tokio::test]
+    async fn relay_endpoints_require_auth() {
+        let (app, _src) = app();
+        for (method, uri) in [
+            ("GET", "/v1/box/relay/status"),
+            ("POST", "/v1/box/relay/arm"),
+            ("POST", "/v1/box/relay/disarm"),
+        ] {
+            let resp = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(method)
+                        .uri(uri)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(resp.status(), StatusCode::UNAUTHORIZED, "{uri}");
+            assert_eq!(body_json(resp).await["code"], "unauthorized", "{uri}");
+        }
+    }
+
+    /// 布防请求先鉴权再解析 body：未配对的坏 body 也是 401（不暴露 400/415）。
+    #[tokio::test]
+    async fn relay_arm_auth_before_body() {
+        let (app, _src) = app();
+        let resp = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v1/box/relay/arm")
+                    .header("content-type", "application/json")
+                    .body(Body::from("{ not json"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    /// 状态端点契约形状：未布防时 armed=false、字段如实为空、候选为数组；撤防幂等。
+    #[tokio::test]
+    async fn relay_status_shape_and_disarm_idempotent() {
+        let (app, _src) = app();
+        let key = pair(&app).await;
+
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/v1/box/relay/status")
+                    .header("authorization", format!("Bearer {key}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let status = body_json(resp).await;
+        assert_eq!(status["schema"], "loy-box/v1");
+        assert_eq!(status["armed"], false);
+        assert_eq!(status["arming"], false);
+        assert_eq!(status["forwarding"], false);
+        assert_eq!(status["c2s_segments"], 0);
+        assert_eq!(status["s2c_segments"], 0);
+        assert!(status["candidates"].is_array(), "候选列表恒为数组（可为空）");
+        assert_eq!(status["degraded_reason"], serde_json::Value::Null);
+
+        // 坏 body（缺字段）⇒ 400 bad_request（已配对语境下才轮到解析）。
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v1/box/relay/arm")
+                    .header("authorization", format!("Bearer {key}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"iface":"x"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(body_json(resp).await["code"], "bad_request");
+
+        // 撤防幂等：未布防时撤防也 200 ok。
+        let resp = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v1/box/relay/disarm")
+                    .header("authorization", format!("Bearer {key}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(body_json(resp).await["ok"], true);
+    }
+
+    /// health 响应带 box_relay 字段（未布防 = null；加法兼容）。
+    #[tokio::test]
+    async fn box_health_exposes_relay_field() {
+        let (app, _src) = app();
+        let key = pair(&app).await;
+        let resp = app
+            .oneshot(
+                Request::builder()
+                    .uri("/v1/box/health")
+                    .header("authorization", format!("Bearer {key}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let health = body_json(resp).await;
+        assert_eq!(health["box_relay"], serde_json::Value::Null);
     }
 }

@@ -49,6 +49,12 @@ pub struct BoxAppConfig {
     /// 实时取流网卡（None = 不采集：只提供读面与离线回放）。
     #[serde(default)]
     pub capture_iface: Option<String>,
+    /// 中继上次布防网卡（ADR-587；仅作记忆便于复选，重启**不**自动布防——网络路径变更不得静默发生）。
+    #[serde(default)]
+    pub relay_iface: Option<String>,
+    /// 中继上次布防目标 IP（同上，仅记忆）。
+    #[serde(default)]
+    pub relay_target_ip: Option<String>,
 }
 
 impl Default for BoxAppConfig {
@@ -60,6 +66,8 @@ impl Default for BoxAppConfig {
             allow_lan: false,
             open_browser: true,
             capture_iface: None,
+            relay_iface: None,
+            relay_target_ip: None,
         }
     }
 }
@@ -298,6 +306,25 @@ pub async fn start_capture_now(
             if segment.src_port == crate::box_registry::GAME_PORT
                 || segment.dst_port == crate::box_registry::GAME_PORT
             {
+                // 中继分向计数（ADR-587）：布防期间按目标 IP 分类 c2s/s2c——
+                // 是 relay_gateway_blocking / relay_no_traffic 两个降级原因的判据数据源。
+                let target = counter_state
+                    .relay_target
+                    .read()
+                    .ok()
+                    .and_then(|slot| *slot);
+                if let Some(target) = target {
+                    let v4 = std::net::IpAddr::V4(target);
+                    if segment.src == v4 {
+                        counter_state
+                            .relay_c2s
+                            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    } else if segment.dst == v4 {
+                        counter_state
+                            .relay_s2c
+                            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    }
+                }
                 // 通道满 = 解码侧跟不上：丢段（后续帧仍是完整形状，不拼半帧），不阻塞采集线程。
                 if tx.try_send(segment).is_ok() {
                     counter_state
@@ -327,12 +354,20 @@ pub async fn start_capture_now(
         let mut decoder = protocol_wire::live_decode::LiveDecoder::new();
         while let Some(segment) = rx.recv().await {
             for frame in decoder.on_segment(segment) {
+                // 解码成功计数（中继状态面板用：0 解码 + 高不可解密 ⇒ 密钥错过，提示先布防再进游戏）。
+                task_state
+                    .decode_decoded
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 task_state
                     .boxes
                     .lock()
                     .await
                     .on_decoded(&frame, std::time::SystemTime::now());
             }
+            task_state.decode_undecryptable.store(
+                decoder.undecryptable_count(),
+                std::sync::atomic::Ordering::Relaxed,
+            );
         }
     });
     let slot = std::sync::Arc::new(std::sync::Mutex::new(Some(handle)));
@@ -372,6 +407,351 @@ async fn persist_capture_choice(state: &Arc<AgentState>, iface: Option<String>) 
     config.capture_iface = iface;
     if let Err(error) = save_config(&dir, &config) {
         tracing::warn!(target: "loy::box", "采集选择写盘失败：{error}");
+    }
+}
+
+// ---- 盒子中继模式（ADR-587）--------------------------------------------------
+
+/// 中继运行态（由 /v1/box/relay/arm|disarm 控制；None = 未布防）。
+#[derive(Debug, Clone)]
+pub struct RelayRuntime {
+    pub iface: String,
+    pub target_ip: String,
+    /// 布防就绪时刻（毫秒）——降级原因推导的计时起点。
+    pub armed_at_ms: u64,
+    /// 布防子进程 PID（0 = 未知；存活监测与心跳判死双确认用）。
+    pub child_pid: u32,
+}
+
+/// 布防（ADR-587）：预检 → UAC 提权拉起布防子进程 → 等就绪 → 登记运行态 → 抓包跟随中继网卡。
+///
+/// 返回 Err((错误码契约值, 人读原因))；错误码 = `bad_request` / `relay_busy` /
+/// `relay_unavailable` / `relay_arm_failed`（规划 §4.2，禁止现场造名）。
+pub async fn arm_relay(
+    state: &Arc<AgentState>,
+    iface: String,
+    target_ip: String,
+) -> Result<(), (String, String)> {
+    let target: std::net::Ipv4Addr = target_ip
+        .trim()
+        .parse()
+        .map_err(|error| ("bad_request".to_string(), format!("目标 IP 非法：{error}")))?;
+    let target_text = target.to_string();
+    if iface.trim().is_empty() {
+        return Err(("bad_request".to_string(), "网卡名不能为空".to_string()));
+    }
+    {
+        let relay = state.relay.lock().await;
+        if relay.is_some() {
+            return Err(("relay_busy".to_string(), "中继已布防；请先撤防再重新布防".to_string()));
+        }
+    }
+
+    // 布防前置预检（无需管理员）：确认网卡/网关/目标都可解析。失败即快速失败，不弹 UAC。
+    #[cfg(windows)]
+    if let Err(fail) = crate::relay_win::imp::discover_relay_plan(&iface, target) {
+        let code = match fail.reason {
+            Some(crate::relay_win::REASON_NO_GATEWAY) | Some(crate::relay_win::REASON_NO_TARGET) => {
+                "relay_unavailable"
+            }
+            _ => "relay_unavailable",
+        };
+        return Err((code.to_string(), fail.message));
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (&iface, &target);
+        return Err((
+            "relay_unavailable".to_string(),
+            "盒子中继模式仅支持 Windows（ADR-587）".to_string(),
+        ));
+    }
+
+    let Some(dir) = state.data_dir.clone() else {
+        return Err((
+            "relay_unavailable".to_string(),
+            "盒子数据目录未知（无法承载中继状态文件）".to_string(),
+        ));
+    };
+    // 清残留：旧控制命令（避免子进程一启动就读到旧撤防）、旧心跳与旧恢复报告。
+    crate::relay_win::clear_control(&dir);
+    let _ = std::fs::remove_file(crate::relay_win::status_path(&dir));
+    let _ = std::fs::remove_file(crate::relay_win::watch_report_path(&dir));
+
+    // UAC 提权拉起布防子进程（单次 UAC；拒绝/失败 ⇒ relay_arm_failed）。
+    let params = crate::relay_win::build_arm_command_line(&dir, &iface, &target_text, std::process::id());
+    let exe = std::env::current_exe()
+        .map_err(|error| ("relay_arm_failed".to_string(), format!("无法定位盒子可执行文件：{error}")))?;
+    let child_pid = crate::relay_win::imp::spawn_elevated_arm(&exe, &params)
+        .map_err(|message| ("relay_arm_failed".to_string(), message))?;
+
+    // 等就绪（ShellExecuteExW 已随 UAC 应答返回；15s 覆盖子进程发现+转发+首轮投毒）。
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    let ready = loop {
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        match crate::relay_win::read_status(&dir) {
+            Some(status) if status.state == "armed" => break Ok(status),
+            Some(status) if status.state == "failed" || status.state == "exited" => {
+                let message = status
+                    .last_error
+                    .clone()
+                    .unwrap_or_else(|| "布防子进程报告失败".to_string());
+                let code = if status.degraded_reason.as_deref()
+                    == Some(crate::relay_win::REASON_FORWARD_DENIED)
+                {
+                    "relay_arm_failed"
+                } else {
+                    "relay_unavailable"
+                };
+                break Err((code.to_string(), message));
+            }
+            _ => {}
+        }
+        if std::time::Instant::now() >= deadline {
+            break Err((
+                "relay_arm_failed".to_string(),
+                "布防子进程未在时限内就绪（可重试；反复失败请反馈日志）".to_string(),
+            ));
+        }
+    };
+    ready?;
+
+    // 登记运行态：计数清零 + 目标登记（抓包 sink 按它分向计数）+ 布防时刻。
+    {
+        let mut relay = state.relay.lock().await;
+        *relay = Some(RelayRuntime {
+            iface: iface.clone(),
+            target_ip: target_text.clone(),
+            armed_at_ms: crate::relay_win::now_ms(),
+            child_pid,
+        });
+    }
+    if let Ok(mut slot) = state.relay_target.write() {
+        *slot = Some(target);
+    }
+    state
+        .relay_c2s
+        .store(0, std::sync::atomic::Ordering::Relaxed);
+    state
+        .relay_s2c
+        .store(0, std::sync::atomic::Ordering::Relaxed);
+    *state.box_relay.lock().await = Some(format!("armed:{iface}→{target_text}"));
+
+    // 抓包必须在中继网卡上跑（流量物理经过那里）；已在则不动（L1-016：不改既有采集语义）。
+    let capture_iface = {
+        let runtime = state.capture.lock().await;
+        runtime.as_ref().map(|runtime| runtime.iface.clone())
+    };
+    if capture_iface.as_deref() != Some(iface.as_str()) {
+        if let Err(error) = start_capture_now(state, iface.clone(), true).await {
+            tracing::warn!(
+                target: "loy::box",
+                "中继布防后抓包切换失败：{error}（中继继续；请手动选择网卡 {iface}）"
+            );
+        }
+    }
+    persist_relay_choice(state, Some(iface.clone()), Some(target_text.clone())).await;
+
+    // 心跳监视任务（子进程猝死 ⇒ 父进程侧恢复兜底；撤防后随 runtime=None 自然退出）。
+    let monitor_state = state.clone();
+    tokio::spawn(relay_monitor_task(monitor_state));
+    tracing::info!(
+        target: "loy::box",
+        "中继布防完成：{iface} ← {target_text}（子进程 pid={child_pid}）——请先布防再进游戏"
+    );
+    Ok(())
+}
+
+/// 心跳监视任务：每 2s 查一次——子进程心跳停跳（>5s）或 pid 已死 ⇒ 父进程侧恢复 + 清运行态。
+async fn relay_monitor_task(state: Arc<AgentState>) {
+    let Some(dir) = state.data_dir.clone() else {
+        return;
+    };
+    loop {
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        let runtime = { state.relay.lock().await.clone() };
+        let Some(runtime) = runtime else {
+            break; // 已撤防/已被前一个监视任务清掉
+        };
+        let status = crate::relay_win::read_status(&dir);
+        let now = crate::relay_win::now_ms();
+        let heartbeat_stale = match &status {
+            Some(status) => {
+                status.state != "exited" && status.state != "failed"
+                    && now.saturating_sub(status.ts_ms) > crate::relay_win::HEARTBEAT_STALE_MS
+            }
+            None => false, // 还没有首帧心跳（就绪窗口内）：不判死
+        };
+        let pid_dead = runtime.child_pid != 0
+            && crate::relay_win::imp::ProcessWatch::open_parent(Some(runtime.child_pid)).is_dead()
+            && heartbeat_stale_or_missing(&status);
+        if heartbeat_stale || pid_dead {
+            tracing::warn!(
+                target: "loy::box",
+                "布防子进程疑似已死（心跳停跳={heartbeat_stale} pid_dead={pid_dead}）——执行父进程侧恢复"
+            );
+            let sent = tokio::task::spawn_blocking(move || crate::relay_win::parent_restore(&dir))
+                .await
+                .unwrap_or(0);
+            {
+                let mut relay = state.relay.lock().await;
+                if relay.as_ref().map(|r| r.iface.clone()) == Some(runtime.iface.clone()) {
+                    *relay = None;
+                }
+            }
+            if let Ok(mut slot) = state.relay_target.write() {
+                *slot = None;
+            }
+            *state.box_relay.lock().await = Some(format!(
+                "error:布防子进程已退出（父进程侧恢复发送 {sent} 帧；详情看恢复报告）"
+            ));
+            break;
+        }
+    }
+}
+
+/// 心跳停跳或缺失（缺失仅在 pid 已死时才算死证据：就绪窗口内状态文件可能还没写首帧）。
+fn heartbeat_stale_or_missing(status: &Option<crate::relay_win::RelayStatusFile>) -> bool {
+    match status {
+        Some(status) => status.state != "exited" && status.state != "failed",
+        None => true,
+    }
+}
+
+/// 撤防（幂等）：写控制命令 → 等子进程优雅退出（≤8s）→ 未退出则父进程侧补恢复。
+pub async fn disarm_relay(state: &Arc<AgentState>) {
+    let runtime = { state.relay.lock().await.take() };
+    if let Ok(mut slot) = state.relay_target.write() {
+        *slot = None;
+    }
+    *state.box_relay.lock().await = None;
+    let Some(dir) = state.data_dir.clone() else {
+        return;
+    };
+    if runtime.is_none() {
+        // 残留清理（上次异常布防可能留下控制命令）。
+        crate::relay_win::clear_control(&dir);
+        return;
+    }
+    crate::relay_win::write_disarm_control(&dir);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+    loop {
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        match crate::relay_win::read_status(&dir) {
+            Some(status) if status.state == "exited" || status.state == "failed" => break,
+            _ => {}
+        }
+        if std::time::Instant::now() >= deadline {
+            break;
+        }
+    }
+    let exited = match crate::relay_win::read_status(&dir) {
+        Some(status) => status.state == "exited" || status.state == "failed",
+        None => false,
+    };
+    if !exited {
+        tracing::warn!(
+            target: "loy::box",
+            "布防子进程未在时限内确认撤防——父进程侧补发纠正帧（best effort）"
+        );
+        let restore_dir = dir.clone();
+        tokio::task::spawn_blocking(move || crate::relay_win::parent_restore(&restore_dir))
+            .await
+            .ok();
+    }
+    crate::relay_win::clear_control(&dir);
+    tracing::info!(target: "loy::box", "中继已撤防（抓包保持运行）");
+}
+
+/// 中继状态快照（/v1/box/relay/status 的数据来源；规划 §4.2 契约形状）。
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct RelayStatusSnapshot {
+    pub armed: bool,
+    pub arming: bool,
+    pub iface: Option<String>,
+    pub target_ip: Option<String>,
+    pub gateway_ip: Option<String>,
+    pub gateway_mac: Option<String>,
+    pub target_mac: Option<String>,
+    pub forwarding: bool,
+    pub last_error: Option<String>,
+    pub degraded_reason: Option<String>,
+    pub c2s_segments: u64,
+    pub s2c_segments: u64,
+    pub decoded_frames: u64,
+    pub undecryptable_frames: u64,
+    pub candidates: Vec<crate::relay_win::NeighborCandidate>,
+}
+
+pub async fn relay_snapshot(state: &Arc<AgentState>) -> RelayStatusSnapshot {
+    let runtime = { state.relay.lock().await.clone() };
+    let status = state
+        .data_dir
+        .as_deref()
+        .and_then(crate::relay_win::read_status);
+    let arming = runtime.is_none()
+        && status
+            .as_ref()
+            .map(|status| status.state == "arming")
+            .unwrap_or(false);
+    let (c2s, s2c) = (
+        state.relay_c2s.load(std::sync::atomic::Ordering::Relaxed),
+        state.relay_s2c.load(std::sync::atomic::Ordering::Relaxed),
+    );
+    // 降级原因：运行态存活时按计数推导（E4/E5）；子进程报告的失败原因直接透传。
+    let degraded_reason = if let Some(runtime) = &runtime {
+        let elapsed_secs = crate::relay_win::now_ms()
+            .saturating_sub(runtime.armed_at_ms)
+            / 1000;
+        crate::relay_win::derive_relay_reason(elapsed_secs, c2s, s2c).map(str::to_string)
+    } else {
+        status
+            .as_ref()
+            .and_then(|status| status.degraded_reason.clone())
+    };
+    let last_error = status.as_ref().and_then(|status| status.last_error.clone());
+    let candidates = if cfg!(windows) {
+        crate::relay_win::imp::arp_neighbors()
+    } else {
+        Vec::new()
+    };
+    RelayStatusSnapshot {
+        armed: runtime.is_some(),
+        arming,
+        iface: runtime.as_ref().map(|r| r.iface.clone()).or(status.as_ref().map(|s| s.iface.clone())),
+        target_ip: runtime.as_ref().map(|r| r.target_ip.clone()).or(status.as_ref().map(|s| s.target_ip.clone())),
+        gateway_ip: status.as_ref().map(|s| s.gateway_ip.clone()),
+        gateway_mac: status.as_ref().map(|s| s.gateway_mac.clone()),
+        target_mac: status.as_ref().map(|s| s.target_mac.clone()),
+        forwarding: status.as_ref().map(|s| s.forwarding).unwrap_or(false),
+        last_error,
+        degraded_reason,
+        c2s_segments: c2s,
+        s2c_segments: s2c,
+        decoded_frames: state
+            .decode_decoded
+            .load(std::sync::atomic::Ordering::Relaxed),
+        undecryptable_frames: state
+            .decode_undecryptable
+            .load(std::sync::atomic::Ordering::Relaxed),
+        candidates,
+    }
+}
+
+/// 把中继布防记忆写回配置（仅复选便利；重启不自动布防，ADR-587 D4）。
+async fn persist_relay_choice(
+    state: &Arc<AgentState>,
+    iface: Option<String>,
+    target_ip: Option<String>,
+) {
+    let Some(dir) = state.data_dir.clone() else {
+        return;
+    };
+    let mut config = load_config(&dir);
+    config.relay_iface = iface;
+    config.relay_target_ip = target_ip;
+    if let Err(error) = save_config(&dir, &config) {
+        tracing::warn!(target: "loy::box", "中继布防记忆写盘失败：{error}");
     }
 }
 

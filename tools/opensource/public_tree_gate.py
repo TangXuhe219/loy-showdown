@@ -211,6 +211,8 @@ BINARY_ALLOW = {
     "docs/verify/evidence/ADR-463-s3/trait-popup-quote.png",
     # ADR-523（2026-12-23）：反馈可读性与官方消息直达 UI 预览实拍（内部台账，永不导出）。
     "docs/verify/evidence/ADR-523/preview_after.png",
+    # ADR-587（2026-12-29）：盒子页中继卡 UI 预览截图（内部台账，永不导出；同 ADR-493 口径）。
+    "docs/verify/evidence/ADR-587/preview-box-ui-relay-card.png",
 }
 SIZE_ALLOW = {
     "android/app/libs/PaddlePredictor.jar",

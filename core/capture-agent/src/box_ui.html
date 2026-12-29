@@ -70,6 +70,25 @@
       <p class="muted">提示：需要以管理员身份运行盒子；请先点「开始采集」再从游戏登录界面进入游戏。</p>
     </section>
 
+    <!-- ADR-587 盒子中继模式：不开热点，同一路由器 Wi-Fi 下把手机流量引到本机抓。
+         手机零安装；先布防再进游戏（登录密钥只在会话握手携带）。 -->
+    <section id="relay-section">
+      <h2>盒子中继模式</h2>
+      <p class="muted" style="margin:0 0 8px">手机和这台电脑连同一个 Wi-Fi（不开热点）时，可把手机的盒子数据经本机引过来抓；需要管理员授权（一次）。</p>
+      <label for="relay-iface">网卡</label>
+      <select id="relay-iface"><option value="">加载中…</option></select>
+      <label for="relay-target" style="margin-top:8px">目标设备（手机）IP</label>
+      <input id="relay-target" placeholder="192.168.1.50" />
+      <select id="relay-candidates" style="margin-top:6px"><option value="">从局域网设备里选…</option></select>
+      <div class="row" style="margin-top:8px">
+        <button id="relay-arm">布防</button>
+        <button id="relay-disarm" class="secondary">撤防</button>
+      </div>
+      <p id="relay-state" class="muted">—</p>
+      <p id="relay-counters" class="muted" style="margin:0"></p>
+      <p class="muted" style="margin-top:8px">提示：<b>先布防再进游戏</b>（登录密钥只在游戏连接建立时出现，中途布防解不开当前对局）；撤防后手机网络立即恢复。</p>
+    </section>
+
     <section id="pair-section">
       <h2>连接盒子</h2>
       <label for="base">盒子地址</label>
@@ -201,6 +220,7 @@
       .catch(function () { /* 端口/网络异常：保持上次状态即可 */ });
   }
   setInterval(pollPending, 1500);
+  setInterval(pollRelay, 2000);
 
   function renderAccounts() {
     var list = document.getElementById('accounts');
@@ -308,6 +328,7 @@
         return r.json();
       })
       .then(function (data) {
+        state.ifaces = data.ifaces || [];
         var select = document.getElementById('iface-select');
         select.innerHTML = '';
         (data.ifaces || []).forEach(function (iface) {
@@ -344,6 +365,110 @@
       .then(function () { setCaptureState('未采集'); refresh(); })
       .catch(function (e) { setCaptureState('停止失败：' + e.message); });
   }
+
+  // ---- ADR-587 盒子中继模式 --------------------------------------------------
+  // 降级原因 → 可行动文案（规划 §3 E1~E5；值域与后端契约一致，禁止现场造名）。
+  var RELAY_REASONS = {
+    relay_no_gateway: '未找到默认网关：请确认电脑已联网、所选网卡有网关。',
+    relay_no_target: '目标 IP 无法解析 MAC（关机 / 休眠 / 不在同一网段）。',
+    relay_forward_denied: '开启 IP 转发被拒：需要管理员权限（重新布防并在弹窗选「是」）。',
+    relay_gateway_blocking: '路由器拦截了转发（ARP 防护 / IP-MAC 绑定类）：本环境不可用——改用「热点采集模式」或改接有线 / 软路由。',
+    relay_no_traffic: '已布防但未见游戏流量：检查目标 IP 是否选对、游戏是否已开；若手机走的是 IPv6 流量本模式暂不接管。'
+  };
+
+  function setRelayState(text, isError) {
+    var el = document.getElementById('relay-state');
+    el.textContent = text;
+    el.className = isError ? 'err' : 'muted';
+  }
+
+  function renderRelay(status) {
+    // 目标候选下拉（ARP 邻居表；选了就回填输入框）。
+    var select = document.getElementById('relay-candidates');
+    var want = (status.candidates || []).map(function (c) { return c.ip + ' (' + c.mac + ')'; }).join('|');
+    if (select.dataset.want !== want) {
+      select.dataset.want = want;
+      select.innerHTML = '<option value="">从局域网设备里选…</option>';
+      (status.candidates || []).forEach(function (candidate) {
+        var option = document.createElement('option');
+        option.value = candidate.ip;
+        option.textContent = candidate.ip + ' · ' + candidate.mac;
+        select.appendChild(option);
+      });
+    }
+    var ifaceSelect = document.getElementById('relay-iface');
+    if (state.ifaces && state.ifaces.length && !ifaceSelect.dataset.loaded) {
+      ifaceSelect.dataset.loaded = '1';
+      ifaceSelect.innerHTML = '';
+      state.ifaces.forEach(function (iface) {
+        var option = document.createElement('option');
+        option.value = iface.name;
+        option.textContent = iface.description || iface.name;
+        ifaceSelect.appendChild(option);
+      });
+    }
+
+    var counters = document.getElementById('relay-counters');
+    if (status.arming) {
+      setRelayState('布防中…（请在管理员授权弹窗选「是」）');
+    } else if (status.armed) {
+      var reasonText = status.degraded_reason ? (RELAY_REASONS[status.degraded_reason] || status.degraded_reason) : '';
+      if (reasonText) {
+        setRelayState('已接管 ' + status.target_ip + '，但有问题：' + reasonText, true);
+      } else if ((status.c2s_segments || 0) > 0) {
+        setRelayState('采集中：已接管 ' + status.target_ip + '（' + status.iface + '）');
+      } else {
+        setRelayState('已布防 · 等待游戏连接：已接管 ' + status.target_ip + '。请先布防再进游戏（游戏已在线请重登一次使其重连）。');
+      }
+      counters.textContent =
+        '收 ' + (status.c2s_segments || 0) + ' / 发 ' + (status.s2c_segments || 0) +
+        ' · 解码 ' + (status.decoded_frames || 0) +
+        (status.undecryptable_frames ? ('（不可解密 ' + status.undecryptable_frames + '）') : '');
+    } else if (status.last_error && status.last_error !== '收到撤防命令') {
+      setRelayState('上次布防异常：' + status.last_error + '（可直接重新布防）', true);
+    } else {
+      setRelayState('未布防');
+      counters.textContent = '';
+    }
+  }
+
+  function pollRelay() {
+    if (!state.token) return;
+    fetch(state.base + '/v1/box/relay/status', { headers: headers() })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(renderRelay)
+      .catch(function () { setRelayState('状态读取失败（盒子未连接？）'); });
+  }
+
+  function armRelay() {
+    var iface = document.getElementById('relay-iface').value;
+    var targetIp = document.getElementById('relay-target').value.trim();
+    if (!iface) { setRelayState('请先选择网卡', true); return; }
+    if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(targetIp)) { setRelayState('请填写手机 IP（如 192.168.1.50），或从候选里选', true); return; }
+    setRelayState('布防中…（如弹出管理员授权窗口请选「是」）');
+    fetch(state.base + '/v1/box/relay/arm', {
+      method: 'POST',
+      headers: Object.assign({ 'content-type': 'application/json' }, headers()),
+      body: JSON.stringify({ iface: iface, target_ip: targetIp }),
+    })
+      .then(function (r) { if (!r.ok) return r.json().then(function (b) { throw new Error(b.message || (b.code || ('HTTP ' + r.status))); }); return r.json(); })
+      .then(function () { pollRelay(); })
+      .catch(function (e) { setRelayState('布防失败：' + e.message, true); });
+  }
+
+  function disarmRelay() {
+    setRelayState('撤防中…');
+    fetch(state.base + '/v1/box/relay/disarm', { method: 'POST', headers: headers() })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function () { pollRelay(); })
+      .catch(function (e) { setRelayState('撤防失败：' + e.message, true); });
+  }
+
+  document.getElementById('relay-arm').onclick = armRelay;
+  document.getElementById('relay-disarm').onclick = disarmRelay;
+  document.getElementById('relay-candidates').onchange = function () {
+    if (this.value) document.getElementById('relay-target').value = this.value;
+  };
 
   document.getElementById('capture-start').onclick = startCapture;
   document.getElementById('capture-stop').onclick = stopCapture;
