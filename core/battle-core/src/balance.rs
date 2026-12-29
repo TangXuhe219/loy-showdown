@@ -451,14 +451,48 @@ impl BattleRules {
         if self.version.is_none() || self.parameters.is_some() {
             return Err("invalid parameter binding");
         }
+        // These fields describe independent behavior proposals in #588.
+        // Keep their indices stable but never activate them through migration.
+        if [910, 920, 923, 924].iter().any(|&i| parameters.ints[i] != 0) {
+            return Err("unsupported mechanism variant");
+        }
         self.parameters = Some(Box::new(parameters));
         Ok(self)
     }
-}
 
-impl BattleRules {
+    pub(crate) fn has_parameters(&self) -> bool { self.parameters.is_some() }
+
+    #[inline]
+    pub(crate) fn param_i32(&self, slot: usize, legacy: i32) -> i32 {
+        self.parameters.as_ref().map_or(legacy, |p| p.ints[slot])
+    }
+
     #[inline]
     pub(crate) fn param_f64(&self, slot: usize, legacy: f64) -> f64 {
         self.parameters.as_ref().map_or(legacy, |p| p.rates[slot])
     }
 }
+
+// Preserve the existing value constructor for standalone handlers.
+macro_rules! bound_handler {
+    ($vis:vis $name:ident) => {
+        #[allow(non_upper_case_globals)]
+        $vis const $name: $name = $name { bound: None };
+        impl $name {
+            fn bound_rules(&self) -> &crate::balance::BattleRules {
+                static ORIGINAL: crate::balance::BattleRules = crate::balance::BattleRules::UPSTREAM;
+                self.bound.as_deref().unwrap_or(&ORIGINAL)
+            }
+        }
+    };
+}
+pub(crate) use bound_handler;
+
+macro_rules! bind_handler {
+    () => {
+        fn bind_parameters(&mut self, rules: &std::sync::Arc<crate::balance::BattleRules>) {
+            self.bound = rules.has_parameters().then(|| rules.clone());
+        }
+    };
+}
+pub(crate) use bind_handler;

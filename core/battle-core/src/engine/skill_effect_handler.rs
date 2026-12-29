@@ -90,6 +90,8 @@ impl SkillEffectHandler {
         // `应对！X` 变体按基础名回落同一状态/防御效果（与 SkillEffectRegistry::resolve 同口径）。
         let skill_name = BattleSkillSpec::base_skill_name(&skill.name);
 
+        // Versioned registries already supply their own built-ins.
+        if registry.rules.has_parameters() { return; }
         match skill_name {
             // ── 基础状态技能 ──
             "聚能" => {
@@ -763,6 +765,8 @@ impl SkillEffectHandler {
 
         let skill_name = &skill.name;
 
+        // Versioned registries already supply their own built-ins.
+        if registry.rules.has_parameters() { return; }
         match skill_name.as_str() {
             // ── 异常状态附加 ──
             "毒针" | "毒液渗透" => {
@@ -1052,6 +1056,8 @@ impl SkillEffectHandler {
 
         let skill_name = &skill.name;
 
+        // Versioned registries already supply their own built-ins.
+        if registry.rules.has_parameters() { return; }
         match skill_name.as_str() {
             "抽枝" => {
                 let atk = &mut state.sides[attacker_idx].current_pet_mut();
@@ -1128,6 +1134,8 @@ impl SkillEffectHandler {
 
         let skill_name = &skill.name;
 
+        // Versioned registries already supply their own built-ins.
+        if registry.rules.has_parameters() { return; }
         match skill_name.as_str() {
             "吞噬" => {
                 let atk = &mut state.sides[attacker_idx].current_pet_mut();

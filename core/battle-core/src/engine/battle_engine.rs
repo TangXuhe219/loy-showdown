@@ -92,6 +92,7 @@ impl BattleEngine {
         self.ability_hooks.bind_battle_rules(Arc::clone(&rules));
         self.faint_handler.ability_hooks.bind_battle_rules(Arc::clone(&rules));
         self.skill_effect_registry.rules = Arc::clone(&rules);
+        self.skill_effect_registry.bind_parameters(Arc::clone(&rules));
         self.rules = rules;
         self
     }

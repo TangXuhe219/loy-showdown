@@ -13,16 +13,42 @@ use super::skill_effect::SkillEffect;
 /// 未注册的技能名回退到 None（由调用方决定默认行为，如使用 NoSkillEffect）。
 pub struct SkillEffectRegistry {
     pub(crate) rules: std::sync::Arc<crate::balance::BattleRules>,
+    configured: HashSet<String>,
     effects: HashMap<String, Box<dyn SkillEffect>>,
     /// 被动监听技能名集合（仅这些技能会被遍历调用被动钩子）。
     passive_watcher_names: HashSet<String>,
 }
 
 impl SkillEffectRegistry {
+    pub(crate) fn bind_parameters(&mut self, rules: std::sync::Arc<crate::balance::BattleRules>) {
+        if self.rules.has_parameters() || rules.has_parameters() {
+            let builtins = Self::for_rules(&rules);
+            // Refresh configured handlers. In a parameterized battle, supply
+            // missing built-ins from this version, never the global registry.
+            for (name, handler) in builtins.effects {
+                let missing = rules.has_parameters() && !self.effects.contains_key(&name);
+                if !missing && !self.configured.contains(&name) { continue; }
+                if builtins.passive_watcher_names.contains(&name) {
+                    self.passive_watcher_names.insert(name.clone());
+                }
+                if builtins.configured.contains(&name) {
+                    self.configured.insert(name.clone());
+                }
+                self.effects.insert(name, handler);
+            }
+        }
+        for handler in self.effects.values_mut() {
+            handler.bind_parameters(&rules);
+        }
+        self.rules = rules;
+    }
+
+
     /// 创建空的技能效果注册表。
     pub fn new() -> Self {
         Self {
             rules: std::sync::Arc::new(crate::balance::BattleRules::UPSTREAM),
+            configured: HashSet::new(),
             effects: HashMap::new(),
             passive_watcher_names: HashSet::new(),
         }
@@ -30,7 +56,10 @@ impl SkillEffectRegistry {
 
     /// 注册一个技能效果。
     pub fn register(&mut self, name: &str, effect: Box<dyn SkillEffect>) {
-        self.effects.insert(name.to_string(), effect);
+        self.configured.remove(name);
+        let mut handler = effect;
+        handler.bind_parameters(&self.rules);
+        self.effects.insert(name.to_string(), handler);
     }
 
     /// 注册一个被动监听技能。
@@ -297,7 +326,12 @@ impl SkillEffectRegistry {
     }
 /// 创建包含所有已实现技能效果的默认注册表。
     pub fn default_registry() -> Self {
+        Self::for_rules(&std::sync::Arc::new(crate::balance::BattleRules::UPSTREAM))
+    }
+
+    pub fn for_rules(rules: &std::sync::Arc<crate::balance::BattleRules>) -> Self {
         let mut reg = Self::new();
+        reg.rules = rules.clone();
         // 第一批 - 状态/防御技能
         reg.register("聚能", Box::new(super::skill_effects::GatherEnergySkillEffect));
         // 等待（pak 技能表 7000012，「精灵无法释放任何技能」）：眩晕回合的强制空动作。
@@ -311,52 +345,77 @@ impl SkillEffectRegistry {
         reg.register("力量增效", Box::new(super::skill_effects::PowerBoostSkillEffect));
         reg.register("怒火", Box::new(super::skill_effects::FurySkillEffect));
         // 第一批 - 异常状态附加
-        reg.register("毒针", Box::new(super::skill_effects::PoisonStatusEffect(1)));
-        reg.register("毒液渗透", Box::new(super::skill_effects::PoisonStatusEffect(1)));
-        reg.register("腐蚀酸液", Box::new(super::skill_effects::PoisonStatusEffect(2)));
+        reg.register("毒针", Box::new(super::skill_effects::PoisonStatusEffect(rules.param_i32(311, 1))));
+        reg.configured.insert("毒针".to_owned());
+        reg.register("毒液渗透", Box::new(super::skill_effects::PoisonStatusEffect(rules.param_i32(310, 1))));
+        reg.configured.insert("毒液渗透".to_owned());
+        reg.register("腐蚀酸液", Box::new(super::skill_effects::PoisonStatusEffect(rules.param_i32(319, 2))));
+        reg.configured.insert("腐蚀酸液".to_owned());
         reg.register("毒囊", Box::new(super::skill_effects::DuNangSkillEffect));
-        reg.register("易燃物质", Box::new(super::skill_effects::BurnStatusEffect(4)));
+        reg.register("易燃物质", Box::new(super::skill_effects::BurnStatusEffect(rules.param_i32(308, 4))));
+        reg.configured.insert("易燃物质".to_owned());
         reg.register("炙热波动", Box::new(super::skill_effects::ZhiReBoDongSkillEffect));
-        reg.register("烈焰风暴", Box::new(super::skill_effects::BurnStatusEffect(6)));
-        reg.register("暴风雪", Box::new(super::skill_effects::FreezeStatusEffect(1)));
+        reg.register("烈焰风暴", Box::new(super::skill_effects::BurnStatusEffect(rules.param_i32(315, 6))));
+        reg.configured.insert("烈焰风暴".to_owned());
+        reg.register("暴风雪", Box::new(super::skill_effects::FreezeStatusEffect(rules.param_i32(309, 1))));
+        reg.configured.insert("暴风雪".to_owned());
         reg.register("滚雪球", Box::new(super::skill_effects::GunXueQiuSkillEffect));
         reg.register("寒潮", Box::new(super::skill_effects::HanChaoSkillEffect));
         // 第一批 - 吸血
         reg.register("暗突袭", Box::new(super::skill_effects::AnTuXiSkillEffect));
-        reg.register("龙之利爪", Box::new(super::skill_effects::LifestealSkillEffect(0.5)));
-        reg.register("汲取", Box::new(super::skill_effects::LifestealSkillEffect(1.0)));
-        reg.register("蝙蝠", Box::new(super::skill_effects::LifestealSkillEffect(1.0)));
+        reg.register("龙之利爪", Box::new(super::skill_effects::LifestealSkillEffect(rules.param_f64(89, 0.5))));
+        reg.configured.insert("龙之利爪".to_owned());
+        reg.register("汲取", Box::new(super::skill_effects::LifestealSkillEffect(rules.param_f64(183, 1.0))));
+        reg.configured.insert("汲取".to_owned());
+        reg.register("蝙蝠", Box::new(super::skill_effects::LifestealSkillEffect(rules.param_f64(184, 1.0))));
+        reg.configured.insert("蝙蝠".to_owned());
         // 第一批 - 能力等级变化
-        reg.register("寒风吹", Box::new(super::skill_effects::StatBuffAttackSkillEffect { target: 1, stat: "magicDefense", delta: -5 }));
-        reg.register("网缚", Box::new(super::skill_effects::StatBuffAttackSkillEffect { target: 1, stat: "defense", delta: -3 }));
-        reg.register("炎打", Box::new(super::skill_effects::StatBuffAttackSkillEffect { target: 0, stat: "defense", delta: -4 }));
-        reg.register("超导加速", Box::new(super::skill_effects::StatBuffAttackSkillEffect { target: 0, stat: "speed", delta: 3 }));
-        reg.register("丢冰块", Box::new(super::skill_effects::StatBuffAttackSkillEffect { target: 1, stat: "speed", delta: -3 }));
+        reg.register("寒风吹", Box::new(super::skill_effects::StatBuffAttackSkillEffect { target: 1, stat: "magicDefense", delta: -rules.param_i32(303, 5) }));
+        reg.configured.insert("寒风吹".to_owned());
+        reg.register("网缚", Box::new(super::skill_effects::StatBuffAttackSkillEffect { target: 1, stat: "defense", delta: -rules.param_i32(318, 3) }));
+        reg.configured.insert("网缚".to_owned());
+        reg.register("炎打", Box::new(super::skill_effects::StatBuffAttackSkillEffect { target: 0, stat: "defense", delta: -rules.param_i32(314, 4) }));
+        reg.configured.insert("炎打".to_owned());
+        reg.register("超导加速", Box::new(super::skill_effects::StatBuffAttackSkillEffect { target: 0, stat: "speed", delta: rules.param_i32(323, 3) }));
+        reg.configured.insert("超导加速".to_owned());
+        reg.register("丢冰块", Box::new(super::skill_effects::StatBuffAttackSkillEffect { target: 1, stat: "speed", delta: -rules.param_i32(300, 3) }));
+        reg.configured.insert("丢冰块".to_owned());
         // 第一批 - 应对状态效果（A类威力倍率）
-        reg.register("偷袭", Box::new(super::skill_effects::CounterPowerPercentSkillEffect(2.0)));
+        reg.register("偷袭", Box::new(super::skill_effects::CounterPowerPercentSkillEffect(rules.param_f64(84, 2.0))));
+        reg.configured.insert("偷袭".to_owned());
         reg.register("吹炎", Box::new(super::skill_effects::CounterPowerPercentSkillEffect(1.0)));
         reg.register("无影脚", Box::new(super::skill_effects::CounterPowerPercentSkillEffect(1.0)));
-        reg.register("爆冲", Box::new(super::skill_effects::CounterPowerPercentSkillEffect(4.0)));
-        reg.register("突袭", Box::new(super::skill_effects::CounterPowerPercentSkillEffect(2.0)));
+        reg.register("爆冲", Box::new(super::skill_effects::CounterPowerPercentSkillEffect(rules.param_f64(86, 4.0))));
+        reg.configured.insert("爆冲".to_owned());
+        reg.register("突袭", Box::new(super::skill_effects::CounterPowerPercentSkillEffect(rules.param_f64(87, 2.0))));
+        reg.configured.insert("突袭".to_owned());
         reg.register("虫击", Box::new(super::skill_effects::CounterPowerIgnoreResistanceSkillEffect(1.0)));
         reg.register("铁蒺藜", Box::new(super::skill_effects::CounterPowerPercentSkillEffect(1.0)));
-        reg.register("闪燃", Box::new(super::skill_effects::CounterPowerPercentSkillEffect(3.0)));
-        reg.register("龙卷风", Box::new(super::skill_effects::CounterPowerPercentSkillEffect(0.5)));
-        reg.register("技巧打击", Box::new(super::skill_effects::CounterPowerPercentSkillEffect(9.0)));
-        reg.register("愿力冲击", Box::new(super::skill_effects::CounterPowerPercentSkillEffect(1.5)));
+        reg.register("闪燃", Box::new(super::skill_effects::CounterPowerPercentSkillEffect(rules.param_f64(88, 3.0))));
+        reg.configured.insert("闪燃".to_owned());
+        reg.register("龙卷风", Box::new(super::skill_effects::CounterPowerPercentSkillEffect(rules.param_f64(90, 0.5))));
+        reg.configured.insert("龙卷风".to_owned());
+        reg.register("技巧打击", Box::new(super::skill_effects::CounterPowerPercentSkillEffect(rules.param_f64(85, 9.0))));
+        reg.configured.insert("技巧打击".to_owned());
+        reg.register("愿力冲击", Box::new(super::skill_effects::CounterPowerPercentSkillEffect(rules.param_f64(226, 1.5))));
+        reg.configured.insert("愿力冲击".to_owned());
         reg.register("鸩毒", Box::new(super::skill_effects::ZhenDuSkillEffect));
         // 第一批 - 应对状态效果（B类连击变化）
-        reg.register("散手", Box::new(super::skill_effects::CounterFixedHitCountSkillEffect(6)));
+        reg.register("散手", Box::new(super::skill_effects::CounterFixedHitCountSkillEffect(rules.param_i32(307, 6))));
+        reg.configured.insert("散手".to_owned());
         reg.register("连续爪击", Box::new(super::skill_effects::CounterDoubleHitCountSkillEffect));
-        reg.register("追打", Box::new(super::skill_effects::CounterFixedHitCountSkillEffect(3)));
+        reg.register("追打", Box::new(super::skill_effects::CounterFixedHitCountSkillEffect(rules.param_i32(325, 3))));
+        reg.configured.insert("追打".to_owned());
         // 第一批 - 应对状态效果（H类打断）
         reg.register("斩断", Box::new(super::skill_effects::CounterInterruptSkillEffect));
         reg.register("阻断", Box::new(super::skill_effects::CounterInterruptSkillEffect));
         reg.register("地刺", Box::new(super::skill_effects::CounterInterruptSkillEffect));
         reg.register("截拳", Box::new(super::skill_effects::JieQuanSkillEffect));
         // 第一批 - 应对状态效果（C类能耗永久）
-        reg.register("天洪", Box::new(super::skill_effects::CounterPermanentCostReductionSkillEffect(6)));
-        reg.register("水刃", Box::new(super::skill_effects::CounterPermanentCostReductionSkillEffect(3)));
+        reg.register("天洪", Box::new(super::skill_effects::CounterPermanentCostReductionSkillEffect(rules.param_i32(302, 6))));
+        reg.configured.insert("天洪".to_owned());
+        reg.register("水刃", Box::new(super::skill_effects::CounterPermanentCostReductionSkillEffect(rules.param_i32(312, 3))));
+        reg.configured.insert("水刃".to_owned());
         // 第一批 - 应对状态效果（D类状态附加变化）
         reg.register("极寒领域", Box::new(super::skill_effects::JiHanLingYuSkillEffect));
         reg.register("错乱", Box::new(super::skill_effects::CuoLuanSkillEffect));
@@ -365,9 +424,12 @@ impl SkillEffectRegistry {
         // 第一批 - 应对状态效果（F类吸血）
         reg.register("撕裂", Box::new(super::skill_effects::SiLieSkillEffect));
         // 第一批 - 应对状态效果（G类属性变化）
-        reg.register("崩拳", Box::new(super::skill_effects::CounterStatBuffSkillEffect { target: 0, stat: "attack", delta: 10, pre_damage: true, base_delta_when_not_counter: None }));
-        reg.register("裂石", Box::new(super::skill_effects::CounterStatBuffSkillEffect { target: 1, stat: "defense", delta: -8, pre_damage: false, base_delta_when_not_counter: None }));
-        reg.register("跌落", Box::new(super::skill_effects::CounterStatBuffSkillEffect { target: 0, stat: "attack", delta: 5, pre_damage: false, base_delta_when_not_counter: Some(-5) }));
+        reg.register("崩拳", Box::new(super::skill_effects::CounterStatBuffSkillEffect { target: 0, stat: "attack", delta: rules.param_i32(305, 10), pre_damage: true, base_delta_when_not_counter: None }));
+        reg.configured.insert("崩拳".to_owned());
+        reg.register("裂石", Box::new(super::skill_effects::CounterStatBuffSkillEffect { target: 1, stat: "defense", delta: -rules.param_i32(322, 8), pre_damage: false, base_delta_when_not_counter: None }));
+        reg.configured.insert("裂石".to_owned());
+        reg.register("跌落", Box::new(super::skill_effects::CounterStatBuffSkillEffect { target: 0, stat: "attack", delta: rules.param_i32(324, 5), pre_damage: false, base_delta_when_not_counter: Some(-rules.param_i32(50, 5)) }));
+        reg.configured.insert("跌落".to_owned());
         // 第一批 - 应对状态效果（多效果叠加）
         reg.register("地陷", Box::new(super::skill_effects::DiXianSkillEffect));
         // 第一批 - 应对状态效果（I类印记操作）
@@ -390,17 +452,28 @@ impl SkillEffectRegistry {
         reg.register("过曝", Box::new(super::skill_effects::GuoBaoSkillEffect));
         reg.register_passive_watcher("过曝");
         // 第二批 - 攻击后回复能量
-        reg.register("偷师", Box::new(super::skill_effects::EnergyRecoverySkillEffect(1)));
-        reg.register("寸拳", Box::new(super::skill_effects::EnergyRecoverySkillEffect(1)));
-        reg.register("抓挠", Box::new(super::skill_effects::EnergyRecoverySkillEffect(1)));
-        reg.register("火苗", Box::new(super::skill_effects::EnergyRecoverySkillEffect(1)));
-        reg.register("甩水", Box::new(super::skill_effects::EnergyRecoverySkillEffect(1)));
-        reg.register("种子弹", Box::new(super::skill_effects::EnergyRecoverySkillEffect(1)));
-        reg.register("虫网", Box::new(super::skill_effects::EnergyRecoverySkillEffect(1)));
-        reg.register("风吹雪", Box::new(super::skill_effects::EnergyRecoverySkillEffect(1)));
-        reg.register("鬼火", Box::new(super::skill_effects::EnergyRecoverySkillEffect(1)));
-        reg.register("魔爪", Box::new(super::skill_effects::EnergyRecoverySkillEffect(1)));
-        reg.register("藤绞", Box::new(super::skill_effects::EnergyRecoverySkillEffect(5)));
+        reg.register("偷师", Box::new(super::skill_effects::EnergyRecoverySkillEffect(rules.param_i32(301, 1))));
+        reg.configured.insert("偷师".to_owned());
+        reg.register("寸拳", Box::new(super::skill_effects::EnergyRecoverySkillEffect(rules.param_i32(304, 1))));
+        reg.configured.insert("寸拳".to_owned());
+        reg.register("抓挠", Box::new(super::skill_effects::EnergyRecoverySkillEffect(rules.param_i32(306, 1))));
+        reg.configured.insert("抓挠".to_owned());
+        reg.register("火苗", Box::new(super::skill_effects::EnergyRecoverySkillEffect(rules.param_i32(313, 1))));
+        reg.configured.insert("火苗".to_owned());
+        reg.register("甩水", Box::new(super::skill_effects::EnergyRecoverySkillEffect(rules.param_i32(316, 1))));
+        reg.configured.insert("甩水".to_owned());
+        reg.register("种子弹", Box::new(super::skill_effects::EnergyRecoverySkillEffect(rules.param_i32(317, 1))));
+        reg.configured.insert("种子弹".to_owned());
+        reg.register("虫网", Box::new(super::skill_effects::EnergyRecoverySkillEffect(rules.param_i32(321, 1))));
+        reg.configured.insert("虫网".to_owned());
+        reg.register("风吹雪", Box::new(super::skill_effects::EnergyRecoverySkillEffect(rules.param_i32(326, 1))));
+        reg.configured.insert("风吹雪".to_owned());
+        reg.register("鬼火", Box::new(super::skill_effects::EnergyRecoverySkillEffect(rules.param_i32(327, 1))));
+        reg.configured.insert("鬼火".to_owned());
+        reg.register("魔爪", Box::new(super::skill_effects::EnergyRecoverySkillEffect(rules.param_i32(328, 1))));
+        reg.configured.insert("魔爪".to_owned());
+        reg.register("藤绞", Box::new(super::skill_effects::EnergyRecoverySkillEffect(rules.param_i32(320, 5))));
+        reg.configured.insert("藤绞".to_owned());
         // 第二批 - 条件威力（本次使用型）
         reg.register("破罐破摔", Box::new(super::skill_effects::PoGuanPoShuaiSkillEffect));
         reg.register("筛管奔流", Box::new(super::skill_effects::ShaiGuanBenLiuSkillEffect));
@@ -527,23 +600,23 @@ impl SkillEffectRegistry {
         struct DragonSlash;
         impl SkillEffect for DragonSlash {
             fn apply_after_damage(&self, ctx: &mut dyn EffectContext, side: usize, _: usize, _: &BattleSkillSpec, _: &DamageResult) {
-                ctx.add_level(side, -5);
+                ctx.add_level(side, -ctx.battle_rules().param_i32(597, 5));
             }
         }
         struct VascularRepair;
         impl SkillEffect for VascularRepair {
             fn apply_after_damage(&self, ctx: &mut dyn EffectContext, side: usize, _: usize, _: &BattleSkillSpec, _: &DamageResult) {
-                if ctx.actual_healing_total(side) * 5 >= ctx.get_max_hp(side) * 2 {
-                    ctx.gain_energy(side, 3);
+                if ctx.actual_healing_total(side) * ctx.battle_rules().param_i32(706, 5) >= ctx.get_max_hp(side) * ctx.battle_rules().param_i32(707, 2) {
+                    ctx.gain_energy(side, ctx.battle_rules().param_i32(708, 3));
                 }
             }
         }
         struct DragonFinish;
         impl SkillEffect for DragonFinish {
             fn apply_status_effect(&self, ctx: &mut dyn EffectContext, side: usize, _: &BattleSkillSpec) {
-                ctx.apply_buff(side, "attack", 8);
-                ctx.apply_buff(side, "magicAttack", 8);
-                ctx.apply_buff(side, "speed", 3);
+                ctx.apply_buff(side, "attack", ctx.battle_rules().param_i32(594, 8));
+                ctx.apply_buff(side, "magicAttack", ctx.battle_rules().param_i32(595, 8));
+                ctx.apply_buff(side, "speed", ctx.battle_rules().param_i32(596, 3));
             }
         }
         struct Reboot;
@@ -552,10 +625,12 @@ impl SkillEffectRegistry {
                 ctx.schedule_reboot(side);
             }
         }
-        struct Reluctance;
+        struct Reluctance { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(Reluctance);
         impl SkillEffect for Reluctance {
+    crate::balance::bind_handler!();
             fn get_conditional_fixed_power_bonus(&self, state: &BattleState, side: usize, _: &BattleSkillSpec) -> i32 {
-                if state.sides[side].current_pet().inflicted_stat_drops >= 3 { 30 } else { 0 }
+                if state.sides[side].current_pet().inflicted_stat_drops >= self.bound_rules().param_i32(663, 3) { self.bound_rules().param_i32(664, 30) } else { 0 }
             }
         }
         reg.register("圣龙狂斩", Box::new(DragonSlash));
