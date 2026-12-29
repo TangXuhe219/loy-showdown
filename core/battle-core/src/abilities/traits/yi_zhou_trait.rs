@@ -77,7 +77,7 @@ impl Trait for YiZhouTrait {
     ) -> Option<std::collections::HashMap<i32, i32>> {
         // 1号位技能获得传动1。
         let mut map = std::collections::HashMap::new();
-        map.insert(self.bound_rules().param_i32(879, 1) - 1, 1_i32);
+        map.insert(self.bound_rules().param_i32(879, 1) - 1, self.bound_rules().param_i32(880, 1));
         Some(map)
     }
 }
