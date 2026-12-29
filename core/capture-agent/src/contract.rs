@@ -117,7 +117,7 @@ pub struct HelloResponse {
 
 /// 一个待配对会话（`POST /v1/pairing/request` 响应）。
 ///
-/// 双因子模型（ADR-226 AD-5，对齐同类工具形态）：
+/// 双因子模型（ADR-226 AD-5，对齐竞品形态）：
 /// - **一次性配对码** `pairing_token`：发起的客户端持有，`exchange` 时回传；
 /// - **人工确认码** `confirm_code`：显示在 agent 侧（PC 屏幕/托盘），用户核对后输入到发起端。
 ///
@@ -182,6 +182,9 @@ pub struct BootstrapResponse {
 /// - `unauthorized`：缺/错访问密钥
 /// - `pairing_token_invalid` / `pairing_code_mismatch` / `pairing_expired`
 /// - `capture_unavailable`：采集未接驱动/降级
+/// - `relay_unavailable`：中继不可用（非 Windows / 网卡网关目标不可解析，ADR-587）
+/// - `relay_arm_failed`：布防失败（UAC 拒绝 / 子进程未就绪 / 转发开关失败，ADR-587）
+/// - `relay_busy`：中继已布防（先撤防再布防，ADR-587）
 /// - `bad_request`：形状错误
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ErrorResponse {
@@ -294,6 +297,9 @@ mod tests {
             "pairing_code_mismatch",
             "pairing_expired",
             "capture_unavailable",
+            "relay_unavailable",
+            "relay_arm_failed",
+            "relay_busy",
             "bad_request",
         ] {
             let e = ErrorResponse::new(code, "x");

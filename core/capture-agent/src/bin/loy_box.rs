@@ -6,6 +6,8 @@
 //! 用法：
 //!   loy-box.exe                              默认配置（仅本机，自动打开页面）
 //!   loy-box.exe --print-config               打印数据目录与生效配置后退出
+//!   loy-box.exe relay-arm --data-dir <目录> --iface <网卡> --target <IP> --parent <PID>
+//!                                            （ADR-587 布防子进程；由主进程经 UAC 提权拉起，勿手动运行）
 //!   LOY_BOX_DATA_DIR=D:\loy-box loy-box.exe  便携版：数据放指定目录
 
 use capture_agent::box_app::{self, APP_NAME};
@@ -20,12 +22,25 @@ async fn main() {
         .with_target(false)
         .init();
 
+    // ADR-587：布防子进程（经 UAC 提权运行；独立阻塞流程，不进盒子服务）。
+    let mut argv = std::env::args().skip(1);
+    if matches!(argv.next().as_deref(), Some("relay-arm")) {
+        let code = match capture_agent::relay_win::parse_arm_args(argv) {
+            Ok(args) => capture_agent::relay_win::run_arm_child(args),
+            Err(error) => {
+                tracing::error!(target: "loy::box", "布防子进程参数错误：{error}");
+                2
+            }
+        };
+        std::process::exit(code);
+    }
+
     let dir = box_app::data_dir();
     let config = box_app::load_config(&dir);
 
     if std::env::args().any(|arg| arg == "--list-ifaces") {
         match capture_agent::capture_win::list_ifaces() {
-            Ok(list) if list.is_empty() => println!("未发现可流量采集网卡"),
+            Ok(list) if list.is_empty() => println!("未发现可抓包网卡"),
             Ok(list) => {
                 for iface in list {
                     println!("{}\t{}", iface.name, iface.description);

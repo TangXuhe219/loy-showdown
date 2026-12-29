@@ -20,6 +20,7 @@ pub mod box_registry;
 pub mod contract;
 pub mod http;
 pub mod pairing;
+pub mod relay_win;
 pub mod source;
 
 use std::sync::Arc;
@@ -27,7 +28,7 @@ use std::sync::Arc;
 use crate::http::AgentState;
 use crate::source::StubSource;
 
-/// 默认端口：避开同类工具 4942 与常见开发端口。
+/// 默认端口：避开竞品 4942 与常见开发端口。
 ///
 /// 2026-11-28 由 4930 改为 49777（ADR-426）：4930 落在 Windows Hyper-V/WSL 的
 /// 保留端口区间（本机实测 4856-4955 被排除，bind 直接 10013），普通用户装完即失败。
