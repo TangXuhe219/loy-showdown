@@ -40,7 +40,7 @@ async fn main() {
 
     if std::env::args().any(|arg| arg == "--list-ifaces") {
         match capture_agent::capture_win::list_ifaces() {
-            Ok(list) if list.is_empty() => println!("未发现可抓包网卡"),
+            Ok(list) if list.is_empty() => println!("未发现可流量采集网卡"),
             Ok(list) => {
                 for iface in list {
                     println!("{}\t{}", iface.name, iface.description);

@@ -18,7 +18,7 @@ use std::sync::Arc;
 /// 单帧回调：链路层帧 + 到达时刻（微秒）+ 该网卡的 DLT（链路层类型，回环网卡不是以太网）。
 pub type FrameSink = Box<dyn FnMut(&[u8], u64, i32) + Send>;
 
-/// 可抓包网卡。
+/// 可流量采集网卡。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IfaceInfo {
     pub name: String,

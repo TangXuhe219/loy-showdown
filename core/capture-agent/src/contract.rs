@@ -117,7 +117,7 @@ pub struct HelloResponse {
 
 /// 一个待配对会话（`POST /v1/pairing/request` 响应）。
 ///
-/// 双因子模型（ADR-226 AD-5，对齐竞品形态）：
+/// 双因子模型（ADR-226 AD-5，对齐同类工具形态）：
 /// - **一次性配对码** `pairing_token`：发起的客户端持有，`exchange` 时回传；
 /// - **人工确认码** `confirm_code`：显示在 agent 侧（PC 屏幕/托盘），用户核对后输入到发起端。
 ///

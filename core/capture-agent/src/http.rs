@@ -70,7 +70,7 @@ pub struct AgentState {
     pub relay: Mutex<Option<crate::box_app::RelayRuntime>>,
     /// 中继运行态摘要（box_health 用："armed:<iface>→<target>" / "error:<原因>" / None）。
     pub box_relay: Mutex<Option<String>>,
-    /// 中继目标 IP（抓包 sink 分向计数的依据；布防期间 Some）。
+    /// 中继目标 IP（取流 sink 分向计数的依据；布防期间 Some）。
     pub relay_target: std::sync::RwLock<Option<std::net::Ipv4Addr>>,
     /// 中继 c2s 段数（目标 → 服务器方向）。
     pub relay_c2s: std::sync::atomic::AtomicU64,
