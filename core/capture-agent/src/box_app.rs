@@ -423,7 +423,7 @@ pub struct RelayRuntime {
     pub child_pid: u32,
 }
 
-/// 布防（ADR-587）：预检 → UAC 提权拉起布防子进程 → 等就绪 → 登记运行态 → 抓包跟随中继网卡。
+/// 布防（ADR-587）：预检 → UAC 提权拉起布防子进程 → 等就绪 → 登记运行态 → 取流跟随中继网卡。
 ///
 /// 返回 Err((错误码契约值, 人读原因))；错误码 = `bad_request` / `relay_busy` /
 /// `relay_unavailable` / `relay_arm_failed`（规划 §4.2，禁止现场造名）。
@@ -516,7 +516,7 @@ pub async fn arm_relay(
     };
     ready?;
 
-    // 登记运行态：计数清零 + 目标登记（抓包 sink 按它分向计数）+ 布防时刻。
+    // 登记运行态：计数清零 + 目标登记（取流 sink 按它分向计数）+ 布防时刻。
     {
         let mut relay = state.relay.lock().await;
         *relay = Some(RelayRuntime {
@@ -537,7 +537,7 @@ pub async fn arm_relay(
         .store(0, std::sync::atomic::Ordering::Relaxed);
     *state.box_relay.lock().await = Some(format!("armed:{iface}→{target_text}"));
 
-    // 抓包必须在中继网卡上跑（流量物理经过那里）；已在则不动（L1-016：不改既有采集语义）。
+    // 取流必须在中继网卡上跑（流量物理经过那里）；已在则不动（L1-016：不改既有采集语义）。
     let capture_iface = {
         let runtime = state.capture.lock().await;
         runtime.as_ref().map(|runtime| runtime.iface.clone())
@@ -546,7 +546,7 @@ pub async fn arm_relay(
         if let Err(error) = start_capture_now(state, iface.clone(), true).await {
             tracing::warn!(
                 target: "loy::box",
-                "中继布防后抓包切换失败：{error}（中继继续；请手动选择网卡 {iface}）"
+                "中继布防后取流切换失败：{error}（中继继续；请手动选择网卡 {iface}）"
             );
         }
     }
@@ -660,7 +660,7 @@ pub async fn disarm_relay(state: &Arc<AgentState>) {
             .ok();
     }
     crate::relay_win::clear_control(&dir);
-    tracing::info!(target: "loy::box", "中继已撤防（抓包保持运行）");
+    tracing::info!(target: "loy::box", "中继已撤防（取流保持运行）");
 }
 
 /// 中继状态快照（/v1/box/relay/status 的数据来源；规划 §4.2 契约形状）。
