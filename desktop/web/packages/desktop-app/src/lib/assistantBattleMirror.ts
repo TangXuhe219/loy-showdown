@@ -2371,6 +2371,14 @@ export function applyProtocolDamageObservations(recs: ProtocolDamageObs[]): void
     // 只做留痕（不改判定）：下一局矛盾行会直接写「未映射效果 90减伤」，可对回机制缺口台账。
     // 2026-12-25：我方出战名/敌方能力等级优先读采集时刻冻结值（消费时可能已换人/阶段已变）。
     const myActiveName = r.ourPetName ?? getProtocolSideTruth('my')?.activeName ?? '';
+    // RM-TRUTH-003 D1（2026-12-29 #104/#109 定因）：敌攻我时防守方 = 伤害行**受击宠**
+    // （协议 target 名，采集冻结）；defender 方向我方是攻方，仍用出战名。旧口径 ourPetName
+    // = 采集时刻出战名——换人 → 同回合受击（R13 卡瓦重：换入首回合被俯冲猛击 1035）时
+    // 是换人前旧宠（恶魔狼，恶系），引擎按旧宠算克制（翼→恶 ×1）而真受击宠草系应 ×2
+    // ⇒ 观测落模型区间外判假矛盾；R8 光→影狸（幽）×2 缺失同理（我方其余宠全不克光系，
+    // ×1 对任何错身选择都成立）。target 名缺席回落旧口径（不猜）。
+    const defenderPetName =
+      r.direction === 'attacker' ? r.targetPetName || r.ourPetName : r.ourPetName;
     const petHit = (p: string, name: string): boolean =>
       !!name && (p === name || p.includes(name) || name.includes(p));
     const unmappedEffects = getUnmappedEffectsReport()
@@ -2401,7 +2409,8 @@ export function applyProtocolDamageObservations(recs: ProtocolDamageObs[]): void
       observed_damage: r.damage,
       hit_count: 1,
       // 2026-12-25：我方出战名借 wasm 按名定位（引擎槽位/换人滞后时不再错用 current_idx）。
-      ...(r.ourPetName ? { our_pet_name: r.ourPetName } : {}),
+      // RM-TRUTH-003 D1：敌攻我时改用受击宠名（defenderPetName），见上。
+      ...(defenderPetName ? { our_pet_name: defenderPetName } : {}),
       // 2026-12-25：攻方威力增幅效果快照（协议 et=2 原值；模型按已知效果族折威力%）。
       ...(r.attackerEffects && r.attackerEffects.length > 0
         ? { attacker_effects: r.attackerEffects }
