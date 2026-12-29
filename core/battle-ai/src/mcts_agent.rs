@@ -3450,7 +3450,7 @@ mod tests {
     }
 
     /// S2 首片：PlanPriorConfig 缺省 = 权重 0.2 + 启用 + 来源 Plan；显式写默认值
-    /// 与不配置路径的搜索结果逐值（含浮点位模式）一致。
+    /// 与不配置（旧硬编码路径）的搜索结果逐值（含浮点位模式）一致。
     #[test]
     fn plan_prior_config_default_is_legacy_equivalent() {
         assert_eq!(PlanPriorConfig::default().weight, ROOT_PLAN_PRIOR_WEIGHT);
@@ -3460,8 +3460,8 @@ mod tests {
 
         let state = plan_prior_test_state();
         let hint = plan_prior_test_hint();
-        let mk = || {
-            let mut a = MctsAgent::new(
+        let mk = |config: Option<PlanPriorConfig>| {
+            let mut agent = MctsAgent::new(
                 Box::new(RandomOpponentSampler::new()),
                 None,
                 0,
@@ -3470,11 +3470,16 @@ mod tests {
             )
             .with_seed(2026_1230)
             .without_frontier_heuristics();
-            a.seeded_iteration_budget = 60;
-            a
+            if let Some(config) = config {
+                agent = agent.with_plan_prior_config(config);
+            }
+            agent.seeded_iteration_budget = 60;
+            agent
         };
-        let legacy = mk();
-        let mut explicit = mk();
+        // legacy 臂 = 不调用 with_plan_prior_config（走旧硬编码 0.2 路径）；
+        // explicit 臂 = 显式写入 PlanPriorConfig::default()。
+        let legacy = mk(None);
+        let explicit = mk(Some(PlanPriorConfig::default()));
         assert_eq!(legacy.plan_prior_config, PlanPriorConfig::default());
         assert_eq!(explicit.plan_prior_config, PlanPriorConfig::default());
         let (s1, b1) = legacy
@@ -3486,10 +3491,8 @@ mod tests {
         assert_eq!(
             canon_stats(&s1, b1),
             canon_stats(&s2, b2),
-            "缺省配置与显式默认配置必须逐值一致"
+            "不配置路径与显式默认配置必须逐值一致（含 f64 位模式）"
         );
-        explicit.seeded_iteration_budget = 60;
-        let _ = &mut explicit;
     }
 
     /// S2 首片：权重可配生效（高权重给目标动作更多真实模拟预算，不写 Q 账不强制）；

@@ -7562,6 +7562,8 @@ pub fn advisor_set_plan_prior(my_gamescript: &str, observed_actions_json: &str) 
 ///
 /// 缺省不调用时 = 权重 0.2 + 启用 + 来源 Plan（与历史逐值一致）。只改配置字段，
 /// 不写真值/不限制合法集；`advisor_set_plan_prior` 仍负责写入当前计划步提示。
+/// 配置在作业打开时采样烘进搜索机体；作业打开后 set 不影响在途作业，下次
+/// `advisor_job_start` 生效。
 /// 返回 JSON：`{status: applied|invalid_weight|no_session, weight?, enabled?}`。
 #[wasm_bindgen]
 pub fn advisor_set_plan_prior_config(weight: f64, enabled: bool) -> String {

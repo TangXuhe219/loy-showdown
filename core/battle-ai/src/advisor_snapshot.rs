@@ -30,6 +30,17 @@
 //! 版本错位的防线：启动握手先比对 wasm 内嵌构建标识（`build_canary`），不一致停发
 //! （`engine_version_mismatch`）；解码本身还有一道兜底——postcard 拒绝尾部多余字节，
 //! 结构漂移大概率直接解码失败而不是静默错读。
+//!
+//! **`#[serde(default)]` 不提供加尾字段的前向兼容（系统性警示）**：本结构所有
+//! `#[serde(default)]` 字段（`decision_revision` / `anchors` / `belief_visibility` /
+//! `observed_stat_candidates` / `plan_prior` / `plan_prior_config` …）在 postcard 下
+//! **都不具备「旧字节缺新尾字段自动取默认值」的兼容能力**——postcard 是位置编码、非
+//! 自描述，旧 Worker 解新快照/新结构加尾字段时，缺尾字段会直接 `Err(
+//! DeserializeUnexpectedEnd)`（不是静默填默认值）。因此**加字段 = 快照版本错位**：
+//! 旧 Worker 字节解码 Err 后走优雅兜底（`advisor_job_start_from_snapshot` 的
+//! `.ok()?` → 返回 None）；跨版本兼容靠 `build_canary` / 版本号拦截，**不靠
+//! serde default**。后续给本结构加字段必须同步评估握手版本，勿误以为 `#[serde(
+//! default)]` 可保前向兼容。
 
 use battle_core::models::battle_state::BattleState;
 use serde::{Deserialize, Serialize};
@@ -69,7 +80,10 @@ pub struct AdvisorSessionSnapshot {
     /// 不参与决策点指纹/真值账；`None` = 无剧本/已完成/偏离中）。
     #[serde(default)]
     pub plan_prior: Option<PlanPriorHint>,
-    /// S2 首片：主窗根层计划先验配置（权重/开关/来源标记；`None` = 旧主窗缺省 0.2）。
+    /// S2 首片：主窗根层计划先验配置（权重/开关/来源标记）；`None` = 旧主窗/缺省 0.2
+    /// （decode 侧 `.unwrap_or_default()` 补齐）。注：postcard 下 `#[serde(default)]`
+    /// 对缺尾字段无效——旧字节解码会 Err（非默认值兼容）；该字段的跨版本口径见模块头
+    /// 「`#[serde(default)]` 不提供加尾字段前向兼容」警示，靠 `build_canary`/版本号拦截。
     #[serde(default)]
     pub plan_prior_config: Option<crate::mcts_agent::PlanPriorConfig>,
 }

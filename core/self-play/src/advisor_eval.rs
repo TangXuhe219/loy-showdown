@@ -3790,7 +3790,8 @@ mod tests {
         let mut team_scripts = HashMap::new();
         team_scripts.insert("test_team".to_string(), skeleton);
         let mut skill_names = HashMap::new();
-        skill_names.insert(9001u64, "飞叶快刀".to_string());
+        // 测试夹具里当前合法技能只有「聚能」（其余技能能量不足）；映射到聚能确保先验真实命中。
+        skill_names.insert(9001u64, "聚能".to_string());
         let ctx = ScriptPriorCtx {
             team_scripts,
             skill_names,
@@ -3851,6 +3852,23 @@ mod tests {
         assert!(
             r1.notes.iter().any(|n| n.contains("来源=gamescript")),
             "来源标记必须在 notes 留痕"
+        );
+        // 有骨架的决策必须真正命中先验槽位（applied > 0）；防止技能名映射静默全灭时
+        // 臂退化成与 mcts 对照相同却不自知。
+        let prior_note = r1
+            .notes
+            .iter()
+            .find(|n| n.contains("script_prior 臂口径"))
+            .expect("script_prior notes");
+        let applied: usize = prior_note
+            .split("applied=")
+            .nth(1)
+            .and_then(|s| s.split_whitespace().next())
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0);
+        assert!(
+            applied > 0,
+            "队伍有骨架时 script_prior 必须先验命中（applied>0）: {prior_note}"
         );
         for row in &r1.rows {
             let a = row.arms.get("script_prior_5").unwrap();

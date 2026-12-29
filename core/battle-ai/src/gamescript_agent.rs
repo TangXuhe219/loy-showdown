@@ -1527,7 +1527,7 @@ pub fn skill_name_map_from_json(bytes: &[u8]) -> Result<HashMap<u64, String>, St
 /// - 遍历骨架全部步骤（含 `routes` 并列做法），收集 `skill` / `switch_in` 可映射动作并去重；
 /// - `skill.ref` 经 `skill_names`（协议 id → 引擎技能名）归一为 `ref_id`，未命中保留原始
 ///   协议 id 并记 `skill_ref_unmapped:<id>`（显式，不静默猜测）；
-/// - `item`（进化之力族）无根层动作映射，记 `item_action_unmapped:<step>:<item>`；
+/// - `item`（进化之力族）无根层动作映射，记 `item_action_unmapped:<step>:<branch>:<item>`；
 /// - 无任何可映射动作 ⇒ 返回空 actions + `no_prior_actions`（调用方按无先验继续）。
 ///
 /// 只用于根层软偏置（`MctsAgent` 计划先验通道，不写 Q/visits、不限制合法动作）；
