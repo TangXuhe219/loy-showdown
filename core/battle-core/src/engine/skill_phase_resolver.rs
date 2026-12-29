@@ -3280,7 +3280,7 @@ impl SkillPhaseResolver {
             let counter_type_modifier = if is_typeless {
                 1.0
             } else {
-                let original = (engine.type_resolver)(
+                let original = engine.type_multiplier(
                     &counter.r#type,
                     &state.sides[counter_defender_idx].current_pet().spec.types,
                 );
@@ -3782,7 +3782,7 @@ impl SkillPhaseResolver {
             }
             ty
         };
-        let original_type_modifier = (engine.type_resolver)(&effective_type, &defender.spec.types);
+        let original_type_modifier = engine.type_multiplier(&effective_type, &defender.spec.types);
         // None = 沿用引擎默认克制（`calculate_skill_damage` 内部按原始系别查表）；
         // Some = 有效系别或特性覆写后的最终值。
         let mut type_modifier_override: Option<f64> =
@@ -4105,7 +4105,7 @@ impl SkillPhaseResolver {
         // 返回 damage + 克制倍率 + 减伤倍率 + 最终威力 + 减免前伤害
         // （供反击配置查询 / DamageResult 构造 / rawTotalDamage 反推 / 无畏之心回复量使用）
         let type_modifier = type_modifier_override.unwrap_or_else(|| {
-            (engine.type_resolver)(&skill.r#type, &defender.spec.types)
+            engine.type_multiplier(&skill.r#type, &defender.spec.types)
         });
         // 最终威力：
         // (basePower + fixedPowerDelta) × (1 + 常规威力%合计) × (1 + 应对成功威力%)，

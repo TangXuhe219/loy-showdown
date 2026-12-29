@@ -481,7 +481,7 @@ pub fn predict_skill_damage(
     let defender = state.sides[defender_idx].current_pet();
 
     // 属性克制 + 防御方特性覆盖
-    let original_modifier = (engine.type_resolver)(&skill.r#type, &defender.spec.types);
+    let original_modifier = engine.type_multiplier(&skill.r#type, &defender.spec.types);
     let type_modifier = engine
         .ability_hooks
         .get_type_modifier_override(

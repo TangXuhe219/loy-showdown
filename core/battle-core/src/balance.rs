@@ -1,6 +1,7 @@
 //! Versioned status parameters. Each layout requires a complete set of named rows.
 use crate::models::battle_state::Weather;
 
+use damage_core::{ElementType, type_chart::TypeMatrix};
 use sha2::{Digest, Sha256};
 
 macro_rules! slots {
@@ -43,6 +44,7 @@ fn canonical(v: f64) -> [u8; 8] {
 pub struct BattleRules {
     version: Option<String>,
     parameters: Option<Box<crate::parameters::Parameters>>,
+    matrix: Option<Box<TypeMatrix>>,
     ints: [i32; INT_KEYS.len()],
     rates: [f64; RATE_KEYS.len()],
 }
@@ -74,6 +76,7 @@ impl BattleRules {
     // Used only by the original, unversioned constructor.
     pub(crate) const UPSTREAM: Self = Self {
         version: None, parameters: None,
+        matrix: None,
         ints: [Weather::SNOW_FREEZE_STACKS, 2, 1],
         rates: [0.02, 0.02, 0.03],
     };
@@ -98,14 +101,41 @@ impl BattleRules {
             let (_, min, max) = RATES[j];
             v.is_finite() && (min..=max).contains(&v)
         })?;
-        Ok(Self { version: Some(version.to_owned()), parameters: None, ints, rates })
+        Ok(Self { version: Some(version.to_owned()), parameters: None, ints, rates, matrix: None })
+    }
+
+    pub const MATRIX_LAYOUT: u32 = 5;
+
+    /// Layout 5 requires all named status rows and all ordered type pairs.
+    /// A failed matrix load never yields a status-only rules object.
+    pub fn load_with_matrix(
+        version: &str,
+        layout: u32,
+        values: &[(&str, i32)],
+        rates: &[(&str, f64)],
+        rows: &[(ElementType, ElementType, f64)],
+    ) -> Result<Self, &'static str> {
+        if layout != Self::MATRIX_LAYOUT {
+            return Err("matrix layout mismatch");
+        }
+        let mut rules = Self::load(version, Self::LAYOUT, values, rates)?;
+        rules.matrix = Some(Box::new(TypeMatrix::load(rows)?));
+        Ok(rules)
+    }
+
+    pub fn type_matrix(&self) -> Option<&TypeMatrix> {
+        self.matrix.as_deref()
+    }
+
+    pub fn layout(&self) -> u32 {
+        if self.matrix.is_some() { Self::MATRIX_LAYOUT } else { Self::LAYOUT }
     }
 
     /// Compute on the host boundary only, never inside a tick.
     pub fn identity(&self) -> RulesIdentity {
         let mut layout = Sha256::new();
         field(&mut layout, b"loy.rules.layout.v1");
-        layout.update(Self::LAYOUT.to_le_bytes());
+        layout.update(self.layout().to_le_bytes());
         let mut rows = Vec::with_capacity(INT_KEYS.len() + RATE_KEYS.len());
         for (j, &key) in INT_KEYS.iter().enumerate() {
             let (unit, min, max) = INTS[j];
@@ -125,6 +155,14 @@ impl BattleRules {
             field(&mut layout, min);
             field(&mut layout, max);
         }
+        if self.matrix.is_some() {
+            field(&mut layout, b"type_matrix.attack_then_defend.f64.v1");
+            field(&mut layout, &canonical(0.0));
+            field(&mut layout, &canonical(100.0));
+            for element in ElementType::ALL {
+                field(&mut layout, element.name().as_bytes());
+            }
+        }
         if self.parameters.is_some() {
             field(&mut layout, crate::parameters::SCHEMA.as_bytes());
         }
@@ -134,6 +172,13 @@ impl BattleRules {
         content.update(layout);
         for (_, _, _, _, _, value) in rows {
             field(&mut content, &value);
+        }
+        if let Some(matrix) = self.type_matrix() {
+            for attack in ElementType::ALL {
+                for defend in ElementType::ALL {
+                    field(&mut content, &canonical(matrix.get(attack, defend)));
+                }
+            }
         }
         if let Some(values) = &self.parameters {
             for value in &values.ints { content.update(value.to_le_bytes()); }

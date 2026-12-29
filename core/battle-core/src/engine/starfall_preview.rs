@@ -142,7 +142,7 @@ pub fn starfall_explosion_context(
         .effective_damage_base(&cond_defender);
 
     // 幻系克制 + 特性覆写（完全偏振等）。
-    let starfall_original = (engine.type_resolver)(
+    let starfall_original = engine.type_multiplier(
         "phantom",
         &state.sides[defender_idx].current_pet().spec.types,
     );
