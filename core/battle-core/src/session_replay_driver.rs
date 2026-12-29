@@ -552,7 +552,11 @@ pub fn drive(
                             crate::protocol_effects::protocol_stat_stage_buff(*id)
                         {
                             if matches!(buff_type, crate::models::buff::BuffType::Speed) {
-                                delta += dir * (*stacks).clamp(1, 99) * 10;
+                                // ADR-588：速度能力等级净层数→固定值走与引擎同源单点。
+                                delta += crate::models::buff::speed_stage_flat_delta(
+                                    dir * (*stacks).clamp(1, 99),
+                                    false,
+                                ) as i32;
                             }
                         }
                     }

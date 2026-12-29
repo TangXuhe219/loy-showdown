@@ -280,6 +280,8 @@ import {
   // ★ 2026-12-30 RM-TRUTH-003 关联：能力等级账身份匹配（簇名表可能混玩家昵称，
   //   严格字串相等会把「力量增效 ×10 层」静默查成 0 ⇒ 我方推断伤害丢增益）。
   samePetIdentity,
+  // ADR-588 §3：先手观测随行带能力等级快照的 speed 层（与伤害观测同源单点）。
+  statStageSnapshotByPet,
   WISH_RESONANCE_SKILL_ID,
   type ProtocolSideTruth,
   type ProtocolDamageObs,
@@ -2378,6 +2380,15 @@ function pushSpeedOrderingObservation(
     lastSnapshot.sides[enemySide]?.pets?.[enemySlot]?.name ??
     getProtocolSideTruth('enemy')?.activeName ??
     '';
+  // ADR-588 §3：速度维度先手反解需要把敌方速度能力等级折进比较基准（否则反解 base
+  // 面板吸收等级效应，与种子 Typed Speed 叠加双计）。随事件带采集快照的 speed 净层数
+  // （与伤害观测同源 statStageSnapshotByPet；键缺失不猜——历史台账旧事件不带该键，
+  // Rust 保持旧行为不折算）。
+  const enemySpeedStage = statStageSnapshotByPet('enemy', enemyPetName)?.speed;
+  const enemySpeedStages =
+    typeof enemySpeedStage === 'number' && Number.isFinite(enemySpeedStage)
+      ? { enemy_stages: { speed: enemySpeedStage } }
+      : {};
   // ADR-529：先手观测锚点按「回合 + 敌方引擎槽」分条——旧实现全auto共用 `speed:auto`
   // 一个锚点，每回合替换且整链重放 ⇒ 回合间加速度约束累积丢失；按回合分条后每条
   // 观测都作为独立约束进入同一份完整（性格+六维个体）解集。
@@ -2408,6 +2419,7 @@ function pushSpeedOrderingObservation(
       // wasm 优先按名定位引擎宠（槽位仅兜底）：名单槽/引擎槽旋转时防收窄错宠。
       ...(enemyPetName ? { pet_name: enemyPetName } : {}),
       ordering,
+      ...enemySpeedStages,
     },
     `先手·${source}`,
   );

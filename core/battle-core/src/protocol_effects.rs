@@ -12,8 +12,10 @@
 //! - **协议恒高于视觉**（CORR-BATTLE-045）：本模块只消费协议效果账；
 //! - **快照重建**：协议账是权威快照——先清引擎内同源状态（我方 Typed 能力等级 /
 //!   已注册特性层）再按协议写回（幂等）；
-//! - **敌方能力等级不走这里**（防双计：敌方等级由观测 `enemy_stages` 显式入反解，
-//!   ADR-170 P1 口径）；
+//! - **敌方能力等级不写引擎**（防双计：敌方等级由观测 `enemy_stages` 显式入反解，
+//!   ADR-170 P1 口径）：丢弃点旁路把净层数经回执 `enemy_stat_stages` 交给调用方暂存
+//!   会话账本 [`crate::calibration::EnemyStatStageLedger`]；仅军师搜索前在 state
+//!   **克隆**上由 [`seed_enemy_stat_stages`] 种子，会话态敌方 buffs 保持恒空；
 //! - **未映射族如实留痕**（L1-019）：返回 unmapped 明细，调用方记账，禁静默丢弃；
 //! - 只写状态，不算数值：tick（中毒 3%/灼烧 2%·衰减半/冻毙线）与免疫判定走引擎
 //!   既有实现（CORR-BATTLE-011/012），禁止在此复制公式（L1-018）。
@@ -198,6 +200,11 @@ pub struct PetEffectReceipt {
     /// 吸血层数（>0 = 已写协议键；调用方据此维护跨帧清旧台账，如 wasm
     /// `protocol_vampirism` 会话表）。帧内重复条目取最大。
     pub lifesteal_layers: i32,
+    /// ADR-588：敌方能力等级净层数明细 `(维度, 净层数)`（攻/魔攻/防/魔防/速；净 0 已剔除）。
+    ///
+    /// **不写引擎**（防双计）：`is_my_side=true` 时恒空；敌方侧由调用方暂存会话账本
+    /// [`crate::calibration::EnemyStatStageLedger`]，仅搜索根克隆种子时消费。
+    pub enemy_stat_stages: Vec<(BuffType, i32)>,
 }
 
 /// ADR-571 D31：协议观测的随机属性增减结果覆盖键前缀。
@@ -306,6 +313,8 @@ pub fn apply_effects_to_pet(
     let mut lifesteal_layers: i32 = 0;
     // 萌化层数（21020040；DBT-ENGINE-054）：帧内取最大，循环后单点同步（见收尾注释）。
     let mut protocol_moe: Option<i32> = None;
+    // ADR-588：敌方能力等级净层数（帧内同维累加，净 0 收尾剔除；不写引擎）。
+    let mut enemy_stages: Vec<(BuffType, i32)> = Vec::new();
     for eff in effects {
         // 层数上限 99：CORR-BATTLE-031（协议层数可合法两位数，禁宝可梦 ±6/9 先验）+
         // 参照 CORR-BATTLE-087 的 99 层实例（迪莫五形态特性 MAX_STACKS=99）；写入侧
@@ -470,6 +479,9 @@ pub fn apply_effects_to_pet(
                 });
                 entry.stacks += 5 * stacks;
                 receipt.applied += 1;
+            } else {
+                // ADR-588：敌方不写引擎，净层数旁路暂存（搜索根克隆种子）。
+                stage_enemy_stat(&mut enemy_stages, BuffType::Attack, 5 * stacks);
             }
             continue;
         }
@@ -495,10 +507,16 @@ pub fn apply_effects_to_pet(
                     entry.stacks += 2 * stacks;
                 }
                 receipt.applied += 1;
+            } else {
+                // ADR-588：敌方不写引擎，双攻净层数旁路暂存。
+                for buff_type in [BuffType::Attack, BuffType::MagicAttack] {
+                    stage_enemy_stat(&mut enemy_stages, buff_type, 2 * stacks);
+                }
             }
             continue;
         }
-        // 能力等级族：仅我方（防敌方双计，ADR-170 P1）。
+        // 能力等级族：我方写引擎，敌方绝不写引擎（防双计，ADR-170 P1）——
+        // ADR-588：敌方净层数旁路进回执（只收五维能力等级；Power 固定威力不属能力等级）。
         if let Some((buff_type, dir)) = protocol_stat_stage_buff(eff.id) {
             if is_my_side {
                 let key = BuffKey::Typed {
@@ -515,6 +533,15 @@ pub fn apply_effects_to_pet(
                 });
                 entry.stacks += dir * stacks;
                 receipt.applied += 1;
+            } else if matches!(
+                buff_type,
+                BuffType::Attack
+                    | BuffType::MagicAttack
+                    | BuffType::Defense
+                    | BuffType::MagicDefense
+                    | BuffType::Speed
+            ) {
+                stage_enemy_stat(&mut enemy_stages, buff_type, dir * stacks);
             }
             continue;
         }
@@ -596,7 +623,92 @@ pub fn apply_effects_to_pet(
         receipt.applied += 1;
     }
     pet.sync_moe_stacks_from_protocol(protocol_moe.unwrap_or(0));
+    // ADR-588：敌方能力等级净层数（帧内同维累加后净 0 剔除）随回执交调用方暂存。
+    enemy_stages.retain(|(_, delta)| *delta != 0);
+    receipt.enemy_stat_stages = enemy_stages;
     receipt
+}
+
+/// ADR-588：把一条敌方能力等级增量计入帧内净层数（同维累加，不写引擎）。
+fn stage_enemy_stat(stages: &mut Vec<(BuffType, i32)>, buff_type: BuffType, delta: i32) {
+    if delta == 0 {
+        return;
+    }
+    if let Some((_, current)) = stages.iter_mut().find(|(t, _)| *t == buff_type) {
+        *current += delta;
+    } else {
+        stages.push((buff_type, delta));
+    }
+}
+
+/// ADR-588（军师敌方能力等级增益注入）：把暂存账本的敌方净层数种子进搜索用 state 克隆。
+///
+/// 与 [`apply_effects_to_pet`] 并列的 battle-core 单点：同一 `BuffKey::Typed` /
+/// `source="protocol"` 键空间（攻/防每层 ±10%，速度固定 ±10/层走
+/// `speed_stage_flat`）。
+///
+/// - **只改传入的克隆**：会话态 `sess.state` 敌方 buffs 必须保持恒空（防双计红线：
+///   `observe_enemy_event` / belief 反解链路与 `enemy_stages` 再乘）；
+/// - **幂等**：先清该宠 `source="protocol"` 的五维能力等级 Typed 键再写净层数，重复种子
+///   不叠加（不清同源的其他 Typed，如敌方已直接入引擎的吸血 `Vampirism` 键）；
+/// - **只种有效敌方宠**：按 `PetBattleState::is_active_combatant()` 语义过滤
+///   （存活且非未确定占位槽）；阵亡 / 占位槽不种（它们不会行动也不作伤害目标）。
+///   在场与存活后备敌宠都会种——后备可被换上场参战，其协议档位应随之一并进入搜索。
+pub fn seed_enemy_stat_stages(
+    state: &mut crate::models::battle_state::BattleState,
+    ledger: &crate::calibration::EnemyStatStageLedger,
+) {
+    for side_idx in 0..2 {
+        let Some(cells) = ledger.sides.get(side_idx) else {
+            continue;
+        };
+        for (slot, stash) in cells.iter().enumerate() {
+            let Some(stages) = stash else {
+                continue;
+            };
+            let Some(pet) = state
+                .sides
+                .get_mut(side_idx)
+                .and_then(|side| side.pets.get_mut(slot))
+            else {
+                continue;
+            };
+            if !pet.is_active_combatant() {
+                continue;
+            }
+            // 幂等前置清场：只清本账本管理的五维能力等级（防重复种子叠加 / 残留），
+            // 保留同源其他 Typed（如敌方直接写入引擎的吸血 Vampirism，避免种子误删）。
+            pet.buffs.retain(|k, _| {
+                !matches!(
+                    k,
+                    BuffKey::Typed { buff_type, source: Some(src), .. }
+                        if src == "protocol"
+                            && matches!(
+                                buff_type,
+                                BuffType::Attack
+                                    | BuffType::MagicAttack
+                                    | BuffType::Defense
+                                    | BuffType::MagicDefense
+                                    | BuffType::Speed
+                            )
+                )
+            });
+            for (buff_type, stacks) in stages.entries() {
+                if stacks == 0 {
+                    continue;
+                }
+                pet.buffs.insert(
+                    BuffKey::Typed {
+                        buff_type,
+                        halved: false,
+                        source: Some("protocol".to_string()),
+                        from_trait: false,
+                    },
+                    BuffEntry::positive(stacks),
+                );
+            }
+        }
+    }
 }
 
 /// 全技能能耗修正（能耗族共用；覆写为协议权威、幂等）。
@@ -910,6 +1022,188 @@ mod tests {
                 .map(|e| e.stacks),
             Some(2),
             "快照重建：先清后写，不残留不叠层"
+        );
+    }
+
+    fn typed_protocol_key(buff_type: BuffType) -> BuffKey {
+        BuffKey::Typed {
+            buff_type,
+            halved: false,
+            source: Some("protocol".to_string()),
+            from_trait: false,
+        }
+    }
+
+    /// ADR-588：双侧 effects——我方照旧入引擎 Typed，敌方不写引擎只进回执暂存；
+    /// 净层数按同维累加、净 0 剔除，双攻扩展族（换牙/草木苏醒时）同口径暂存。
+    #[test]
+    fn enemy_stat_stages_stage_into_ledger_not_engine() {
+        use crate::calibration::{EnemyStatStageLedger, StatStageStash};
+        use crate::test_helpers::test_helpers::create_test_battle_state;
+
+        let mut state = create_test_battle_state();
+        // 我方：物攻 +2、物攻 -1 = 净 +1（照旧写引擎，不产出敌方暂存）
+        let mine = &mut state.sides[0].pets[0];
+        let r_my = apply_effects_to_pet(mine, true, true, &[eff(20010010, 2), eff(20010030, 1)]);
+        assert_eq!(r_my.applied, 2);
+        assert!(r_my.enemy_stat_stages.is_empty(), "我方侧不产出敌方暂存");
+        assert_eq!(
+            mine.buffs.get(&typed_protocol_key(BuffType::Attack)).map(|e| e.stacks),
+            Some(1)
+        );
+
+        // 敌方：物防 -2、速度 +3 -1 = +2（不写引擎 buffs，进回执暂存）
+        let foe = &mut state.sides[1].pets[0];
+        let r_foe = apply_effects_to_pet(
+            foe,
+            false,
+            true,
+            &[eff(20010070, 2), eff(20010100, 3), eff(20010091, 1)],
+        );
+        assert_eq!(r_foe.applied, 0, "敌方能力等级不写引擎、不计 applied");
+        assert_eq!(r_foe.unmapped, 0, "已映射能力等级不落 unmapped");
+        assert!(foe.buffs.is_empty(), "敌方引擎态 buffs 恒空");
+        assert_eq!(
+            r_foe.enemy_stat_stages,
+            vec![(BuffType::Defense, -2), (BuffType::Speed, 2)]
+        );
+
+        // 会话账本落账（快照清写）：同 (side, slot) 覆盖而非叠加
+        let mut ledger = EnemyStatStageLedger::default();
+        ledger.record_pet(1, 0, StatStageStash::from_entries(&r_foe.enemy_stat_stages));
+        let stash = ledger.get(1, 0).expect("敌方账本已落账");
+        assert_eq!((stash.defense, stash.speed), (-2, 2));
+        assert_eq!(stash.attack, 0);
+        assert!(ledger.get(0, 0).is_none(), "我方不落敌账");
+
+        // 下一帧同宠净 0（+2 −2）⇒ 净层数剔除、账本清旧
+        let r_zero = apply_effects_to_pet(foe, false, true, &[eff(20010010, 2), eff(20010030, 2)]);
+        assert!(r_zero.enemy_stat_stages.is_empty(), "净 0 剔除");
+        ledger.record_pet(1, 0, StatStageStash::from_entries(&r_zero.enemy_stat_stages));
+        assert!(ledger.get(1, 0).is_none(), "净 0 快照清旧");
+
+        // 双攻扩展族（换牙 23033120 Attack +5/层；草木苏醒时 20011589 双攻 +2/层）敌方同样暂存
+        let r_ext = apply_effects_to_pet(foe, false, true, &[eff(23033120, 1), eff(20011589, 1)]);
+        assert_eq!(
+            r_ext.enemy_stat_stages,
+            vec![(BuffType::Attack, 7), (BuffType::MagicAttack, 2)]
+        );
+        assert!(foe.buffs.is_empty(), "扩展族敌方也不写引擎");
+        // Power 固定威力不属五维能力等级，敌方不暂存
+        let r_power = apply_effects_to_pet(foe, false, true, &[eff(20230440, 2)]);
+        assert!(r_power.enemy_stat_stages.is_empty());
+    }
+
+    /// ADR-588：种子函数幂等（先清 source="protocol" Typed 再写）、速度阶走固定值通道
+    /// （±10/层）、只种有效敌方宠（阵亡/占位不种）、只改传入克隆。
+    #[test]
+    fn seed_enemy_stat_stages_is_idempotent_with_fixed_speed_stage() {
+        use crate::calibration::{EnemyStatStageLedger, StatStageStash};
+        use crate::test_helpers::test_helpers::create_test_battle_state;
+
+        let mut state = create_test_battle_state();
+        state.sides[1].pets[0].spec.stats.speed = 100;
+        // 追加阵亡敌宠 + 占位敌宠，验证 is_active_combatant 过滤
+        let mut dead = state.sides[1].pets[0].clone();
+        dead.fainted = true;
+        dead.current_hp = 0;
+        state.sides[1].pets.push(dead);
+        let mut placeholder = state.sides[1].pets[0].clone();
+        placeholder.is_placeholder = true;
+        state.sides[1].pets.push(placeholder);
+        let base_speed = state.sides[1].pets[0].effective_stats(&|_| 0.0).speed;
+        assert_eq!(base_speed, 100);
+
+        let mut ledger = EnemyStatStageLedger::default();
+        ledger.record_pet(
+            1,
+            0,
+            StatStageStash {
+                attack: 2,
+                magic_attack: -1,
+                defense: 3,
+                magic_defense: -2,
+                speed: 2,
+            },
+        );
+        ledger.record_pet(1, 1, StatStageStash { attack: 4, ..Default::default() });
+        ledger.record_pet(1, 2, StatStageStash { attack: 9, ..Default::default() });
+
+        // 预置残留 source="protocol" Typed（模拟旧种子），验证先清后写；
+        // 同源吸血 Typed（敌方直接入引擎）不得被能力等级种子清掉。
+        state.sides[1].pets[0]
+            .buffs
+            .insert(typed_protocol_key(BuffType::Attack), BuffEntry::positive(99));
+        state.sides[1].pets[0]
+            .buffs
+            .insert(typed_protocol_key(BuffType::Vampirism), BuffEntry::positive(4));
+        seed_enemy_stat_stages(&mut state, &ledger);
+        let foe = &state.sides[1].pets[0];
+        assert_eq!(
+            foe.buffs.get(&typed_protocol_key(BuffType::Attack)).map(|e| e.stacks),
+            Some(2),
+            "先清 99 层残留再写净层"
+        );
+        assert_eq!(
+            foe.buffs.get(&typed_protocol_key(BuffType::MagicAttack)).map(|e| e.stacks),
+            Some(-1)
+        );
+        assert_eq!(
+            foe.buffs.get(&typed_protocol_key(BuffType::Defense)).map(|e| e.stacks),
+            Some(3)
+        );
+        assert_eq!(
+            foe.buffs.get(&typed_protocol_key(BuffType::MagicDefense)).map(|e| e.stacks),
+            Some(-2)
+        );
+        assert_eq!(
+            foe.buffs.get(&typed_protocol_key(BuffType::Speed)).map(|e| e.stacks),
+            Some(2)
+        );
+        assert_eq!(
+            foe.effective_stats(&|_| 0.0).speed,
+            base_speed + 20,
+            "速度 2 层 = 固定 +20（±10/层，非百分比）"
+        );
+        assert_eq!(
+            foe.buffs.get(&typed_protocol_key(BuffType::Vampirism)).map(|e| e.stacks),
+            Some(4),
+            "同源吸血 Typed 不被五维能力等级清场误删"
+        );
+        assert!(state.sides[1].pets[1].buffs.is_empty(), "阵亡敌宠不种子");
+        assert!(state.sides[1].pets[2].buffs.is_empty(), "占位敌宠不种子");
+        assert!(state.sides[0].pets[0].buffs.is_empty(), "我方宠不种子");
+
+        // 幂等：重复种子不叠加（五维键唯一，速度仍为 +20）
+        seed_enemy_stat_stages(&mut state, &ledger);
+        let again = &state.sides[1].pets[0];
+        let capability_typed_count = again
+            .buffs
+            .keys()
+            .filter(|k| {
+                matches!(
+                    k,
+                    BuffKey::Typed { buff_type, source: Some(s), .. }
+                        if s == "protocol"
+                            && matches!(
+                                buff_type,
+                                BuffType::Attack
+                                    | BuffType::MagicAttack
+                                    | BuffType::Defense
+                                    | BuffType::MagicDefense
+                                    | BuffType::Speed
+                            )
+                )
+            })
+            .count();
+        assert_eq!(capability_typed_count, 5, "五维键唯一，不叠层");
+        assert_eq!(
+            again.buffs.get(&typed_protocol_key(BuffType::Attack)).map(|e| e.stacks),
+            Some(2)
+        );
+        assert_eq!(
+            again.effective_stats(&|_| 0.0).speed,
+            base_speed + 20
         );
     }
 

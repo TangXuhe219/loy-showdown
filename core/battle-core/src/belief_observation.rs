@@ -996,10 +996,13 @@ pub fn observe_totals_candidates(
 
 /// 先手观测通道（闭区间语义）→ 敌方速度维候选。
 ///
-/// `event = { ordering: "enemy_first"|"our_first", our_speed?, our_pet_slot? }`。
+/// `event = { ordering: "enemy_first"|"our_first", our_speed?, our_pet_slot?,
+/// enemy_stages?: { speed? } }`。
 /// `our_speed` **可省略**（≤0/缺省）⇒ 由会话推导：我方出战精灵 `effective_stats`
 /// （含特性条件加成）的速度——L1-018：有效速度口径归引擎，调用方（手动确认链 / 自动推导）
 /// 只传「谁先动」，不自行算速度。
+/// `enemy_stages.speed` = 采集时刻敌方速度能力等级净层数（ADR-588 §3：折进比较基准，
+/// 与引擎 `speed_stage_flat` 同源）；键缺失（历史台账回放旧观测）保持旧行为不折算。
 pub fn observe_speed_candidates(
     state: &BattleState,
     engine: &BattleEngine,
@@ -1061,18 +1064,47 @@ pub fn observe_speed_candidates(
         .ability_hooks
         .get_conditional_stat_bonus(state, side, "speed")
         .max(0.0);
+    // ADR-588 §3：敌方速度能力等级折算——与引擎 `effective_stats` 的
+    // `speed_stage_flat` 同源单点（`speed_stage_flat_delta`，±10/层，含 halved 语义）。
+    // 不折算时 `reverse_speed_from_ordering` 反解出的 base 面板会吸收等级效应，信念世界
+    // `materialize_world_state` 覆盖 `spec.stats` 又保留种子 Typed Speed ⇒ 速度双计。
+    // 事件缺 `enemy_stages.speed`（历史台账回放旧观测）⇒ 保持旧行为不折算；残留风险：
+    // 这类旧观测仍可能把等级效应吸收进反解面板（仅旧事件；新事件已随行带 speed 层）。
+    let enemy_speed_stage = v
+        .get("enemy_stages")
+        .and_then(|s| s.get("speed"))
+        .and_then(|x| x.as_i64())
+        .map(|layers| layers.clamp(-99, 99) as i32);
+    let stage_flat = enemy_speed_stage
+        .map(|stacks| crate::models::buff::speed_stage_flat_delta(stacks, false))
+        .unwrap_or(0);
+    // 比较等价式：敌有效速度 = 敌base面板×(1+cond) + stage_flat
+    // ⇔ 敌base面板 vs (我方有效速度 - stage_flat)/(1+cond)。
+    let our_speed_adjusted = our_speed as i64 - stage_flat;
     let compare_speed = if cond_speed > 0.0 {
-        ((our_speed as f64) / (1.0 + cond_speed)).round() as i32
+        ((our_speed_adjusted as f64) / (1.0 + cond_speed)).round() as i32
     } else {
-        our_speed
+        our_speed_adjusted.clamp(i32::MIN as i64, i32::MAX as i64) as i32
     };
-    let candidates = damage_core::stat_reverse::reverse_speed_from_ordering(
-        pet.spec.base_stats.speed,
-        compare_speed,
-        ordering,
-        damage_core::RoundingMode::Normal,
-        iv_max,
-    );
+    let reverse = |threshold: i32| {
+        damage_core::stat_reverse::reverse_speed_from_ordering(
+            pet.spec.base_stats.speed,
+            threshold,
+            ordering,
+            damage_core::RoundingMode::Normal,
+            iv_max,
+        )
+    };
+    let candidates = if compare_speed <= 0 {
+        // 极端层数把阈值压到非正：EnemyFirst 任何正面板都满足（取 1 走同一反解枚举），
+        // OurFirst 无正面板解 ⇒ 空候选（不触发 reverse 断言 panic）。
+        match ordering {
+            damage_core::stat_reverse::SpeedOrdering::EnemyFirst => reverse(1),
+            damage_core::stat_reverse::SpeedOrdering::OurFirst => Vec::new(),
+        }
+    } else {
+        reverse(compare_speed)
+    };
     Ok((StatType::Speed, candidates))
 }
 
@@ -1394,6 +1426,105 @@ mod tests {
             run(&state, "our_first"),
             normal,
             "梦境下「我方先动」= 速度序的「敌方更快」"
+        );
+    }
+
+    /// ADR-588 §3 回归：敌方速度等级 +1 层 + 先手观测——
+    /// ① `observe_speed_candidates` 把速度等级折进比较基准（与引擎 `speed_stage_flat`
+    ///    同源 ±10/层），反解出的 base 面板去等级化（不再吸收等级效应）；
+    /// ② 信念世界 `materialize_world_state` 覆盖 `spec.stats` 后种子 Typed Speed，
+    ///    有效速度 = 去等级化面板 + 10 恰好一次（不再面板 + 10 再叠加 = +20 双计）。
+    #[test]
+    fn speed_ordering_observation_folds_enemy_speed_stage_once() {
+        use crate::calibration::{EnemyStatStageLedger, StatStageStash};
+        use crate::protocol_effects::seed_enemy_stat_stages;
+        let state = state_with_enemy_skills(vec![skill("闪燃", 40, "fire")]);
+        let eng = engine();
+        let base = PetBaseStats::new(100, 120, 100, 100, 100, 100);
+        let neutral = damage_core::NatureModifier::new(None, None);
+        let true_iv = 48;
+        let true_panel = damage_core::calculate_pet_stats(
+            &base,
+            &damage_core::IndividualValues::new(0, 0, 0, 0, 0, true_iv),
+            &neutral,
+            damage_core::RoundingMode::Normal,
+        )
+        .speed;
+        let observe = |ev: &serde_json::Value| {
+            let (_, cands) = observe_speed_candidates(&state, &eng, 1, 0, ev, 60)
+                .expect("先手观测");
+            cands
+        };
+        let true_candidate = damage_core::stat_reverse::StatCandidate {
+            iv: true_iv,
+            direction: damage_core::stat_reverse::NatureDirection::Neutral,
+        };
+        // 去等级化基准：无 speed 等级键、阈值 = 面板 P - 5。
+        let de_leveled = observe(&serde_json::json!({
+            "ordering": "enemy_first",
+            "our_speed": true_panel - 5
+        }));
+        assert!(de_leveled.contains(&true_candidate), "前提：去等级化基准含真解");
+        // 带 enemy_stages.speed = +1（固定 +10）：敌有效速度 = 面板 + 10；
+        // 我方速度给定 P + 5 ⇒ 折回阈值 = P + 5 - 10 = P - 5，解集必须与去等级化基准逐项相等。
+        let staged = observe(&serde_json::json!({
+            "ordering": "enemy_first",
+            "our_speed": true_panel + 5,
+            "enemy_stages": { "speed": 1 }
+        }));
+        assert_eq!(
+            staged, de_leveled,
+            "速度等级应折进比较基准（去等级化面板），不得吸收进反解面板"
+        );
+        // 对照：同一观测但不折算（旧行为/缺 speed 键）阈值 P + 5 ⇒ 真解被排除。
+        let without_fold = observe(&serde_json::json!({
+            "ordering": "enemy_first",
+            "our_speed": true_panel + 5
+        }));
+        assert!(
+            !without_fold.contains(&true_candidate),
+            "未折算时阈值抬高会排除真解（证明 speed 折算是生效的）"
+        );
+        // 键缺失不猜（历史台账回放旧观测）：enemy_stages 无 speed 键 ⇒ 保持旧行为。
+        let missing_speed_key = observe(&serde_json::json!({
+            "ordering": "enemy_first",
+            "our_speed": true_panel + 5,
+            "enemy_stages": { "attack": 3 }
+        }));
+        assert_eq!(
+            missing_speed_key, without_fold,
+            "enemy_stages 缺 speed 键不折算（保持旧行为）"
+        );
+
+        // ② 种子克隆：世界覆盖面板 = 去等级化面板 P，种子 Typed Speed +1 层 ⇒ 有效速度 P + 10 一次。
+        let mut world_state = state.clone();
+        world_state.sides[1].pets[0].spec.stats.speed = true_panel;
+        let eff_before = world_state.sides[1].pets[0]
+            .effective_stats(&|_| 0.0)
+            .speed;
+        assert_eq!(eff_before, true_panel, "信念世界覆盖面板 = 去等级化 base 面板");
+        let mut ledger = EnemyStatStageLedger::default();
+        ledger.record_pet(
+            1,
+            0,
+            StatStageStash {
+                speed: 1,
+                ..Default::default()
+            },
+        );
+        seed_enemy_stat_stages(&mut world_state, &ledger);
+        let eff_after = world_state.sides[1].pets[0]
+            .effective_stats(&|_| 0.0)
+            .speed;
+        assert_eq!(
+            eff_after,
+            true_panel + 10,
+            "种子后有效速度 = 面板 + 10 恰好一次"
+        );
+        assert_ne!(
+            eff_after,
+            true_panel + 20,
+            "不得面板吸收等级后再叠加种子（×2 双计）"
         );
     }
 

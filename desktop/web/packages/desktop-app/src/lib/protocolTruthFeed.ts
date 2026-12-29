@@ -6717,8 +6717,9 @@ let pendingStatusDamage: { name: string; target: number } | null = null;
 /**
  * 2026-12-25：采集时刻敌方能力等级快照（statStages 净层数 → Rust enemy_stages key）。
  * 名字匹配走 samePetIdentity / nameKey（与状态栏重建同口径）。
+ * ADR-588 §3：导出供 assistantBattleMirror 先手观测随行带 speed 层（同源单点）。
  */
-function statStageSnapshotByPet(
+export function statStageSnapshotByPet(
   side: 'my' | 'enemy',
   petName: string,
 ): Record<string, number> | undefined {

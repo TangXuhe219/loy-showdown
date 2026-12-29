@@ -1742,6 +1742,11 @@ mod battle_session {
         pub enemy_beliefs: std::collections::HashMap<(usize, usize), EnemyBelief>,
         /// ADR-459 P2-1：技能回合态（冷却/蓄力）真值覆盖表；随会话创建而空。
         pub skill_runtime_truth: battle_core::protocol_apply::RuntimeTruthTable,
+        /// ADR-588（军师敌方能力等级增益注入）：敌方能力等级净层数暂存账本。
+        /// 协议真值注入时敌方能力等级**不写** `sess.state`（防双计红线），暂存于此；
+        /// 仅军师搜索前在 state **克隆**上种子（`seed_enemy_stat_stages`）。
+        /// 随会话创建而空，新局自动复位。
+        pub enemy_stat_stages: battle_core::calibration::EnemyStatStageLedger,
     }
 
     /// 单精灵敌方配置信念（ADR-097 P2 · D3 序贯收窄；wasm 同名同义镜像）。
@@ -1987,6 +1992,8 @@ mod battle_session {
             enemy_beliefs: std::collections::HashMap::new(),
             // ADR-459 P2-1：技能回合态覆盖表随会话创建而空
             skill_runtime_truth: Default::default(),
+            // ADR-588：敌方能力等级暂存账本随会话创建而空（新局自动复位）
+            enemy_stat_stages: Default::default(),
         };
         (session, init_json)
     }
@@ -3051,8 +3058,14 @@ return Ok(());
         } else {
             Vec::new()
         };
+        // ADR-588：交给军师/搜索的克隆先种子敌方能力等级（会话态 sess.state 保持恒空）。
+        let mut state = sess.state.clone();
+        battle_core::protocol_effects::seed_enemy_stat_stages(
+            &mut state,
+            &sess.enemy_stat_stages,
+        );
         SnapshotOutcome::Ready(AdvisorSnap {
-            state: sess.state.clone(),
+            state,
             enemy_model: sess.enemy_model.clone(),
             ai_grade: sess.ai_grade.clone(),
             reveals: sess.reveals,
@@ -3413,6 +3426,8 @@ return Ok(());
 
     /// [preview_skill_damages] 的显式会话实现（不碰全局；老导出与句柄版共用同一份逻辑）。
     fn preview_skill_damages_in(sess: &SessionState) -> String {
+        // ADR-588 §4：正向预览族不种子敌方能力等级（与 belief 反解同源公式，等级由
+        // 显式 enemy_stages / TS 等级账承担；种子只覆盖搜索/矩阵族）。
         let state = &sess.state;
         let engine = &sess.engine;
         let attacker_side = state.home_side_idx.unwrap_or(0);
@@ -3750,6 +3765,10 @@ return Ok(());
             if let Some(table) = sess.skill_runtime_truth.get_mut(*side) {
                 table.insert(*pet_idx, *rt);
             }
+        }
+        // ADR-588：敌方能力等级暂存落会话账本（与 wasm 同一账本类型/同一单点；不写 sess.state）。
+        for (side, pet_idx, stash) in &receipt.enemy_stage_updates {
+            sess.enemy_stat_stages.record_pet(*side, *pet_idx, *stash);
         }
         // ADR-298 D4-4（RM-OVL-006 / 1.1.0 执行单 P0-4）：真值应用后刷新
         // pending_switch 补位候选快照（V-WIN-008/009 R2 簇根修；重算留痕走
@@ -4216,8 +4235,15 @@ return Ok(());
         };
         let specs: Vec<battle_core::models::battle_skill_spec::BattleSkillSpec> =
             cands.iter().map(boundary_common::snapshot::to_skill_spec).collect();
+        // ADR-588 §4：E2 候选威胁排序与 E1/E4/预测同属搜索/矩阵族——克隆后种子敌方
+        // 能力等级（会话态 sess.state 保持恒空，防双计；wasm 同名同义镜像）。
+        let mut seeded_state = sess.state.clone();
+        battle_core::protocol_effects::seed_enemy_stat_stages(
+            &mut seeded_state,
+            &sess.enemy_stat_stages,
+        );
         let rows = boundary_common::preview::rank_threat(
-            &sess.state,
+            &seeded_state,
             &sess.engine,
             side_idx,
             &specs,
@@ -5069,7 +5095,13 @@ return Ok(());
         if !boundary_common::advisor::side_skill_face_calibrated(&sess.state, side_idx.min(1)) {
             return SnapshotOutcome::Done(None);
         }
-        SnapshotOutcome::Ready(sess.state.clone())
+        // ADR-588：把暂存的敌方能力等级种子进搜索克隆（会话态 sess.state 保持恒空）。
+        let mut state = sess.state.clone();
+        battle_core::protocol_effects::seed_enemy_stat_stages(
+            &mut state,
+            &sess.enemy_stat_stages,
+        );
+        SnapshotOutcome::Ready(state)
     }
 
     /// 由快照跑 MCTS（不碰会话、不持锁）。
@@ -5675,9 +5707,12 @@ fn resolve_displayed_damage(side_idx: u8, skill_index: u32, displayed_single: i3
 /// 三通道合一（[event_json]）：
 /// - 公共：`{ type:"damage"|"totals"|"speed", side, pet_slot, iv_max? }`；
 /// - damage：`+ { direction:"attacker"|"defender", skill_name, observed_damage,
-///   hit_count?, our_pet_slot? }`（observed_damage = 协议/人工观测整数总量）；
+///   hit_count?, our_pet_slot?, enemy_stages?: { attack?/magic_attack?/defense?/magic_defense? } }`
+///   （observed_damage = 协议/人工观测整数总量）；
 /// - totals：`+ { totals:{六维} }`（0x0102 素材）；
-/// - speed：`+ { ordering:"enemy_first"|"our_first", our_speed }`（闭区间语义）。
+/// - speed：`+ { ordering:"enemy_first"|"our_first", our_speed,
+///   enemy_stages?: { speed? } }`（闭区间语义；`enemy_stages.speed` 按引擎同源
+///   ±10/层折进比较基准，ADR-588 §3，缺键保持旧行为不折算）。
 ///
 /// 返回 `{ status:"applied"|"contradiction"|"rejected", reason, belief:{...} }`
 /// （矛盾 = 保留旧信念 + 计数留痕；belief 为观测后快照）。无会话 → rejected。
