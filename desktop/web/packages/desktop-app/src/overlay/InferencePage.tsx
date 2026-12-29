@@ -36,7 +36,7 @@ import {
   isWishStrikeSkillName,
 } from '@web/data/skillCatalog';
 // 2026-11-13 局6：头像 URL 解析（组件早有 imgUrl 参数，调用处从未传 ⇒ 12 槽恒首字占位）。
-import { petAvatarUrlByDisplayName } from '@web/data/petCatalog';
+import { petAvatarUrlByDisplayName, petHeadUrlByPetNameForm } from '@web/data/petCatalog';
 // ADR-456 P0：本回合结算合成（纯函数；公式/每层伤害来自 Rust 结算 DTO）
 import { combineSettlement, type StatusSettlementView } from '../lib/statusSettlement';
 import { parseSkillStatusDelta, statusDeltaForView, statusTickProjection } from '../lib/skillStatusDelta';
@@ -287,13 +287,21 @@ function sourceLabelOf(cell: SkillCell): string {
 /**
  * ★ ADR-364（局25 实机「敌方有些已观测的没小头像」定因）：头像查找链——形态名
  * displayName（如「单只海葵的样子」）直接当物种名查会整链落空 ⇒ 首字占位。
- * 取图序：①「名（形态）」组合键（形态级头像精确命中）→ ②物种桥 speciesName
- *（昵称「罗隐」→「翠顶夫人」的图鉴头像）→ ③名单名 → ④displayName（旧行为保留）。
+ * 取图序：⓪协议形态精确（`petHeadUrlByPetNameForm(物种名, 形态名)`，RM-UI-030：
+ * 多形态家族按名字串查会落进索引字典序 tie-break 选错形态）→ ①「名（形态）」组合键
+ *（形态级头像精确命中）→ ②物种桥 speciesName（昵称「罗隐」→「翠顶夫人」的图鉴头像）
+ * → ③名单名 → ④displayName（旧行为保留）。
  */
 function avatarUrlForPet(p: InferencePet): string | undefined {
   const name = (p.name ?? '').trim();
   const disp = (p.displayName ?? '').trim();
   const species = (p.speciesName ?? '').trim();
+  const formName = (p.formName ?? '').trim();
+  const baseName = species || name;
+  if (formName && baseName) {
+    const u = petHeadUrlByPetNameForm(baseName, formName);
+    if (u) return u;
+  }
   const candidates = [
     name && disp && disp !== name ? `${name}（${disp}）` : '',
     species,

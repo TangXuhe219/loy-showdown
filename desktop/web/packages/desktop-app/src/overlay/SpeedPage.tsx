@@ -8,7 +8,7 @@ import {
   type FishboneEnemyRow,
 } from './speedFishbone';
 import './speedPage.css';
-import { petAvatarUrlByDisplayName } from '@web/data/petCatalog';
+import { petAvatarUrlByDisplayName, petHeadUrlByPetNameForm } from '@web/data/petCatalog';
 
 /**
  * 悬浮助手 · 速度线页（ADR-436 D5 / CORR-UI-039 · 对齐 Web SpeedLineChart.tsx 第八版定稿）。
@@ -52,8 +52,11 @@ export interface SpeedPageProps {
 const ROW_HEIGHT = 44;
 const PAD_TOP = 6;
 
-function PetThumb({ name, side, onField, selected }: { name: string; side: 'my' | 'en'; onField?: boolean; selected?: boolean }) {
-  const url = petAvatarUrlByDisplayName(name);
+function PetThumb({ name, form, side, onField, selected }: { name: string; form?: string; side: 'my' | 'en'; onField?: boolean; selected?: boolean }) {
+  // RM-UI-030：协议形态精确解析优先（多形态家族名字索引 tie-break 会选错形态），
+  // 形态缺席或查无该形态 ⇒ 回落既有名字链。
+  const exact = form ? petHeadUrlByPetNameForm(name, form) : null;
+  const url = exact ?? petAvatarUrlByDisplayName(name);
   return (
     <span className={`sp-av-fish ${side}${onField ? ' onfield' : ''}${selected ? ' selected' : ''}`}>
       {url ? (
@@ -179,6 +182,7 @@ export function SpeedPage(props: SpeedPageProps): React.ReactElement {
                       <div className="sp-pet-grp">
                         <PetThumb
                           name={r.name}
+                          form={r.form}
                           side="my"
                           onField={props.myActiveSlot === r.slot}
                           selected={props.selectedMySlot === r.slot}
@@ -232,6 +236,7 @@ export function SpeedPage(props: SpeedPageProps): React.ReactElement {
                       <span className="sp-nm">{r.name}</span>
                       <PetThumb
                         name={r.name}
+                        form={r.form}
                         side="en"
                         onField={props.enemyActiveSlot === r.slot}
                         selected={props.selectedEnemySlot === r.slot}
@@ -246,7 +251,9 @@ export function SpeedPage(props: SpeedPageProps): React.ReactElement {
                       >
                         (
                         {advisors.map((a) => {
-                          const u = petAvatarUrlByDisplayName(a.name);
+                          const u =
+                            (a.form ? petHeadUrlByPetNameForm(a.name, a.form) : null) ??
+                            petAvatarUrlByDisplayName(a.name);
                           return (
                             <span className="sp-adv-mini" key={a.key}>
                               {u ? <img src={u} alt={a.name} draggable={false} /> : a.name.slice(0, 1)}

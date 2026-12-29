@@ -740,6 +740,8 @@ function buildInferenceModelFromView(s: BattleStateView): InferencePageModel | n
     ...(typeof r.level === 'number' && r.level > 0 ? { level: r.level } : {}),
     // 2026-11-10（用户口径）：战斗显示用形态/物种真名；name 仍是键（HP/能量/头像查表）。
     displayName: r.form || r.name,
+    // RM-UI-030：协议形态名透传（推断页头像按物种名+形态名精确解析，避免名字索引字典序选错形态）。
+    ...(r.form ? { formName: r.form } : {}),
     // ★ ADR-364：物种桥（昵称/形态名 → 图鉴物种名）——头像回落查找与「同一只」匹配用。
     ...(r.speciesName ? { speciesName: r.speciesName } : {}),
     types: [],
@@ -1595,7 +1597,7 @@ export interface BattleStateView {  turn: number | null;
   staticInfo: {
     buildInferences: string[];
     /** V42e：`speed` = 已知速度（0 = 未知）；未知时 `speedMin/Max` = 图鉴/信念区间。 */
-    speedLine: Array<{ name: string; speed: number; isEnemy: boolean; speedMin?: number; speedMax?: number; speedSource?: 'exact' | 'dex' | 'belief' }>;
+    speedLine: Array<{ name: string; speed: number; isEnemy: boolean; speedMin?: number; speedMax?: number; speedSource?: 'exact' | 'dex' | 'belief'; /** RM-UI-030：协议形态名。 */ form?: string }>;
     bestPlay: string;
   };
   advice: { thinking: boolean; summary: string; bestAction: string; myWinRate: number | null; myWinRateDelta: number | null; alternatives: Array<{ name: string; winRate: number | null }>; actionValues: Array<{ name: string; winRate: number | null; delta: number | null; actionId: string | null; visits: number | null; sufficiency: 'insufficient' | 'normal' | 'high_confidence' | null }>; longTermWinRate: number | null; state: 'ok' | 'unavailable'; enemyPrediction: string; tendency: string; risk: string; annotations: string[]; degraded: boolean; degradedReason: 'misalign' | 'skill_sync' | 'skill_uncalibrated' | null; unavailableReason: 'skill_face_uncalibrated' | 'engine_desync' | 'state_incomplete' | 'decision_point_mismatch' | 'decision_point_unknown' | 'capability_unsupported' | null; winRateUncalibrated: boolean; /** ADR-460 D4：Rust 判定结果映射（TS 不自判）。 */ bestActionId: string | null; bestActionLabel: string; searchStatus: 'running' | 'finished'; sufficiency: 'insufficient' | 'sufficient' | 'converged' | null; recommendationReady: boolean; /** ADR-474 D2：载荷带 `recommendation_ready` 键（旧载荷 false）。 */ readinessKnown: boolean; simulations: number | null; rootVisits: number | null; tieBreakApplied: boolean; tieBreakNote: string | null; minVisitsForRate: number | null; sufficientSims: number | null; /** ADR-460 D7：本建议对应的决策点回合（审计用；缺省 = 未知）。 */ decisionTurn?: number | null; /** ADR-460 D1.5/D7：决策点事件序号（审计去重键）。 */ decisionSeq?: number };
@@ -2514,6 +2516,8 @@ function parseBattleState(json: string): BattleStateView {
           ...(p.speedSource === 'exact' || p.speedSource === 'dex' || p.speedSource === 'belief'
             ? { speedSource: p.speedSource }
             : {}),
+          // RM-UI-030：协议形态名透传（旧载荷缺席 ⇒ 不带键，渲染端回落名字链）。
+          ...(typeof p.form === 'string' && p.form ? { form: p.form } : {}),
         })),
       bestPlay: typeof si.bestPlay === 'string' ? si.bestPlay : '',
     };
@@ -2684,6 +2688,9 @@ function parseBattleState(json: string): BattleStateView {
             enemyIdx: typeof r.enemyIdx === 'number' ? r.enemyIdx : i,
             myName: typeof r.myName === 'string' ? r.myName : '',
             enemyName: typeof r.enemyName === 'string' ? r.enemyName : '',
+            // RM-UI-030：协议形态名透传（速度线页头像精确形态；旧载荷缺席 ⇒ 不带键）。
+            ...(typeof r.myForm === 'string' && r.myForm ? { myForm: r.myForm } : {}),
+            ...(typeof r.enemyForm === 'string' && r.enemyForm ? { enemyForm: r.enemyForm } : {}),
             uncertain: r.uncertain === true,
             mySpeed: typeof r.mySpeed === 'number' ? r.mySpeed : undefined,
             enemyTheoryMin: typeof r.enemyTheoryMin === 'number' ? r.enemyTheoryMin : 0,
