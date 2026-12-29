@@ -8,12 +8,13 @@
 - 先按行链接检查旧表达式，再在候选树检索 `.param_i32(索引,` 或 `.param_f64(索引,`，比较第二实参与旧值。具名常量追到定义，i928–934 按 `protocol_effects.rs` 的特性名分派。引用数统计候选的直接索引位置（含分派、预览、文本），共 1590 处，不等同于运行次数。旧列给出定义或代表性读取位置，多个行号属于同一文件。
 - 等值按参数本身核对，费用减免、负增益等由调用处取负时列正幅度，常量本身带符号时保留符号。小数尾零、类型后缀不改变值。按原路径保留 f32 转换、取整顺序与单位。数值相同不保证机制或回放相同，后者留给分批回归。
 - 位集以零起始位置计算，每个位置 p 贡献 1 左移 p 位，按位或合并。f265 用额外减伤 0.40 与 f264 的 0.50 相加得到旧分支 0.90。i911 将每层一次显式化，i912 的正层数检查等价于至少一层。
-- i914 的固定等级只适用于原先写 60 的路径。历史培养保留输入的等级、突破和成长（i914、i918、i919），不可将一个常数强加给所有快照。i905–906 经愿力冲击构造器取得。
+- i914、i918、i919 的新建 PVP 默认值来自 `Cultivation::pvp()`，即等级 60、突破 5、成长 50。已有培养和历史快照保留输入，不得强制套用新建默认值。i905–906 经愿力冲击构造器取得。
+- i246–249 有独立机制差异。光合球魔攻、变幻球双防、好战球物攻在原代码减半分支仍按完整层数调用 `apply_buff`，#588 的统一缩放会改变传参。建议 B2 保留上游各自的减半判定，机制调整另议。
 - **保留与未启用均需单独裁定**。i910 仍按接触次数，i920 仍走追加中毒，i923 仍用固定加成，i924 不增加临时威力。i921、i922 与 f277 只属于关闭的候选分支，上游没有对应常量。表中记载 #588 的候选值以供辨别，建议维持上游行为，独立机制不随数值迁移启用。
 
 ## 原范围 · 920 整数及 277 浮点
 
-位集 13 项、保留 1 项、分路径 1 项、动态 2 项、拆分 1 项、等值 1177 项、隐含 2 项。
+位集 13 项、保留 1 项、保留原判定 4 项、拆分 1 项、推导 1 项、等值 1175 项、隐含 2 项。
 
 |槽|键|旧值或来源|候选兼容值|判定|上游位置|引用数|
 |---|---|---|---|---|---|---:|
@@ -262,11 +263,11 @@
 |i242|`QiYueDeXingZhuangTrait.apply_ball_effect.amount.2`|20|20|等值|[qi_yue_de_xing_zhuang_trait:134](https://github.com/TangXuhe219/loy-showdown/blob/7df34804f48215a7bda0e881128683e008c862f6/core/battle-core/src/abilities/traits/qi_yue_de_xing_zhuang_trait.rs#L134)|1|
 |i243|`QiYueDeXingZhuangTrait.apply_ball_effect.amount.3`|3|3|等值|[qi_yue_de_xing_zhuang_trait:135](https://github.com/TangXuhe219/loy-showdown/blob/7df34804f48215a7bda0e881128683e008c862f6/core/battle-core/src/abilities/traits/qi_yue_de_xing_zhuang_trait.rs#L135)|1|
 |i244|`QiYueDeXingZhuangTrait.apply_ball_effect.amount.6`|4|4|等值|[qi_yue_de_xing_zhuang_trait:146](https://github.com/TangXuhe219/loy-showdown/blob/7df34804f48215a7bda0e881128683e008c862f6/core/battle-core/src/abilities/traits/qi_yue_de_xing_zhuang_trait.rs#L146)|1|
-|i245|`QiYueDeXingZhuangTrait.apply_ball_effect.amount.9`|50|50|等值|[trait_speed_preview:69,101](https://github.com/TangXuhe219/loy-showdown/blob/7df34804f48215a7bda0e881128683e008c862f6/core/battle-core/src/abilities/trait_speed_preview.rs#L69)|3|
-|i246|`QiYueDeXingZhuangTrait.apply_ball_effect.apply_buff.1`|4|4|等值|[qi_yue_de_xing_zhuang_trait:162](https://github.com/TangXuhe219/loy-showdown/blob/7df34804f48215a7bda0e881128683e008c862f6/core/battle-core/src/abilities/traits/qi_yue_de_xing_zhuang_trait.rs#L162)|1|
-|i247|`QiYueDeXingZhuangTrait.apply_ball_effect.apply_buff.2`|3|3|等值|[qi_yue_de_xing_zhuang_trait:225](https://github.com/TangXuhe219/loy-showdown/blob/7df34804f48215a7bda0e881128683e008c862f6/core/battle-core/src/abilities/traits/qi_yue_de_xing_zhuang_trait.rs#L225)|1|
-|i248|`QiYueDeXingZhuangTrait.apply_ball_effect.apply_buff.3`|3|3|等值|[qi_yue_de_xing_zhuang_trait:226](https://github.com/TangXuhe219/loy-showdown/blob/7df34804f48215a7bda0e881128683e008c862f6/core/battle-core/src/abilities/traits/qi_yue_de_xing_zhuang_trait.rs#L226)|1|
-|i249|`QiYueDeXingZhuangTrait.apply_ball_effect.apply_buff.4`|4|4|等值|[qi_yue_de_xing_zhuang_trait:256](https://github.com/TangXuhe219/loy-showdown/blob/7df34804f48215a7bda0e881128683e008c862f6/core/battle-core/src/abilities/traits/qi_yue_de_xing_zhuang_trait.rs#L256)|1|
+|i245|`QiYueDeXingZhuangTrait.apply_ball_effect.amount.9`|50|50|等值|[trait_speed_preview:69,101](https://github.com/TangXuhe219/loy-showdown/blob/7df34804f48215a7bda0e881128683e008c862f6/core/battle-core/src/abilities/trait_speed_preview.rs#L69) [qi_yue_de_xing_zhuang_trait:197](https://github.com/TangXuhe219/loy-showdown/blob/7df34804f48215a7bda0e881128683e008c862f6/core/battle-core/src/abilities/traits/qi_yue_de_xing_zhuang_trait.rs#L197)|3|
+|i246|`QiYueDeXingZhuangTrait.apply_ball_effect.apply_buff.1`|4（减半分支同值）|4（原提案另除）|保留原判定|[qi_yue_de_xing_zhuang_trait:162](https://github.com/TangXuhe219/loy-showdown/blob/7df34804f48215a7bda0e881128683e008c862f6/core/battle-core/src/abilities/traits/qi_yue_de_xing_zhuang_trait.rs#L162)|1|
+|i247|`QiYueDeXingZhuangTrait.apply_ball_effect.apply_buff.2`|3（减半分支同值）|3（原提案另除）|保留原判定|[qi_yue_de_xing_zhuang_trait:225](https://github.com/TangXuhe219/loy-showdown/blob/7df34804f48215a7bda0e881128683e008c862f6/core/battle-core/src/abilities/traits/qi_yue_de_xing_zhuang_trait.rs#L225)|1|
+|i248|`QiYueDeXingZhuangTrait.apply_ball_effect.apply_buff.3`|3（减半分支同值）|3（原提案另除）|保留原判定|[qi_yue_de_xing_zhuang_trait:226](https://github.com/TangXuhe219/loy-showdown/blob/7df34804f48215a7bda0e881128683e008c862f6/core/battle-core/src/abilities/traits/qi_yue_de_xing_zhuang_trait.rs#L226)|1|
+|i249|`QiYueDeXingZhuangTrait.apply_ball_effect.apply_buff.4`|4（减半分支同值）|4（原提案另除）|保留原判定|[qi_yue_de_xing_zhuang_trait:256](https://github.com/TangXuhe219/loy-showdown/blob/7df34804f48215a7bda0e881128683e008c862f6/core/battle-core/src/abilities/traits/qi_yue_de_xing_zhuang_trait.rs#L256)|1|
 |i250|`QiYueDeXingZhuangTrait.apply_ball_effect.lose_energy.1`|1|1|等值|[qi_yue_de_xing_zhuang_trait:243](https://github.com/TangXuhe219/loy-showdown/blob/7df34804f48215a7bda0e881128683e008c862f6/core/battle-core/src/abilities/traits/qi_yue_de_xing_zhuang_trait.rs#L243)|1|
 |i251|`QianFeiKuoSanSkillEffect.apply_after_damage.grant_random_devotion.1`|3|3|等值|[s4_skill_effects:299](https://github.com/TangXuhe219/loy-showdown/blob/7df34804f48215a7bda0e881128683e008c862f6/core/battle-core/src/abilities/skill_effects/s4_skill_effects.rs#L299)|2|
 |i252|`QianLianSkillEffect.get_conditional_fixed_power_bonus.amount.1`|30|30|等值|[remaining_skill_effects_2:123](https://github.com/TangXuhe219/loy-showdown/blob/7df34804f48215a7bda0e881128683e008c862f6/core/battle-core/src/abilities/skill_effects/remaining_skill_effects_2.rs#L123)|1|
@@ -931,12 +932,12 @@
 |i911|`hits.extra_per_stack`|每层一次|1|隐含|[skill_phase_resolver:3620,3687](https://github.com/TangXuhe219/loy-showdown/blob/7df34804f48215a7bda0e881128683e008c862f6/core/battle-core/src/engine/skill_phase_resolver.rs#L3620)|2|
 |i912|`huan_ya.limit`|已有层数 > 0 即停止|1|隐含|[huan_ya_trait:34](https://github.com/TangXuhe219/loy-showdown/blob/7df34804f48215a7bda0e881128683e008c862f6/core/battle-core/src/abilities/traits/huan_ya_trait.rs#L34)|2|
 |i913|`inference.max_invested`|3|3|等值|[stat_reverse:225](https://github.com/TangXuhe219/loy-showdown/blob/7df34804f48215a7bda0e881128683e008c862f6/core/damage-core/src/stat_reverse.rs#L225)|1|
-|i914|`pvp.level`|60 或 level|60 或 level|分路径|[effect_context:355](https://github.com/TangXuhe219/loy-showdown/blob/7df34804f48215a7bda0e881128683e008c862f6/core/battle-core/src/engine/effect_context.rs#L355) [game_formula:126](https://github.com/TangXuhe219/loy-showdown/blob/7df34804f48215a7bda0e881128683e008c862f6/core/battle-core/src/game_formula.rs#L126) [cultivation:88](https://github.com/TangXuhe219/loy-showdown/blob/7df34804f48215a7bda0e881128683e008c862f6/core/damage-core/src/cultivation.rs#L88)|4|
+|i914|`pvp.level`|60|60|等值|[effect_context:355](https://github.com/TangXuhe219/loy-showdown/blob/7df34804f48215a7bda0e881128683e008c862f6/core/battle-core/src/engine/effect_context.rs#L355) [game_formula:126](https://github.com/TangXuhe219/loy-showdown/blob/7df34804f48215a7bda0e881128683e008c862f6/core/battle-core/src/game_formula.rs#L126) [cultivation:26](https://github.com/TangXuhe219/loy-showdown/blob/7df34804f48215a7bda0e881128683e008c862f6/core/damage-core/src/cultivation.rs#L26)|4|
 |i915|`pvp.YouXiDeBenZhiTrait.apply_action_after_effects.1`|6|6|等值|[you_xi_de_ben_zhi_trait:227](https://github.com/TangXuhe219/loy-showdown/blob/7df34804f48215a7bda0e881128683e008c862f6/core/battle-core/src/abilities/traits/you_xi_de_ben_zhi_trait.rs#L227)|2|
 |i916|`pvp.YouXiDeBenZhiTrait.apply_action_after_effects.2`|2|2|等值|[you_xi_de_ben_zhi_trait:241](https://github.com/TangXuhe219/loy-showdown/blob/7df34804f48215a7bda0e881128683e008c862f6/core/battle-core/src/abilities/traits/you_xi_de_ben_zhi_trait.rs#L241)|2|
 |i917|`pvp.damage_core.ko_turns_with_focus.1`|10|10|等值|[damage_core:613](https://github.com/TangXuhe219/loy-showdown/blob/7df34804f48215a7bda0e881128683e008c862f6/core/damage-core/src/damage_core.rs#L613)|1|
-|i918|`pvp.stars`|breakthrough_stage|breakthrough_stage|动态|[cultivation:90](https://github.com/TangXuhe219/loy-showdown/blob/7df34804f48215a7bda0e881128683e008c862f6/core/damage-core/src/cultivation.rs#L90)|1|
-|i919|`pvp.growth`|growth_level|growth_level|动态|[cultivation:92](https://github.com/TangXuhe219/loy-showdown/blob/7df34804f48215a7bda0e881128683e008c862f6/core/damage-core/src/cultivation.rs#L92)|1|
+|i918|`pvp.stars`|5|5|等值|[cultivation:47](https://github.com/TangXuhe219/loy-showdown/blob/7df34804f48215a7bda0e881128683e008c862f6/core/damage-core/src/cultivation.rs#L47)|1|
+|i919|`pvp.growth`|10 × min(5, 5)|50|推导|[cultivation:37,47,110,129](https://github.com/TangXuhe219/loy-showdown/blob/7df34804f48215a7bda0e881128683e008c862f6/core/damage-core/src/cultivation.rs#L37)|1|
 |f0|`AnTuXiSkillEffect.lifesteal_rate.factor.1`|0.5|0.5|等值|[an_tu_xi_skill_effect:9](https://github.com/TangXuhe219/loy-showdown/blob/7df34804f48215a7bda0e881128683e008c862f6/core/battle-core/src/abilities/skill_effects/an_tu_xi_skill_effect.rs#L9)|1|
 |f1|`BaoFuSkillEffect.apply_status_effect.factor.1`|0.70|0.70|等值|[defense_skill_effects:369](https://github.com/TangXuhe219/loy-showdown/blob/7df34804f48215a7bda0e881128683e008c862f6/core/battle-core/src/abilities/skill_effects/defense_skill_effects.rs#L369)|1|
 |f2|`BiAnZhiShouSkillEffect.get_conditional_cost_delta.factor.1`|0.10|0.10|等值|[remaining_skill_effects_2:220](https://github.com/TangXuhe219/loy-showdown/blob/7df34804f48215a7bda0e881128683e008c862f6/core/battle-core/src/abilities/skill_effects/remaining_skill_effects_2.rs#L220)|1|
