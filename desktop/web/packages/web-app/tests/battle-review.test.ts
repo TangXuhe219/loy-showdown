@@ -359,3 +359,18 @@ test('确定性分享亮点回退：只用 digest 事实、带合法证据引用
   }
   assert.equal(share.mvp_name, null);
 });
+
+// 2026-12-29 v3：user 上下文新增【域语义】块——进化之力=首领化、同回合换人+进化=同一精灵
+// 连体动作（消解「双名主体歧义」；配合 digest 进化行确定性标注）。
+test('域语义块进 user 上下文（prompt v3）；system 预算不涨', () => {
+  const doc = buildBattleReviewPrompt(makeDigest());
+  assert.equal(doc.promptVersion, 'battle-review-v3');
+  assert.equal(doc.promptVersion, BATTLE_REVIEW_PROMPT_VERSION);
+  assert.match(doc.user, /【域语义/);
+  assert.match(doc.user, /进化之力 = 首领化/);
+  assert.match(doc.user, /同一精灵的连体动作/);
+  assert.match(doc.user, /变形前后两个名字指同一只精灵/);
+  // 域语义只进 user（system 走服务端 question 闸 1000 字符），不挤占短指令预算
+  assert.ok(Array.from(doc.system).length <= 1000, `system 超长：${Array.from(doc.system).length}`);
+  assert.ok(!doc.system.includes('域语义'), '域语义块不应进 system');
+});

@@ -123,6 +123,40 @@ export interface BuildBattleDigestOptions {
 const normName = (s: unknown): string =>
   typeof s === 'string' ? s.replace(/[\u200b-\u200d\ufeff]/g, '').trim() : '';
 
+// ── 共鸣魔法·进化之力域语义标注（规则卡 rule-resonance-magic / CORR-BATTLE-014/027）──
+// 背景（2026-12-29 用户反馈）：记录层同回合出现「换人 + 进化」且前后两个名字
+// （如 雪影娃娃→雪影冰灵）时，复盘模型无法消歧「两次动作主体是否同一只」，
+// 只能标中置信。引擎语义是确定的：进化之力 = 首领化，只作用于当前出战精灵，
+// 首领化算作上场；「换人＋共鸣·进化之力」是同一精灵的连体动作。
+// 此处在 digest 动作行上补**确定性**域语义注（不含任何新事实，不猜名字），
+// 供复盘模型直接采用、不再降置信。判定基于 kind / 已成文文本，纯函数。
+const EVOLUTION_TEXT_RE = /进化之力|首领化|进化为|进化成/;
+const SWITCH_TEXT_RE = /换人|换上|换入|换宠|替换上场/;
+
+const looksLikeEvolutionRow = (a: BattleDigestAction): boolean =>
+  a.kind === 'leader_transform' || EVOLUTION_TEXT_RE.test(a.text);
+
+const looksLikeSwitchRow = (a: BattleDigestAction): boolean =>
+  a.kind === 'switch' || (SWITCH_TEXT_RE.test(a.text) && !/强制|被迫/.test(a.text));
+
+/**
+ * 给回合内首个进化类动作行追加域语义注（每回合至多一处，保持提示词紧凑）。
+ * - 同回合**同侧**存在换人行 → 注明「连体动作、主体同一」（进化之力连体签名；
+ *   跨侧换人不构成连体，如对方被技能强制换人的同回合我方首领化）；
+ * - 无同侧换人 → 只注明「变形前后两个名字指同一只」。
+ * 注释不含数字，不影响分享卡数值回查；追加在原文末尾，截断型消费者先读到原文。
+ */
+function annotateEvolutionActions(actions: BattleDigestAction[]): void {
+  const evoRows = actions.filter(looksLikeEvolutionRow);
+  if (evoRows.length === 0) return;
+  const firstEvo = evoRows[0];
+  const hasSwitch = actions.some((a) => a.side === firstEvo.side && looksLikeSwitchRow(a));
+  const note = hasSwitch
+    ? '（域语义：进化之力=首领化，首领化算作上场；同回合「换人+进化之力」是同一精灵的连体动作——进化之力只作用于刚换入的出战精灵，前后两个名字指同一只）'
+    : '（域语义：进化之力=首领化，变形前后两个名字指同一只精灵）';
+  firstEvo.text = `${firstEvo.text}${note}`;
+}
+
 function sideOfAction(side: BattleTurnAction['side']): DigestSide {
   const s = String(side);
   if (s === 'my') return 'my';
@@ -343,6 +377,7 @@ export function buildBattleDigest(
     } else {
       actions = [];
     }
+    annotateEvolutionActions(actions);
 
     const deathsThisTurn: BattleDigestDeath[] = [];
 

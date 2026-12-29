@@ -17,8 +17,14 @@ import type { BattleDigest, BattleDigestRound } from './battleDigest';
 import { validateGamescript, isConditionTrusted, type GamescriptWhen } from '../data/teamGamescript';
 
 export const BATTLE_REVIEW_SCHEMA = 'battle_review/v1' as const;
-/** 提示词版本：v2（2026-12-16 补输出契约嵌套字段说明；v1 只给顶层键，真实模型无法稳定命中校验门）。 */
-export const BATTLE_REVIEW_PROMPT_VERSION = 'battle-review-v2' as const;
+/**
+ * 提示词版本：
+ * - v2（2026-12-16）：补输出契约嵌套字段说明（v1 只给顶层键，真实模型无法稳定命中校验门）；
+ * - v3（2026-12-29）：user 上下文新增【域语义】块（共鸣魔法·进化之力=首领化、
+ *   同回合换人+进化=同一精灵连体动作），配合 digest 进化行确定性标注消歧
+ *   「同回合换人+进化主体是否同一只」（2026-12-29 用户反馈中置信问题；ADR-493 消费口径）。
+ */
+export const BATTLE_REVIEW_PROMPT_VERSION = 'battle-review-v3' as const;
 
 /** 与 `ai_assistant` 服务端 context 正文上限 60_000 留余量。 */
 const MAX_USER_CONTEXT_CHARS = 55_000;
@@ -154,6 +160,19 @@ export interface BattleReviewPromptOptions {
 
 const OPENAI_PROVIDERS = ['anthropic_messages', 'openai_chat', 'openai_responses'] as const;
 
+/**
+ * 域语义块（进 user 上下文，不进 system——system 走服务端 question 闸 1000 字符）。
+ * 只给引擎已裁定的规则（真相源：规则卡 rule-resonance-magic / rule-turn-action-exclusivity；
+ * CORR-BATTLE-014/019/027），不给数值猜测；与 digest 进化行上的确定性标注配合，
+ * 消解「同回合换人+进化是否同一主体」类歧义（2026-12-29 用户反馈）。
+ */
+const BATTLE_REVIEW_DOMAIN_NOTES = [
+  '【域语义（引擎规则，判定辅助；摘要中被标注「域语义」的行已按此消歧，直接采用不再降置信）】',
+  '- 共鸣魔法·进化之力 = 首领化：首领血脉精灵使用后当场变形（如 雪影娃娃→雪影冰灵），变形前后两个名字指同一只精灵，禁止当作两只；每场限 1 次。',
+  '- 首领化算作上场：触发入场特性（与换入同等看待）。',
+  '- 同回合出现「换人 + 进化之力」不是两个主体的独立动作：进化之力只作用于刚换入的当前出战精灵，二者是同一精灵的连体动作（换入者当场首领化）。',
+].join('\n');
+
 /** 短指令（服务端 question 闸 1000 字符；实测约 600 字以内）。 */
 export const BATTLE_REVIEW_SYSTEM_PROMPT = [
   '你是《洛奕对战》对局复盘分析器。只输出一个符合 battle_review/v1 的 JSON 对象，不要输出解释、Markdown 或代码块围栏。',
@@ -219,6 +238,7 @@ export function buildBattleReviewPrompt(
   const blocks: string[] = [
     `【输出格式 battle_review/v1（必须严格逐字匹配字段名）】\n${BATTLE_REVIEW_OUTPUT_SPEC}`,
     `【对局摘要 battle_digest/v1（唯一事实来源；observed）】\n${JSON.stringify(digest)}`,
+    BATTLE_REVIEW_DOMAIN_NOTES,
   ];
   if (trusted && trusted.steps.length > 0) {
     blocks.push(
