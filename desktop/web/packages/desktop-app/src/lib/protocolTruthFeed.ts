@@ -5492,7 +5492,11 @@ function reconcileVisionSevenSkill(petName: string, protocolIds: number[]): void
  */
 /** 2026-10-20：同一只宠的身份判定（含进化形态名/别名双向归一）——进化后协议名与
  *  视觉读到的旧形态名必须视为同一只，否则技能面锁定与动态技匹配都会失效。 */
-function samePetIdentity(a: string, b: string): boolean {  if (!a || !b) return false;
+/** 宠身份匹配（别名/昵称/物种名收敛；2026-12-30 导出供消费端等级账对齐——
+ *  RM-TRUTH-003 关联：我方簇名表可能混玩家昵称（creature 快照帧 `name` 字段），
+ *  引擎宠名是物种名 ⇒ 严格字串相等会把「力量增效 ×10 层」静默查成 0，
+ *  薄预估/快照类读取必须走身份匹配（与 statStageSnapshotByPet 同口径）。 */
+export function samePetIdentity(a: string, b: string): boolean {  if (!a || !b) return false;
   const keys = (n: string): Set<string> =>
     new Set([n, ...petAliasCandidatesFor(n)].map((x) => nameKey(resolvePetName(x))));
   const ka = keys(a);
