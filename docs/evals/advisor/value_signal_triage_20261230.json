@@ -1,0 +1,697 @@
+{
+  "schema": "value_signal_triage/v1",
+  "date": "2026-12-30",
+  "experiment": "长期价值信号快速分诊（批2 · 快速分诊定头/定顺序，非上线闸）",
+  "data_anchor_check": {
+    "v10_retrain_report": "docs/evals/advisor/retrain_cycle_v10_20261228.md（15,000 局 / 251,226 样本 / v10=3159）",
+    "teacher_dir": "D:\\VScodeWorkspace\\loy_showdown\\.local\\teacher_v10_g15000_s20261228",
+    "style_dir": "D:\\VScodeWorkspace\\loy_showdown\\.local\\style_refresh_v2_v10_plaza\\teacher_traj_v1\\s20261228\\balanced",
+    "teacher_manifest_values": {
+      "labels_path": "D:\\VScodeWorkspace\\loy_showdown\\.local\\teacher_v10_g15000_s20261228\\teacher_labels.jsonl",
+      "manifest_path": "D:\\VScodeWorkspace\\loy_showdown\\.local\\teacher_v10_g15000_s20261228\\teacher_batch_manifest.json",
+      "games_in_batch": 15000,
+      "samples_in_batch": 251226,
+      "sample_stride_games": 10,
+      "games_sampled": 1507,
+      "rows_sampled": 25903,
+      "lines_scanned": 251226,
+      "lines_skipped_without_json_parse": 225323,
+      "sampling_rate": 0.1,
+      "long_games_detected_in_batch": 7,
+      "long_games_included": 7,
+      "long_games_forced_holdout": true,
+      "engine_rule_hash": "8df3d3fce66c8e72",
+      "encoder_version": "v10-3159-rust",
+      "feature_dim": 3159,
+      "engine_git_sha": "c610477edf52afacc8a05a8dcffc621cf78fba7b",
+      "rule_table_hash": "20fb3374fb4f3178",
+      "batch_id": "teacher-s20261228-g15000",
+      "label_source": "proxy:last_decision_value_target_compare",
+      "elapsed_s": 62.3
+    },
+    "style_manifest_values": {
+      "labels_path": "D:\\VScodeWorkspace\\loy_showdown\\.local\\style_refresh_v2_v10_plaza\\teacher_traj_v1\\s20261228\\balanced\\teacher_labels.jsonl",
+      "manifest_path": "D:\\VScodeWorkspace\\loy_showdown\\.local\\style_refresh_v2_v10_plaza\\teacher_traj_v1\\s20261228\\balanced\\teacher_batch_manifest.json",
+      "games": 396,
+      "rows": 9578,
+      "engine_rule_hash": "8df3d3fce66c8e72",
+      "encoder_version": "v10-3159-rust",
+      "feature_dim": 3159,
+      "engine_git_sha": "c610477edf52afacc8a05a8dcffc621cf78fba7b",
+      "rule_table_hash": "20fb3374fb4f3178",
+      "batch_id": "style-teacher-traj-balanced-s20261228-g396-n9578",
+      "elapsed_s": 10.7,
+      "long_games_included": 19,
+      "long_games_forced_holdout": true
+    },
+    "anchor_mismatches": [
+      "teacher_label/v3 批次（15,000 局 / 251,226 行）无终局胜负字段（producer 丢弃 GameOutcome）；任务要求的『标签=该局最终胜负』无法从该批直接获得，已显式降级为末决策 value_target 代理标签（L1-019）。",
+      "v10 style teacher 批（396 局 / 9,578 行）是唯一同 engine_rule_hash=8df3d3fce66c8e72、同 v10-3159 特征且可真值 join 终局胜负的 teacher 自对弈产物；用作真值验证集。",
+      "teacher 批次行无 decision_kind/实际执行动作字段；切片 B 的『实际动作=聚能』用 policy_target argmax 代理；decision_kind 由候选集推断。",
+      "特征仅编码 energy/energy_cap 未编码 cap/原始能量；能量<5 用 energy_norm<0.5（假设 cap=10）代理，并附 gather-only 降级口径读数。",
+      "teacher 批无 team 标识；轨迹契约中置 null 并登记缺口。"
+    ]
+  },
+  "method": {
+    "features_field": "features_observed",
+    "feature_dim": 3159,
+    "small_head": "MLP 3159->64->RELU->1, sigmoid, MSE vs binary label, Adam lr=1e-3, batch=256, epochs=20",
+    "split": "by game 70/30 (val_ratio=0.30, seed=42); metrics on holdout games only",
+    "bootstrap": "cluster bootstrap by game, n=1000, seed=20261230",
+    "baseline_v10_value_head": {
+      "pt": "D:\\VScodeWorkspace\\loy_showdown\\.local\\student_v10_g15000_s20261228\\student.pt",
+      "architecture": "trunk 3159->256->128 + value_head 128->1 (teacher_student v10; features_observed)"
+    },
+    "baseline_random": "constant 0.5",
+    "judgement_thresholds": {
+      "signal": "AUC > 0.60",
+      "marginal": "0.55 < AUC <= 0.60",
+      "no_signal": "AUC <= 0.55"
+    }
+  },
+  "slice_definitions": {
+    "A": "game total turns > 30; action_selection decisions in such games",
+    "B": "action_selection & argmax(policy_target) is use_skill 聚能 & energy_norm<0.5 (energy<5 assuming cap=10)",
+    "B_fallback": "action_selection & argmax(policy_target) is 聚能 (energy field ignored)",
+    "C": "per game-side: within <=3 turns, a pet with hp_ratio>0.60 at the last action_selection state dies (hp_ratio==0); take that last action_selection state"
+  },
+  "primary_v10_teacher_15k_proxy": {
+    "dataset": {
+      "labels_path": "D:\\VScodeWorkspace\\loy_showdown\\.local\\teacher_v10_g15000_s20261228\\teacher_labels.jsonl",
+      "manifest_path": "D:\\VScodeWorkspace\\loy_showdown\\.local\\teacher_v10_g15000_s20261228\\teacher_batch_manifest.json",
+      "games_in_batch": 15000,
+      "samples_in_batch": 251226,
+      "sample_stride_games": 10,
+      "games_sampled": 1507,
+      "rows_sampled": 25903,
+      "lines_scanned": 251226,
+      "lines_skipped_without_json_parse": 225323,
+      "sampling_rate": 0.1,
+      "long_games_detected_in_batch": 7,
+      "long_games_included": 7,
+      "long_games_forced_holdout": true,
+      "engine_rule_hash": "8df3d3fce66c8e72",
+      "encoder_version": "v10-3159-rust",
+      "feature_dim": 3159,
+      "engine_git_sha": "c610477edf52afacc8a05a8dcffc621cf78fba7b",
+      "rule_table_hash": "20fb3374fb4f3178",
+      "batch_id": "teacher-s20261228-g15000",
+      "label_source": "proxy:last_decision_value_target_compare",
+      "elapsed_s": 62.3
+    },
+    "slice_diag_total_sampled": {
+      "A": 508,
+      "B": 1576,
+      "B_fallback": 1695,
+      "C": 2418,
+      "C_death_events": 2418
+    },
+    "slice_eval_diag": {
+      "slice_A_long_game": {
+        "n_total_sampled": 508,
+        "n_eval_holdout": 508
+      },
+      "slice_B_low_energy_gather": {
+        "n_total_sampled": 1576,
+        "n_eval_holdout": 523
+      },
+      "slice_B_gather_fallback": {
+        "n_total_sampled": 1695,
+        "n_eval_holdout": 557
+      },
+      "slice_C_sacrifice_proxy": {
+        "n_total_sampled": 2418,
+        "n_eval_holdout": 729
+      }
+    },
+    "train": {
+      "n_train_rows": 17816,
+      "n_train_games": 1051,
+      "epochs": 20,
+      "final_train_mse": 0.001595,
+      "train_elapsed_s": 2.7
+    },
+    "results": {
+      "slice_A_long_game": {
+        "n_eval_holdout": 508,
+        "n_games_eval": 7,
+        "pos_rate": 0.5,
+        "small_value_head": {
+          "n": 508,
+          "n_games": 7,
+          "pos_rate": 0.5,
+          "auc": 0.542811,
+          "auc_ci95_cluster_game_bootstrap1000": [
+            0.210041,
+            0.863029
+          ],
+          "bootstrap_valid": 1000,
+          "brier": 0.352655,
+          "ece10": 0.317193
+        },
+        "baseline_v10_full_value_head": {
+          "n": 508,
+          "n_games": 7,
+          "pos_rate": 0.5,
+          "auc": 0.656519,
+          "auc_ci95_cluster_game_bootstrap1000": [
+            0.386623,
+            0.887066
+          ],
+          "bootstrap_valid": 1000,
+          "brier": 0.232496,
+          "ece10": 0.050582
+        },
+        "baseline_random_0_5": {
+          "n": 508,
+          "n_games": 7,
+          "pos_rate": 0.5,
+          "auc": 0.5,
+          "auc_ci95_cluster_game_bootstrap1000": [
+            0.5,
+            0.5
+          ],
+          "bootstrap_valid": 1000,
+          "brier": 0.25,
+          "ece10": 0.0
+        }
+      },
+      "slice_B_low_energy_gather": {
+        "n_eval_holdout": 523,
+        "n_games_eval": 179,
+        "pos_rate": 0.543021,
+        "small_value_head": {
+          "n": 523,
+          "n_games": 179,
+          "pos_rate": 0.543021,
+          "auc": 0.676277,
+          "auc_ci95_cluster_game_bootstrap1000": [
+            0.575752,
+            0.76771
+          ],
+          "bootstrap_valid": 1000,
+          "brier": 0.271573,
+          "ece10": 0.214258
+        },
+        "baseline_v10_full_value_head": {
+          "n": 523,
+          "n_games": 179,
+          "pos_rate": 0.543021,
+          "auc": 0.784239,
+          "auc_ci95_cluster_game_bootstrap1000": [
+            0.711123,
+            0.846974
+          ],
+          "bootstrap_valid": 1000,
+          "brier": 0.19257,
+          "ece10": 0.057016
+        },
+        "baseline_random_0_5": {
+          "n": 523,
+          "n_games": 179,
+          "pos_rate": 0.543021,
+          "auc": 0.5,
+          "auc_ci95_cluster_game_bootstrap1000": [
+            0.5,
+            0.5
+          ],
+          "bootstrap_valid": 1000,
+          "brier": 0.25,
+          "ece10": 0.043021
+        }
+      },
+      "slice_B_gather_fallback": {
+        "n_eval_holdout": 557,
+        "n_games_eval": 193,
+        "pos_rate": 0.5386,
+        "small_value_head": {
+          "n": 557,
+          "n_games": 193,
+          "pos_rate": 0.5386,
+          "auc": 0.674423,
+          "auc_ci95_cluster_game_bootstrap1000": [
+            0.57704,
+            0.770564
+          ],
+          "bootstrap_valid": 1000,
+          "brier": 0.27187,
+          "ece10": 0.213298
+        },
+        "baseline_v10_full_value_head": {
+          "n": 557,
+          "n_games": 193,
+          "pos_rate": 0.5386,
+          "auc": 0.783658,
+          "auc_ci95_cluster_game_bootstrap1000": [
+            0.717485,
+            0.848355
+          ],
+          "bootstrap_valid": 1000,
+          "brier": 0.192467,
+          "ece10": 0.047406
+        },
+        "baseline_random_0_5": {
+          "n": 557,
+          "n_games": 193,
+          "pos_rate": 0.5386,
+          "auc": 0.5,
+          "auc_ci95_cluster_game_bootstrap1000": [
+            0.5,
+            0.5
+          ],
+          "bootstrap_valid": 1000,
+          "brier": 0.25,
+          "ece10": 0.0386
+        }
+      },
+      "slice_C_sacrifice_proxy": {
+        "n_eval_holdout": 729,
+        "n_games_eval": 454,
+        "pos_rate": 0.396433,
+        "small_value_head": {
+          "n": 729,
+          "n_games": 454,
+          "pos_rate": 0.396433,
+          "auc": 0.687008,
+          "auc_ci95_cluster_game_bootstrap1000": [
+            0.643329,
+            0.732455
+          ],
+          "bootstrap_valid": 1000,
+          "brier": 0.278151,
+          "ece10": 0.22368
+        },
+        "baseline_v10_full_value_head": {
+          "n": 729,
+          "n_games": 454,
+          "pos_rate": 0.396433,
+          "auc": 0.768858,
+          "auc_ci95_cluster_game_bootstrap1000": [
+            0.722941,
+            0.808703
+          ],
+          "bootstrap_valid": 1000,
+          "brier": 0.209396,
+          "ece10": 0.149503
+        },
+        "baseline_random_0_5": {
+          "n": 729,
+          "n_games": 454,
+          "pos_rate": 0.396433,
+          "auc": 0.5,
+          "auc_ci95_cluster_game_bootstrap1000": [
+            0.5,
+            0.5
+          ],
+          "bootstrap_valid": 1000,
+          "brier": 0.25,
+          "ece10": 0.103567
+        }
+      }
+    },
+    "proxy_label_validation_on_true_outcome_dataset": {
+      "side_level_accuracy": 0.895623,
+      "side_level_n": 594,
+      "game_level_compare_both_sides_accuracy": 0.949495,
+      "game_level_compare_both_sides_n": 198
+    }
+  },
+  "secondary_v10_style_teacher_true_outcome": {
+    "dataset": {
+      "labels_path": "D:\\VScodeWorkspace\\loy_showdown\\.local\\style_refresh_v2_v10_plaza\\teacher_traj_v1\\s20261228\\balanced\\teacher_labels.jsonl",
+      "manifest_path": "D:\\VScodeWorkspace\\loy_showdown\\.local\\style_refresh_v2_v10_plaza\\teacher_traj_v1\\s20261228\\balanced\\teacher_batch_manifest.json",
+      "games": 396,
+      "rows": 9578,
+      "engine_rule_hash": "8df3d3fce66c8e72",
+      "encoder_version": "v10-3159-rust",
+      "feature_dim": 3159,
+      "engine_git_sha": "c610477edf52afacc8a05a8dcffc621cf78fba7b",
+      "rule_table_hash": "20fb3374fb4f3178",
+      "batch_id": "style-teacher-traj-balanced-s20261228-g396-n9578",
+      "elapsed_s": 10.7,
+      "long_games_included": 19,
+      "long_games_forced_holdout": true
+    },
+    "slice_diag_total_sampled": {
+      "A": 1368,
+      "B": 419,
+      "B_fallback": 842,
+      "C": 442,
+      "C_death_events": 442
+    },
+    "slice_eval_diag": {
+      "slice_A_long_game": {
+        "n_total_sampled": 1368,
+        "n_eval_holdout": 1368
+      },
+      "slice_B_low_energy_gather": {
+        "n_total_sampled": 419,
+        "n_eval_holdout": 270
+      },
+      "slice_B_gather_fallback": {
+        "n_total_sampled": 842,
+        "n_eval_holdout": 440
+      },
+      "slice_C_sacrifice_proxy": {
+        "n_total_sampled": 442,
+        "n_eval_holdout": 151
+      }
+    },
+    "train": {
+      "n_train_rows": 5600,
+      "n_train_games": 264,
+      "epochs": 20,
+      "final_train_mse": 0.026304,
+      "train_elapsed_s": 3.2
+    },
+    "results": {
+      "slice_A_long_game": {
+        "n_eval_holdout": 1368,
+        "n_games_eval": 19,
+        "pos_rate": 0.459795,
+        "small_value_head": {
+          "n": 1368,
+          "n_games": 19,
+          "pos_rate": 0.459795,
+          "auc": 0.88504,
+          "auc_ci95_cluster_game_bootstrap1000": [
+            0.716249,
+            0.975202
+          ],
+          "bootstrap_valid": 1000,
+          "brier": 0.174386,
+          "ece10": 0.151329
+        },
+        "baseline_v10_full_value_head": {
+          "n": 1368,
+          "n_games": 19,
+          "pos_rate": 0.459795,
+          "auc": 0.928355,
+          "auc_ci95_cluster_game_bootstrap1000": [
+            0.808014,
+            0.990353
+          ],
+          "bootstrap_valid": 1000,
+          "brier": 0.115634,
+          "ece10": 0.083827
+        },
+        "baseline_random_0_5": {
+          "n": 1368,
+          "n_games": 19,
+          "pos_rate": 0.459795,
+          "auc": 0.5,
+          "auc_ci95_cluster_game_bootstrap1000": [
+            0.5,
+            0.5
+          ],
+          "bootstrap_valid": 1000,
+          "brier": 0.25,
+          "ece10": 0.040205
+        }
+      },
+      "slice_B_low_energy_gather": {
+        "n_eval_holdout": 270,
+        "n_games_eval": 59,
+        "pos_rate": 0.474074,
+        "small_value_head": {
+          "n": 270,
+          "n_games": 59,
+          "pos_rate": 0.474074,
+          "auc": 0.949054,
+          "auc_ci95_cluster_game_bootstrap1000": [
+            0.782456,
+            0.988613
+          ],
+          "bootstrap_valid": 1000,
+          "brier": 0.110107,
+          "ece10": 0.091653
+        },
+        "baseline_v10_full_value_head": {
+          "n": 270,
+          "n_games": 59,
+          "pos_rate": 0.474074,
+          "auc": 0.975297,
+          "auc_ci95_cluster_game_bootstrap1000": [
+            0.897436,
+            0.99573
+          ],
+          "bootstrap_valid": 1000,
+          "brier": 0.067951,
+          "ece10": 0.080164
+        },
+        "baseline_random_0_5": {
+          "n": 270,
+          "n_games": 59,
+          "pos_rate": 0.474074,
+          "auc": 0.5,
+          "auc_ci95_cluster_game_bootstrap1000": [
+            0.5,
+            0.5
+          ],
+          "bootstrap_valid": 1000,
+          "brier": 0.25,
+          "ece10": 0.025926
+        }
+      },
+      "slice_B_gather_fallback": {
+        "n_eval_holdout": 440,
+        "n_games_eval": 97,
+        "pos_rate": 0.420455,
+        "small_value_head": {
+          "n": 440,
+          "n_games": 97,
+          "pos_rate": 0.420455,
+          "auc": 0.891362,
+          "auc_ci95_cluster_game_bootstrap1000": [
+            0.746653,
+            0.953918
+          ],
+          "bootstrap_valid": 1000,
+          "brier": 0.167744,
+          "ece10": 0.135633
+        },
+        "baseline_v10_full_value_head": {
+          "n": 440,
+          "n_games": 97,
+          "pos_rate": 0.420455,
+          "auc": 0.947727,
+          "auc_ci95_cluster_game_bootstrap1000": [
+            0.862747,
+            0.980451
+          ],
+          "bootstrap_valid": 1000,
+          "brier": 0.106511,
+          "ece10": 0.100066
+        },
+        "baseline_random_0_5": {
+          "n": 440,
+          "n_games": 97,
+          "pos_rate": 0.420455,
+          "auc": 0.5,
+          "auc_ci95_cluster_game_bootstrap1000": [
+            0.5,
+            0.5
+          ],
+          "bootstrap_valid": 1000,
+          "brier": 0.25,
+          "ece10": 0.079545
+        }
+      },
+      "slice_C_sacrifice_proxy": {
+        "n_eval_holdout": 151,
+        "n_games_eval": 125,
+        "pos_rate": 0.225166,
+        "small_value_head": {
+          "n": 151,
+          "n_games": 125,
+          "pos_rate": 0.225166,
+          "auc": 0.819759,
+          "auc_ci95_cluster_game_bootstrap1000": [
+            0.734767,
+            0.890759
+          ],
+          "bootstrap_valid": 1000,
+          "brier": 0.188704,
+          "ece10": 0.175351
+        },
+        "baseline_v10_full_value_head": {
+          "n": 151,
+          "n_games": 125,
+          "pos_rate": 0.225166,
+          "auc": 0.817496,
+          "auc_ci95_cluster_game_bootstrap1000": [
+            0.721326,
+            0.900452
+          ],
+          "bootstrap_valid": 1000,
+          "brier": 0.192249,
+          "ece10": 0.239509
+        },
+        "baseline_random_0_5": {
+          "n": 151,
+          "n_games": 125,
+          "pos_rate": 0.225166,
+          "auc": 0.5,
+          "auc_ci95_cluster_game_bootstrap1000": [
+            0.5,
+            0.5
+          ],
+          "bootstrap_valid": 1000,
+          "brier": 0.25,
+          "ece10": 0.274834
+        }
+      }
+    }
+  },
+  "verdict": {
+    "primary_v10_teacher_15k_proxy": {
+      "slice_A_long_game": {
+        "small_head_auc": 0.542811,
+        "small_head_ci95": [
+          0.210041,
+          0.863029
+        ],
+        "n": 508,
+        "n_games": 7,
+        "low_power": true,
+        "baseline_v10_auc": 0.656519,
+        "label": "no_signal"
+      },
+      "slice_B_low_energy_gather": {
+        "small_head_auc": 0.676277,
+        "small_head_ci95": [
+          0.575752,
+          0.76771
+        ],
+        "n": 523,
+        "n_games": 179,
+        "low_power": false,
+        "baseline_v10_auc": 0.784239,
+        "label": "signal"
+      },
+      "slice_B_gather_fallback": {
+        "small_head_auc": 0.674423,
+        "small_head_ci95": [
+          0.57704,
+          0.770564
+        ],
+        "n": 557,
+        "n_games": 193,
+        "low_power": false,
+        "baseline_v10_auc": 0.783658,
+        "label": "signal"
+      },
+      "slice_C_sacrifice_proxy": {
+        "small_head_auc": 0.687008,
+        "small_head_ci95": [
+          0.643329,
+          0.732455
+        ],
+        "n": 729,
+        "n_games": 454,
+        "low_power": false,
+        "baseline_v10_auc": 0.768858,
+        "label": "signal"
+      }
+    },
+    "secondary_v10_style_teacher_true_outcome": {
+      "slice_A_long_game": {
+        "small_head_auc": 0.88504,
+        "small_head_ci95": [
+          0.716249,
+          0.975202
+        ],
+        "n": 1368,
+        "n_games": 19,
+        "low_power": false,
+        "baseline_v10_auc": 0.928355,
+        "label": "signal"
+      },
+      "slice_B_low_energy_gather": {
+        "small_head_auc": 0.949054,
+        "small_head_ci95": [
+          0.782456,
+          0.988613
+        ],
+        "n": 270,
+        "n_games": 59,
+        "low_power": false,
+        "baseline_v10_auc": 0.975297,
+        "label": "signal"
+      },
+      "slice_B_gather_fallback": {
+        "small_head_auc": 0.891362,
+        "small_head_ci95": [
+          0.746653,
+          0.953918
+        ],
+        "n": 440,
+        "n_games": 97,
+        "low_power": false,
+        "baseline_v10_auc": 0.947727,
+        "label": "signal"
+      },
+      "slice_C_sacrifice_proxy": {
+        "small_head_auc": 0.819759,
+        "small_head_ci95": [
+          0.734767,
+          0.890759
+        ],
+        "n": 151,
+        "n_games": 125,
+        "low_power": false,
+        "baseline_v10_auc": 0.817496,
+        "label": "signal"
+      }
+    },
+    "overall": {
+      "primary_v10_teacher_15k_proxy": "both B/C >0.60: 值得投训练头（继续验证）",
+      "secondary_v10_style_teacher_true_outcome": "both B/C >0.60: 值得投训练头（继续验证）"
+    }
+  },
+  "degradations": [
+    {
+      "code": "teacher_batch_no_final_outcome",
+      "detail": "15k v10 teacher_label/v3 无 outcome；用末决策 value_target 两侧比较代理胜负（在 396 局真值集上验证一致率见 proxy_label_validation_on_true_outcome_dataset）。"
+    },
+    {
+      "code": "energy_cap_not_encoded",
+      "detail": "v10 特征只编码 energy/energy_cap；能量<5 代理为 energy_norm<0.5（假设 cap=10）；同时给 gather-only fallback 读数。"
+    },
+    {
+      "code": "actual_action_absent_use_policy_target_argmax",
+      "detail": "teacher 批不存实际执行动作；切片 B 的聚能动作 = policy_target argmax 候选 skill_name=='聚能'。"
+    },
+    {
+      "code": "decision_kind_inferred_from_candidates",
+      "detail": "teacher_label/v3 无 decision_kind；候选全为 switch_pet 推断 forced_switch，否则 action_selection。"
+    },
+    {
+      "code": "teacher_total_turns_proxy",
+      "detail": "15k 批无 outcome.total_turns：total_turns 代理 = max(captured turn_no)（capture 回合完成态口径，与 probe CSV total_turns 对齐）；切片 A 以 >30 判定。"
+    },
+    {
+      "code": "teacher_long_games_rare_oversampled_holdout",
+      "detail": "15k 批中 >30 回合长局仅 7 局（0.047%）；本实验按 stride 抽样外额外纳入全部 7 长局并强制划入 holdout（训练集不含长局），切片 A 的 n=7 局 / CI 宽，仅作描述性读数。"
+    },
+    {
+      "code": "style_dataset_small_and_narrow_pool",
+      "detail": "真值验证集仅 396 局（12 队 meta pool 配对），且一半 rule 配对仅 my 侧标签；结论只作机制验证，不外推大池。"
+    },
+    {
+      "code": "style_long_games_forced_holdout",
+      "detail": "style 真值集 >30 回合长局全部强制划入 holdout（避免 holdout 随机切分只剩 5 局长局）；训练集不含长局。"
+    },
+    {
+      "code": "baseline_leakage_on_primary_slices",
+      "detail": "v10 全量价值头训练于同一 15k 批（其 train/val 切分不可在此复现），主数据集切片上其读数可能含同批拟合效应；次数据集为独立局/独立池。"
+    }
+  ],
+  "unverified": [
+    "真实终局胜负在 15k 锚点批上未验证（字段不存在，代理口径已登记）。",
+    "切片 B 能量绝对阈值 <5 依赖 cap=10 假设，未在源数据验证能量上限分布。",
+    "切片 C hp%>60 阵亡事件基于 3159 特征槽位解析（无原始 BattleState 复核）；每 game-side 取首个 qualifying 事件。",
+    "小价值头为单 seed 单次 holdout 小实验（探针级），未做多 seed / 超参敏感性。"
+  ],
+  "elapsed_s": 82.9
+}
