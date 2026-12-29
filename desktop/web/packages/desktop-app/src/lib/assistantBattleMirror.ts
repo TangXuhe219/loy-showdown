@@ -277,6 +277,9 @@ import {
   getObservedResonanceMagic,
   // ★ 2026-12-23 命中素材批：回合收束观察者（敌方实际动作回填预测行）。
   subscribeRoundClose,
+  // ★ 2026-12-30 RM-TRUTH-003 关联：能力等级账身份匹配（簇名表可能混玩家昵称，
+  //   严格字串相等会把「力量增效 ×10 层」静默查成 0 ⇒ 我方推断伤害丢增益）。
+  samePetIdentity,
   WISH_RESONANCE_SKILL_ID,
   type ProtocolSideTruth,
   type ProtocolDamageObs,
@@ -563,10 +566,33 @@ function protocolStageOf(side: 'my' | 'enemy', petName: string, stat: string): n
   if (!key) return 0;
   let sum = 0;
   for (const e of list) {
-    if (e && normalizeNameForLookup(e.pet) === key && e.stat === stat) sum += e.value;
+    if (!e || e.stat !== stat) continue;
+    // ★ 2026-12-30（用户实测「我方力量增效推断伤害没增益」定因）：等级账键名来自
+    // clusterToName——我方 creature 快照帧的 `name` 字段是**玩家昵称**（petName 缺席时
+    // 回填进簇名表），而引擎宠名是物种名 ⇒ 旧严格字串相等恒 miss ⇒ 攻击等级静默查 0，
+    // 薄预估丢增益（敌方侧因 statStageSnapshotByPet 走 samePetIdentity 而幸存）。
+    // 匹配升级 = 精确相等 OR 身份匹配（别名/昵称/物种名收敛），与敌方快照同口径。
+    if (normalizeNameForLookup(e.pet) === key || samePetIdentity(e.pet, petName)) sum += e.value;
   }
   return sum;
 }
+
+/**
+ * RM-TRUTH-003 关联：薄预估假设行显式列出已计的能力等级（用户可核对「力量增效有没有算进去」）。
+ * 零层不出行（假设区只留既有两条）。
+ */
+const stageAssumptionLines = (
+  atk: { attack: number; magic_attack: number },
+  def: { defense: number; magic_defense: number },
+): string[] => {
+  const fmt = (v: number): string => (v > 0 ? `+${v}` : `${v}`);
+  const out: string[] = [];
+  if (atk.attack !== 0) out.push(`已计攻方物攻 ${fmt(atk.attack)} 层`);
+  if (atk.magic_attack !== 0) out.push(`已计攻方魔攻 ${fmt(atk.magic_attack)} 层`);
+  if (def.defense !== 0) out.push(`已计守方物防 ${fmt(def.defense)} 层`);
+  if (def.magic_defense !== 0) out.push(`已计守方魔防 ${fmt(def.magic_defense)} 层`);
+  return out;
+};
 
 /**
  * 薄预估的段数：图鉴 `maxHits` 是唯一来源（号位板行不带段数）。
@@ -857,6 +883,14 @@ function buildQuickDamage(
       const element = typeof row.type === 'string' && row.type ? row.type : undefined;
       const rowName = typeof row.name === 'string' ? row.name : undefined;
       const h = quickHits(skillId, rowName);
+      const atkStages = {
+        attack: protocolStageOf(side, attacker.name, '物攻'),
+        magic_attack: protocolStageOf(side, attacker.name, '魔攻'),
+      };
+      const defStages = {
+        defense: protocolStageOf(other, defender.name, '物防'),
+        magic_defense: protocolStageOf(other, defender.name, '魔防'),
+      };
       const payload = {
         attacker: { ...attackerStats, types: attacker.types ?? [] },
         defender: { ...defenderStats, types: defender.types ?? [] },
@@ -864,21 +898,12 @@ function buildQuickDamage(
         attacker_level: attacker.battleLevel ?? attacker.level ?? 60,
         // 统一口径：用 spec 六维（pet.stats）+ **协议能力等级**重建，双方对称；
         // 引擎 stats_effective 含仿真增量，用它会把引擎漂移混进估算。
-        attacker_stages: {
-          attack: protocolStageOf(side, attacker.name, '物攻'),
-          magic_attack: protocolStageOf(side, attacker.name, '魔攻'),
-          defense: 0,
-          magic_defense: 0,
-        },
-        defender_stages: {
-          attack: 0,
-          magic_attack: 0,
-          defense: protocolStageOf(other, defender.name, '物防'),
-          magic_defense: protocolStageOf(other, defender.name, '魔防'),
-        },
+        attacker_stages: { ...atkStages, defense: 0, magic_defense: 0 },
+        defender_stages: { attack: 0, magic_attack: 0, ...defStages },
         assumptions: [
           configNote,
           '未计特性与天气',
+          ...stageAssumptionLines(atkStages, defStages),
           ...(h.assumed ? [`连击按图鉴上限 ${h.hits} 段（实际可能更少）`] : []),
         ],
       };
@@ -917,6 +942,14 @@ function buildQuickDamage(
         const category = String(face?.category ?? '');
         if (!nm || power <= 0 || (category !== 'physical' && category !== 'magical')) continue;
         const h = quickHits(undefined, face?.name ?? nm);
+        const usageAtkStages = {
+          attack: protocolStageOf(side, attacker.name, '物攻'),
+          magic_attack: protocolStageOf(side, attacker.name, '魔攻'),
+        };
+        const usageDefStages = {
+          defense: protocolStageOf(other, defender.name, '物防'),
+          magic_defense: protocolStageOf(other, defender.name, '魔防'),
+        };
         const payload = {
           attacker: { ...attackerStats, types: attacker.types ?? [] },
           defender: { ...defenderStats, types: defender.types ?? [] },
@@ -927,21 +960,12 @@ function buildQuickDamage(
             hits: h.hits,
           },
           attacker_level: attacker.battleLevel ?? attacker.level ?? 60,
-          attacker_stages: {
-            attack: protocolStageOf(side, attacker.name, '物攻'),
-            magic_attack: protocolStageOf(side, attacker.name, '魔攻'),
-            defense: 0,
-            magic_defense: 0,
-          },
-          defender_stages: {
-            attack: 0,
-            magic_attack: 0,
-            defense: protocolStageOf(other, defender.name, '物防'),
-            magic_defense: protocolStageOf(other, defender.name, '魔防'),
-          },
+          attacker_stages: { ...usageAtkStages, defense: 0, magic_defense: 0 },
+          defender_stages: { attack: 0, magic_attack: 0, ...usageDefStages },
           assumptions: [
             '估算：技能面来自使用率（未观测携带）',
             '未计特性与天气',
+            ...stageAssumptionLines(usageAtkStages, usageDefStages),
             ...(h.assumed ? [`连击按图鉴上限 ${h.hits} 段（实际可能更少）`] : []),
           ],
         };
@@ -980,6 +1004,14 @@ function buildQuickDamage(
         if (!nm || face.power <= 0 || (category !== 'physical' && category !== 'magical')) continue;
         if (perSlot.byName[nm] || boardNameKeys.has(nm)) continue;
         const h = quickHits(undefined, face.name);
+        const commonAtkStages = {
+          attack: protocolStageOf(side, attacker.name, '物攻'),
+          magic_attack: protocolStageOf(side, attacker.name, '魔攻'),
+        };
+        const commonDefStages = {
+          defense: protocolStageOf(other, defender.name, '物防'),
+          magic_defense: protocolStageOf(other, defender.name, '魔防'),
+        };
         const payload = {
           attacker: { ...attackerStats, types: attacker.types ?? [] },
           defender: { ...defenderStats, types: defender.types ?? [] },
@@ -990,21 +1022,12 @@ function buildQuickDamage(
             hits: h.hits,
           },
           attacker_level: attacker.battleLevel ?? attacker.level ?? 60,
-          attacker_stages: {
-            attack: protocolStageOf(side, attacker.name, '物攻'),
-            magic_attack: protocolStageOf(side, attacker.name, '魔攻'),
-            defense: 0,
-            magic_defense: 0,
-          },
-          defender_stages: {
-            attack: 0,
-            magic_attack: 0,
-            defense: protocolStageOf(other, defender.name, '物防'),
-            magic_defense: protocolStageOf(other, defender.name, '魔防'),
-          },
+          attacker_stages: { ...commonAtkStages, defense: 0, magic_defense: 0 },
+          defender_stages: { attack: 0, magic_attack: 0, ...commonDefStages },
           assumptions: [
             '估算：技能面来自常见配装（未观测携带）',
             '未计特性与天气',
+            ...stageAssumptionLines(commonAtkStages, commonDefStages),
             ...(h.assumed ? [`连击按图鉴上限 ${h.hits} 段（实际可能更少）`] : []),
           ],
         };
