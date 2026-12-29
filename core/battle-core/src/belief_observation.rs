@@ -373,7 +373,7 @@ fn observe_damage_candidates_impl(
         }
     };
     let rank_modifier = {
-        let rate = 0.1_f64 * f64::from(enemy_stage);
+        let rate = engine.rules().param_f64(177, 0.1) * f64::from(enemy_stage);
         if direction == "attacker" {
             damage_core::calculate_attack_defense_rank_modifier(
                 rate.max(0.0) + cond_rate,

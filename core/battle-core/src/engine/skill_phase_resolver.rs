@@ -3613,7 +3613,7 @@ impl SkillPhaseResolver {
             // 骰子连击通道（「游戏的本质」S5 二阶 5/8 点 ±2，ADR-303：
             // 双方在场精灵，仅连击技能生效，与 hitCount trait_buff 同门槛）。
             hit_count += state.dice_hit_delta(attacker_idx);
-            percent_stacks = double_stacks.max(0).saturating_mul(1_i32);
+            percent_stacks = double_stacks.max(0).saturating_mul(engine.rules().param_i32(911, 1));
         }
         if let Some(effect) = engine.skill_effect_registry.resolve(&skill.name) {
             hit_count +=
@@ -3680,7 +3680,7 @@ impl SkillPhaseResolver {
             out.hit_count_buff = hit_delta;
             out.dice = dice;
             hit_count += hit_delta + dice;
-            percent_stacks = double_stacks.max(0).saturating_mul(1_i32);
+            percent_stacks = double_stacks.max(0).saturating_mul(engine.rules().param_i32(911, 1));
         }
         if let Some(effect) = engine.skill_effect_registry.resolve(&skill.name) {
             out.skill_conditional = Some(
@@ -4763,6 +4763,51 @@ mod tests {
     }
 
     /// P0-1（1e）回归：引擎此前从不调用 with_status_callback / on_opponent_status_applied。
+    #[test]
+    fn versioned_quote_and_execution_use_the_same_discount() {
+        for (name, slot) in [("超声波", 578), ("龙守望", 650)] {
+            let mut state = make_state(None, None, name, 0, "status", None);
+            state.sides[0].current_pet_mut().spec.skills[0].energy_cost = 9;
+            let (mut ints, rates) = crate::parameters::tests::inputs();
+            ints[slot].1 = 3;
+            let p = crate::parameters::Parameters::load(crate::parameters::SCHEMA, &ints, &rates).unwrap();
+            let rules = crate::balance::sample("fee", 3, "", 0.0, 0).with_parameters(p).unwrap();
+            let engine = make_engine().with_rules(std::sync::Arc::new(rules));
+            engine.bind_state_parameters(&mut state);
+            let before = state.sides[0].current_pet().energy;
+            let quote = SkillPhaseResolver::preview_variant_cost(&state, &engine, 0, 0, false);
+            assert_eq!(quote, 6);
+            assert_eq!(SkillPhaseResolver::preview_variant_cost(&state, &engine, 0, 0, true), 9);
+            assert_eq!(state.sides[0].current_pet().energy, before);
+            state.phase_context.current_skill_choice = Some("light".into());
+            let skill = state.sides[0].current_pet().spec.skills[0].clone();
+            assert_eq!(SkillPhaseResolver::compute_effective_energy_cost(
+                &mut state, &engine, 0, 1, &skill, 0, false), quote);
+        }
+    }
+
+    #[test]
+    fn versioned_reduction_is_stable_before_and_after_status_refresh() {
+        use crate::engine::effect_context::{EffectContext, EngineContext};
+        let (ints, mut rates) = crate::parameters::tests::inputs();
+        rates[10].1 = 0.32;
+        rates[11].1 = 0.07;
+        let p = crate::parameters::Parameters::load(crate::parameters::SCHEMA, &ints, &rates).unwrap();
+        let rules = crate::balance::sample("reduce", 3, "", 0.0, 0).with_parameters(p).unwrap();
+        let engine = make_engine().with_rules(std::sync::Arc::new(rules));
+        let effect = engine.skill_effect_registry.resolve("不可接触").unwrap();
+        let mut state = make_state(None, None, "不可接触", 0, "status", None);
+        state.sides[1].current_pet_mut().add_status(crate::models::status_effect::StatusType::Poison, 2);
+        let skill = state.sides[0].current_pet().spec.skills[0].clone();
+        let mut ctx = EngineContext::new_status(&mut state, 0).with_rules(engine.rules());
+        effect.apply_status_effect(&mut ctx, 0, &skill);
+        assert_eq!(ctx.get_damage_multiplier(0), Some(0.68));
+        effect.refresh_after_status_skill_used(&mut ctx, 0, 1, &skill, false);
+        assert_eq!(ctx.get_damage_multiplier(0), Some(0.68));
+        effect.refresh_after_status_skill_used(&mut ctx, 0, 1, &skill, true);
+        assert_eq!(ctx.get_damage_multiplier(0), Some(0.54));
+    }
+
     /// side0 精灵带「毒牙」：其对手（side1）被挂 5 层中毒后，毒牙应追加 2 层（共 7）。
     #[test]
     fn test_du_ya_extra_poison_on_opponent_status_applied() {

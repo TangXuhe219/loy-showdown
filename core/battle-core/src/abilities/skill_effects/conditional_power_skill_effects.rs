@@ -28,8 +28,10 @@ use crate::models::buff::BuffPolarity;
 /// - 与"急中生智"（`countAllDebuffStacks() > 0`，含层数与非零判定）不同，
 ///   Dart 破罐破摔只检查极性标签：不含 `stacks != 0` 判定，也不含
 ///   permanent_debuffs / status_effects（异常状态不算减益）——按 Dart 逐行为对齐
-pub struct PoGuanPoShuaiSkillEffect;
+pub struct PoGuanPoShuaiSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub PoGuanPoShuaiSkillEffect);
 impl SkillEffect for PoGuanPoShuaiSkillEffect {
+    crate::balance::bind_handler!();
     fn get_conditional_fixed_power_bonus(
         &self,
         state: &BattleState,
@@ -40,7 +42,7 @@ impl SkillEffect for PoGuanPoShuaiSkillEffect {
         let pet = &state.sides[attacker_idx].current_pet();
         let has_debuff = pet.debuff_layers() > 0;
         if has_debuff {
-            60
+            self.bound_rules().param_i32(227, 60)
         } else {
             0
         }
@@ -51,8 +53,10 @@ impl SkillEffect for PoGuanPoShuaiSkillEffect {
 /// Dart 基准：`ShaiGuanBenLiuSkillEffect.getConditionalFixedPowerBonus`。
 /// 行为要点：`currentHp > maxHp × 0.8`（严格大于，80% 整点不触发），
 /// 双方字段经 f64 比较对齐 Dart 的 int > double 提升语义。
-pub struct ShaiGuanBenLiuSkillEffect;
+pub struct ShaiGuanBenLiuSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub ShaiGuanBenLiuSkillEffect);
 impl SkillEffect for ShaiGuanBenLiuSkillEffect {
+    crate::balance::bind_handler!();
     fn get_conditional_fixed_power_bonus(
         &self,
         state: &BattleState,
@@ -60,8 +64,8 @@ impl SkillEffect for ShaiGuanBenLiuSkillEffect {
         _skill: &BattleSkillSpec,
     ) -> i32 {
         let pet = &state.sides[attacker_idx].current_pet();
-        if pet.current_hp as f64 > pet.max_hp as f64 * 0.8 {
-            75
+        if pet.current_hp as f64 > pet.max_hp as f64 * self.bound_rules().param_f64(75, 0.8) {
+            self.bound_rules().param_i32(273, 75)
         } else {
             0
         }
@@ -74,8 +78,10 @@ impl SkillEffect for ShaiGuanBenLiuSkillEffect {
 /// _resolveSkill 前已扣能量（L565 loseEnergy）；Rust 引擎同序——
 /// `execute_skill_for_side` 在扣能量（skill_phase_resolver.rs:817 lose_energy）
 /// 之后才调用 `calculate_damage`（:999），故此处查询到的 energy 即"使用后能量"。
-pub struct ChuDiQiangJiSkillEffect;
+pub struct ChuDiQiangJiSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub ChuDiQiangJiSkillEffect);
 impl SkillEffect for ChuDiQiangJiSkillEffect {
+    crate::balance::bind_handler!();
     fn get_conditional_fixed_power_bonus(
         &self,
         state: &BattleState,
@@ -84,7 +90,7 @@ impl SkillEffect for ChuDiQiangJiSkillEffect {
     ) -> i32 {
         let pet = &state.sides[attacker_idx].current_pet();
         if pet.energy == 0 {
-            120
+            self.bound_rules().param_i32(44, 120)
         } else {
             0
         }
@@ -95,8 +101,10 @@ impl SkillEffect for ChuDiQiangJiSkillEffect {
 /// Dart 基准：`DangTouBangHeSkillEffect.getConditionalFixedPowerBonus`。
 /// 行为要点：`switchedInThisTurn` 包含对手索引即触发；
 /// Rust 对应 [BattleState::switched_in_this_turn]（本回合发生过主动换人的方索引集合）。
-pub struct DangTouBangHeSkillEffect;
+pub struct DangTouBangHeSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub DangTouBangHeSkillEffect);
 impl SkillEffect for DangTouBangHeSkillEffect {
+    crate::balance::bind_handler!();
     fn get_conditional_fixed_power_bonus(
         &self,
         state: &BattleState,
@@ -105,7 +113,7 @@ impl SkillEffect for DangTouBangHeSkillEffect {
     ) -> i32 {
         let opponent_idx = state.opponent_index(attacker_idx);
         if state.switched_in_this_turn.contains(&opponent_idx) {
-            100
+            self.bound_rules().param_i32(54, 100)
         } else {
             0
         }
@@ -117,8 +125,10 @@ impl SkillEffect for DangTouBangHeSkillEffect {
 /// 行为要点：`lastTurnCounterSuccessSide == attackerIdx` 即触发；该字段由回合末
 /// snapshotAndResetTurnHistory 从 counterSuccessSideThisTurn 复制，首回合为 null
 /// （无上回合，不触发）。Rust 对应 [BattleState::last_turn_counter_success_side]。
-pub struct QiShiYiJiSkillEffect;
+pub struct QiShiYiJiSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub QiShiYiJiSkillEffect);
 impl SkillEffect for QiShiYiJiSkillEffect {
+    crate::balance::bind_handler!();
     fn get_conditional_fixed_power_bonus(
         &self,
         state: &BattleState,
@@ -126,7 +136,7 @@ impl SkillEffect for QiShiYiJiSkillEffect {
         _skill: &BattleSkillSpec,
     ) -> i32 {
         if state.last_turn_counter_success_side == Some(attacker_idx) {
-            180
+            self.bound_rules().param_i32(237, 180)
         } else {
             0
         }
@@ -138,8 +148,10 @@ impl SkillEffect for QiShiYiJiSkillEffect {
 /// 行为要点：`lastTurnUsedStatusSkill` 包含自己索引即触发；该字段由回合末
 /// snapshotAndResetTurnHistory 从 usedStatusSkillThisTurn 复制，首回合为空集
 /// （无上回合，不触发）。Rust 对应 [BattleState::last_turn_used_status_skill]。
-pub struct JianZhaoChaiZhaoSkillEffect;
+pub struct JianZhaoChaiZhaoSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub JianZhaoChaiZhaoSkillEffect);
 impl SkillEffect for JianZhaoChaiZhaoSkillEffect {
+    crate::balance::bind_handler!();
     fn get_conditional_fixed_power_bonus(
         &self,
         state: &BattleState,
@@ -147,7 +159,7 @@ impl SkillEffect for JianZhaoChaiZhaoSkillEffect {
         _skill: &BattleSkillSpec,
     ) -> i32 {
         if state.last_turn_used_status_skill.contains(&attacker_idx) {
-            55
+            self.bound_rules().param_i32(146, 55)
         } else {
             0
         }
@@ -161,8 +173,10 @@ impl SkillEffect for JianZhaoChaiZhaoSkillEffect {
 /// 引擎在技能阶段先手判定后写入（skill_phase_resolver.rs:270），先手/后手双方
 /// 结算期间均可查询；非技能阶段为 None（不触发）。与"顺风"特性对称，
 /// 区别是扇风走 powerPercentDelta 通道。
-pub struct ShanFengSkillEffect;
+pub struct ShanFengSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub ShanFengSkillEffect);
 impl SkillEffect for ShanFengSkillEffect {
+    crate::balance::bind_handler!();
     fn get_conditional_power_percent_delta(
         &self,
         state: &BattleState,
@@ -170,7 +184,7 @@ impl SkillEffect for ShanFengSkillEffect {
         _skill: &BattleSkillSpec,
     ) -> f64 {
         if state.phase_context.current_skill_first_idx == Some(attacker_idx) {
-            0.5
+            self.bound_rules().param_f64(76, 0.5)
         } else {
             0.0
         }
@@ -180,8 +194,10 @@ impl SkillEffect for ShanFengSkillEffect {
 ///
 /// Dart 基准：`HuiXuanTiSkillEffect.getConditionalPowerPercentDelta`。
 /// 行为要点：`switchedInThisTurn` 包含对手索引时返回 +1.0（最终威力 ×2）。
-pub struct HuiXuanTiSkillEffect;
+pub struct HuiXuanTiSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub HuiXuanTiSkillEffect);
 impl SkillEffect for HuiXuanTiSkillEffect {
+    crate::balance::bind_handler!();
     fn get_conditional_power_percent_delta(
         &self,
         state: &BattleState,
@@ -190,7 +206,7 @@ impl SkillEffect for HuiXuanTiSkillEffect {
     ) -> f64 {
         let opponent_idx = state.opponent_index(attacker_idx);
         if state.switched_in_this_turn.contains(&opponent_idx) {
-            1.0
+            self.bound_rules().param_f64(175, 1.0)
         } else {
             0.0
         }
@@ -223,8 +239,10 @@ impl SkillEffect for HuiXuanTiSkillEffect {
 ///   （对齐 Dart 引擎侧 "修正值非零才应用 conditionalIgnoresResistance" 的组合设计）。
 ///   此前经进程级 AtomicBool 在两个钩子间传递 ⇒ self-play 多线程分片下存在
 ///   跨线程竞窗（审计 P1-确定性），已改为 state 推导、无共享可变状态。
-pub struct CaoChongChongJiSkillEffect;
+pub struct CaoChongChongJiSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub CaoChongChongJiSkillEffect);
 impl SkillEffect for CaoChongChongJiSkillEffect {
+    crate::balance::bind_handler!();
     fn get_conditional_fixed_power_bonus(
         &self,
         state: &BattleState,
@@ -233,7 +251,7 @@ impl SkillEffect for CaoChongChongJiSkillEffect {
     ) -> i32 {
         let opponent_idx = state.opponent_index(attacker_idx);
         if state.switched_in_this_turn.contains(&opponent_idx) {
-            90
+            self.bound_rules().param_i32(18, 90)
         } else {
             0
         }

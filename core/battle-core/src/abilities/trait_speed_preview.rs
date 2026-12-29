@@ -122,7 +122,7 @@ fn trait_speed_bonus_preview_inner(trait_name: &str, rules: &crate::balance::Bat
             trait_name: "稀兽花宝",
             kind: "flat",
             stacks: 1,
-            flat_value: Some(rules.param_i32(366, 10) * 10_i32),
+            flat_value: Some(rules.param_i32(366, 10) * rules.param_i32(846, 10)),
             multiplier: None,
             description: "电血脉+100".to_owned(),
         }],

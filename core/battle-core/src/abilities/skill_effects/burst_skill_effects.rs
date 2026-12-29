@@ -39,15 +39,17 @@ impl SkillEffect for ShuangLianMaiChongSkillEffect {
 /// Dart 语义（burst_skill_effects.dart `TianXuanDiZhuanSkillEffect`）：
 /// - 钩子：getBurstFixedPowerBonus 恒返回 +30
 /// - 引擎在 calculate_damage 迸发块中累加到 fixed_power_bonus 通道
-pub struct TianXuanDiZhuanSkillEffect;
+pub struct TianXuanDiZhuanSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub TianXuanDiZhuanSkillEffect);
 impl SkillEffect for TianXuanDiZhuanSkillEffect {
+    crate::balance::bind_handler!();
     fn get_burst_fixed_power_bonus(
         &self,
         _state: &BattleState,
         _attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) -> i32 {
-        30
+        self.bound_rules().param_i32(342, 30)
     }
 }
 
@@ -55,15 +57,17 @@ impl SkillEffect for TianXuanDiZhuanSkillEffect {
 ///
 /// Dart 语义（burst_skill_effects.dart `YinLeiSkillEffect`）：
 /// - 钩子：getBurstFixedPowerBonus 恒返回 +20
-pub struct YinLeiSkillEffect;
+pub struct YinLeiSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub YinLeiSkillEffect);
 impl SkillEffect for YinLeiSkillEffect {
+    crate::balance::bind_handler!();
     fn get_burst_fixed_power_bonus(
         &self,
         _state: &BattleState,
         _attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) -> i32 {
-        20
+        self.bound_rules().param_i32(416, 20)
     }
 }
 
@@ -71,15 +75,17 @@ impl SkillEffect for YinLeiSkillEffect {
 ///
 /// Dart 语义（burst_skill_effects.dart `DianHuSkillEffect`）：
 /// - 钩子：getBurstFixedPowerBonus 恒返回 +40
-pub struct DianHuSkillEffect;
+pub struct DianHuSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub DianHuSkillEffect);
 impl SkillEffect for DianHuSkillEffect {
+    crate::balance::bind_handler!();
     fn get_burst_fixed_power_bonus(
         &self,
         _state: &BattleState,
         _attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) -> i32 {
-        40
+        self.bound_rules().param_i32(58, 40)
     }
 }
 
@@ -88,15 +94,17 @@ impl SkillEffect for DianHuSkillEffect {
 /// Dart 语义（burst_skill_effects.dart `ChaoDaoSkillEffect`，阶段3.16-30 重构）：
 /// - 钩子：getBurstCostDelta 返回 -2，由引擎在能耗计算时累加到本次
 ///   effectiveCost，不写入 skillOverrides（原实现误写为永久）
-pub struct ChaoDaoSkillEffect;
+pub struct ChaoDaoSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub ChaoDaoSkillEffect);
 impl SkillEffect for ChaoDaoSkillEffect {
+    crate::balance::bind_handler!();
     fn get_burst_cost_delta(
         &self,
         _state: &BattleState,
         _attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) -> i32 {
-        -2
+        -self.bound_rules().param_i32(21, 2)
     }
 }
 
@@ -114,8 +122,10 @@ impl SkillEffect for ChaoDaoSkillEffect {
 /// burst_active_side 之后、记录本次技能名之前，对齐 Dart L1700-1705），
 /// 本实现两个钩子均读取该快照，读到一致的 N（不含本次，含"雷暴自身
 /// 重复迸发"场景——连续负荷延长窗口内上次雷暴已在集合中计入 N）。
-pub struct LeiBaoSkillEffect;
+pub struct LeiBaoSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub LeiBaoSkillEffect);
 impl SkillEffect for LeiBaoSkillEffect {
+    crate::balance::bind_handler!();
     fn get_burst_cost_delta(
         &self,
         state: &BattleState,
@@ -160,7 +170,7 @@ impl SkillEffect for LeiBaoSkillEffect {
             .phase_context
             .burst_count
             .max(attack_ids.len() as i32);
-        n * 10
+        n * self.bound_rules().param_i32(881, 10)
     }
 }
 

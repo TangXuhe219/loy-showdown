@@ -582,7 +582,7 @@ fn drive_inner(
                             crate::protocol_effects::protocol_stat_stage_buff(*id)
                         {
                             if matches!(buff_type, crate::models::buff::BuffType::Speed) {
-                                delta += dir * (*stacks).clamp(1, 99) * 10_i32;
+                                delta += dir * (*stacks).clamp(1, 99) * engine.rules().param_i32(846, 10);
                             }
                         }
                     }

@@ -30,7 +30,7 @@ impl SkillEffect for GuangNengJuJiSkillEffect {
         if used_skill.r#type != "grass" {
             return;
         }
-        ctx.add_skill_power_delta(side_idx, &own_skill.name, 60);
+        ctx.add_skill_power_delta(side_idx, &own_skill.name, ctx.battle_rules().param_i32(107, 60));
     }
 }
 

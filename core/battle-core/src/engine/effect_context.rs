@@ -3582,13 +3582,13 @@ impl<'a> EffectContext for EngineContext<'a> {
                     pet.next_attack_extra_burst = true;
                 }
                 "天旋地转" => {
-                    power_bonus += 30_i32;
+                    power_bonus += self.rules.param_i32(342, 30);
                 }
                 "引雷" => {
-                    power_bonus += 20_i32;
+                    power_bonus += self.rules.param_i32(416, 20);
                 }
                 "电弧" => {
-                    power_bonus += 40_i32;
+                    power_bonus += self.rules.param_i32(58, 40);
                 }
                 "超导" => {
                     cost_delta -= 1;

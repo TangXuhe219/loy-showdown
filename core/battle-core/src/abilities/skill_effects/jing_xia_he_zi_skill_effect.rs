@@ -19,7 +19,7 @@ impl SkillEffect for JingXiaHeZiSkillEffect {
         _skill: &BattleSkillSpec,
         _result: &DamageResult,
     ) {
-        ctx.lose_energy(defender_idx, 6);
+        ctx.lose_energy(defender_idx, ctx.battle_rules().param_i32(152, 6));
     }
 }
 

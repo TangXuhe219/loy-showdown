@@ -120,7 +120,7 @@ impl QiYueDeXingZhuangTrait {
         // healing fraction is scaled before HP rounding, not after it.
         let divisor = if halved { ctx.battle_rules().param_f64(244, 2.0) } else { 1.0 };
         let scaled = |value: i32| (f64::from(value) / divisor) as i32;
-        let unit = 0.10_f64;
+        let unit = ctx.battle_rules().param_f64(177, 0.10);
         let stat = |stages: i32| (unit * f64::from(stages) * 100.0).round() as i64;
         let halved_suffix = if halved { HALVED_SUFFIX } else { "" };
         match ball {

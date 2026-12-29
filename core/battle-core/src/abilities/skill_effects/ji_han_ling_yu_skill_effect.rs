@@ -12,11 +12,13 @@ use crate::models::status_effect::StatusType;
 /// - 效果：防守方当前冻结层数 N > 0 时额外施加 N 层（N → 2N）；
 ///   无冻结层数时不操作（"应对翻倍"字面语义，非固定层数施加）
 /// - 极寒领域本身不施加冻结（无基础冻结层数）
-pub struct JiHanLingYuSkillEffect;
+pub struct JiHanLingYuSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub JiHanLingYuSkillEffect);
 impl SkillEffect for JiHanLingYuSkillEffect {
+    crate::balance::bind_handler!();
     fn get_conditional_fixed_power_bonus(&self, state: &crate::models::battle_state::BattleState,
         side: usize, _: &BattleSkillSpec) -> i32 {
-        if state.sides[state.opponent_index(side)].current_pet().status_stacks(StatusType::Freeze) > 0 { 60 } else { 0 }
+        if state.sides[state.opponent_index(side)].current_pet().status_stacks(StatusType::Freeze) > 0 { self.bound_rules().param_i32(132, 60) } else { 0 }
     }
 
     fn apply_on_counter_success(
@@ -33,7 +35,7 @@ impl SkillEffect for JiHanLingYuSkillEffect {
             ctx.add_status(defender_idx, StatusType::Freeze, current_freeze);
             ctx.add_log(format!(
                 "    [应对·极寒领域] 冻结层数翻倍：{current_freeze} → {}",
-                current_freeze * 2
+                current_freeze * ctx.battle_rules().param_i32(630, 2)
             ));
         } else {
             ctx.add_log("    [应对·极寒领域] 敌方无冻结层数，无效果".to_string());

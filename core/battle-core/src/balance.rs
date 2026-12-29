@@ -579,21 +579,21 @@ impl BattleRules {
 
 impl BattleRules {
     pub(crate) fn stat_percent(&self, stages: i32) -> i64 {
-        (0.10_f64 * f64::from(stages) * 100.0).round() as i64
+        (self.param_f64(177, 0.10) * f64::from(stages) * 100.0).round() as i64
     }
 
     pub(crate) fn in_burst_window(&self, turn: i32, pet: &crate::models::pet_battle_state::PetBattleState) -> bool {
         let start = pet.burst_entry_turn;
         let extra = if pet.trait_buffs.get("连续负荷") == Some(&1) {
-            1_i32
+            self.param_i32(927, 1)
         } else { 0 };
-        start >= 0 && i64::from(turn) <= i64::from(start) + i64::from(1_i32) + i64::from(extra)
+        start >= 0 && i64::from(turn) <= i64::from(start) + i64::from(self.param_i32(926, 1)) + i64::from(extra)
     }
 
     pub(crate) fn choice_discount(&self, name: &str) -> i32 {
         match name {
-            "超声波" => 1_i32,
-            "龙守望" => 1_i32,
+            "超声波" => self.param_i32(578, 1),
+            "龙守望" => self.param_i32(650, 1),
             _ => 0,
         }
     }

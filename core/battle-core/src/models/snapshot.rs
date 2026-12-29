@@ -236,8 +236,8 @@ pub fn stat_buff_display_text_with_rules(key: &BuffKey, entry: &BuffEntry, rules
             BuffType::MagicAttack => pct("魔攻", entry.stacks),
             BuffType::Defense => pct("物防", entry.stacks),
             BuffType::MagicDefense => pct("魔防", entry.stacks),
-            BuffType::Speed => flat("速度", entry.stacks, 10_i32),
-            BuffType::Power => flat("威力", entry.stacks, 10_i32),
+            BuffType::Speed => flat("速度", entry.stacks, rules.param_i32(846, 10)),
+            BuffType::Power => flat("威力", entry.stacks, rules.param_i32(845, 10)),
             BuffType::Vampirism => format!("吸血{:+}%", (rules.param_f64(254, 0.10) * f64::from(entry.stacks) * 100.0).round()),
             BuffType::CostReduction => format!("能耗-{}", entry.stacks.abs()),
             BuffType::CostIncrease => format!("能耗+{}", entry.stacks.abs()),
@@ -249,8 +249,8 @@ pub fn stat_buff_display_text_with_rules(key: &BuffKey, entry: &BuffEntry, rules
             PositiveBuffType::MagicAttackUp => pct("魔攻", entry.stacks),
             PositiveBuffType::DefenseUp => pct("物防", entry.stacks),
             PositiveBuffType::MagicDefenseUp => pct("魔防", entry.stacks),
-            PositiveBuffType::SpeedUp => flat("速度", entry.stacks, 10_i32),
-            PositiveBuffType::PowerUp => flat("威力", entry.stacks, 10_i32),
+            PositiveBuffType::SpeedUp => flat("速度", entry.stacks, rules.param_i32(846, 10)),
+            PositiveBuffType::PowerUp => flat("威力", entry.stacks, rules.param_i32(845, 10)),
             PositiveBuffType::PowerUpPercent => {
                 format!("威力{:+}%", entry.stacks * 100)
             }
@@ -264,8 +264,8 @@ pub fn stat_buff_display_text_with_rules(key: &BuffKey, entry: &BuffEntry, rules
             NegativeBuffType::MagicAttackDown => pct("魔攻", entry.stacks),
             NegativeBuffType::DefenseDown => pct("物防", entry.stacks),
             NegativeBuffType::MagicDefenseDown => pct("魔防", entry.stacks),
-            NegativeBuffType::SpeedDown => flat("速度", entry.stacks, 10_i32),
-            NegativeBuffType::PowerDown => flat("威力", entry.stacks, 10_i32),
+            NegativeBuffType::SpeedDown => flat("速度", entry.stacks, rules.param_i32(846, 10)),
+            NegativeBuffType::PowerDown => flat("威力", entry.stacks, rules.param_i32(845, 10)),
             NegativeBuffType::CostUp => format!("能耗+{}", entry.stacks.abs()),
             NegativeBuffType::HitCountDown => format!("连击{:+}", entry.stacks),
             NegativeBuffType::Poison => format!("中毒{}", entry.stacks.abs()),

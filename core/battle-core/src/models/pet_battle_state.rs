@@ -773,7 +773,7 @@ impl PetBattleState {
                 // 速度：固定值 +10/层（halved 时减半——棱镜球/绝缘球，~/ 语义=向零截断）
                 BuffKey::Typed { buff_type: BuffType::Speed, halved, .. }
                 | BuffKey::Positive { positive_type: PositiveBuffType::SpeedUp, halved, .. } => {
-                    let delta = (10_i32 as i64) * stacks as i64;
+                    let delta = (self.parameter_rules().param_i32(846, 10) as i64) * stacks as i64;
                     speed_stage_flat += if *halved { delta / (self.parameter_rules().param_i32(856, 2) as i64) } else { delta };
                 }
                 BuffKey::Negative {
@@ -805,7 +805,7 @@ impl PetBattleState {
                     ..
                 } => {
                     // 速度减益：固定值 -10/层（对齐 Dart，无 halved 通道）
-                    speed_stage_flat -= (10_i32 as i64) * stacks as i64;
+                    speed_stage_flat -= (self.parameter_rules().param_i32(846, 10) as i64) * stacks as i64;
                 }
                 _ => {}
             }
@@ -832,7 +832,7 @@ impl PetBattleState {
         // 加法合并**后再过一次正/负映射；旧实现把双攻通道与物攻通道分别算倍率再相乘，
         // 导致「渗透 + 物攻等级提升」等组合被算成 (1+0.8)×(1+0.8)=3.24 而非 2.6。
         let stat_net_delta = |stacks: i64, stats: &[&str]| -> f64 {
-            let buff_delta = 0.10_f64 * stacks as f64;
+            let buff_delta = self.parameter_rules().param_f64(177, 0.10) * stacks as f64;
             let conditional_delta: f64 = stats.iter().map(|stat| conditional_stat_bonus(stat)).sum();
             buff_delta + conditional_delta
         };
@@ -1071,7 +1071,7 @@ impl PetBattleState {
             .chain(self.permanent_buffs.iter())
             .chain(self.permanent_debuffs.iter())
         {
-            let per_stack = 10_i32 * entry.stacks;
+            let per_stack = self.parameter_rules().param_i32(845, 10) * entry.stacks;
             total += match key {
                 BuffKey::Typed { buff_type: BuffType::Power, halved, .. } => {
                     if *halved { per_stack / self.parameter_rules().param_i32(856, 2) } else { per_stack }
