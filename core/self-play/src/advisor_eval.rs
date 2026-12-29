@@ -30,8 +30,13 @@ use serde_json::{json, Value};
 use battle_ai::action_pruner::ActionPruner;
 use battle_ai::deep_advisor::{action_id_for, legal_actions as project_legal_actions};
 use battle_ai::enemy_model::EnemyModel;
-use battle_ai::mcts_agent::{MctsAgent, PolicyMaskPolicy, PolicyPrior, ValueMode};
+use battle_ai::gamescript_agent::{self, AuthoredSkeletonEntry};
+use battle_ai::mcts_agent::{
+    MctsAgent, PlanPriorConfig, PlanPriorSource, PolicyMaskPolicy, PolicyPrior, ValueMode,
+    ROOT_PLAN_PRIOR_WEIGHT,
+};
 use battle_ai::opponent_sampler::OpponentSamplerKind;
+use battle_ai::team_plan::{plan_prior_slots, PlanPriorHint};
 use battle_ai::value_network::{
     PolicyNetClient, StateValueEvaluator, TractPolicyNetClient, TractValueNetClient,
     ValueNetFeatureMode,
@@ -216,17 +221,54 @@ pub struct FrozenBundle {
 
 // ─────────────────────────── 评估配置与报告 ───────────────────────────
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ArmSpec {
     pub id: String,
-    /// `rule` | `mcts` | `belief` | `belief_policy` | `policy`
+    /// `rule` | `mcts` | `belief` | `belief_policy` | `policy` | `script_prior`
     pub kind: String,
-    /// mcts / belief / belief_policy / policy：种子态总迭代预算
+    /// mcts / belief / belief_policy / policy / script_prior：种子态总迭代预算
     #[serde(default)]
     pub iterations: Option<u32>,
     /// ADR-487 Batch B：`belief` / `belief_policy` 臂世界数 K（1..=32；缺省 3）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub belief_k: Option<u32>,
+    /// S2 首片：`script_prior` 臂根层剧本先验权重 W（缺省 = 0.2 / `ROOT_PLAN_PRIOR_WEIGHT`；
+    /// 形态 `script_prior_<N>_w<W>` 可显式指定；非该臂省略字段保持旧报告字节兼容）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan_prior_weight: Option<f64>,
+}
+
+/// 解析 `script_prior_<N>[_w<W>]` 臂（S2 剧本先验评估臂）。
+fn parse_script_prior_arm_token(token: &str, rest: &str) -> Result<ArmSpec> {
+    let mut parts = rest.split('_');
+    let iters: u32 = parts
+        .next()
+        .and_then(|s| s.parse().ok())
+        .with_context(|| format!("臂 `{token}` 的迭代数非法（期望 script_prior_<N>[_w<W>]）"))?;
+    if iters == 0 {
+        bail!("臂 `{token}` 的迭代数必须 ≥1");
+    }
+    let mut weight = None;
+    if let Some(wtok) = parts.next() {
+        let w: f64 = wtok
+            .strip_prefix('w')
+            .and_then(|s| s.parse().ok())
+            .with_context(|| format!("臂 `{token}` 的权重非法（期望 _w<W>，如 _w0.2）"))?;
+        if !w.is_finite() || w < 0.0 {
+            bail!("臂 `{token}` 的权重必须在 [0, +∞) 且有限");
+        }
+        weight = Some(w);
+    }
+    if parts.next().is_some() {
+        bail!("臂 `{token}` 有多余段（期望 script_prior_<N>[_w<W>]）");
+    }
+    Ok(ArmSpec {
+        id: token.to_string(),
+        kind: "script_prior".to_string(),
+        iterations: Some(iters),
+        belief_k: None,
+        plan_prior_weight: weight,
+    })
 }
 
 /// 解析 `<kind>_<iters>_k<K>` 形态臂（belief / belief_policy 共用，L2-011）。
@@ -257,6 +299,7 @@ fn parse_belief_arm_token(token: &str, rest: &str, kind: &str) -> Result<ArmSpec
         kind: kind.to_string(),
         iterations: Some(iters),
         belief_k: Some(k),
+        plan_prior_weight: None,
     })
 }
 
@@ -274,6 +317,7 @@ impl ArmSpec {
                     kind: "rule".into(),
                     iterations: None,
                     belief_k: None,
+                    plan_prior_weight: None,
                 });
                 continue;
             }
@@ -289,6 +333,7 @@ impl ArmSpec {
                     kind: "mcts".into(),
                     iterations: Some(iters),
                     belief_k: None,
+                    plan_prior_weight: None,
                 });
                 continue;
             }
@@ -305,7 +350,13 @@ impl ArmSpec {
                     kind: "policy".into(),
                     iterations: Some(iters),
                     belief_k: None,
+                    plan_prior_weight: None,
                 });
+                continue;
+            }
+            if let Some(rest) = token.strip_prefix("script_prior_") {
+                // 形态：script_prior_<iters>[_w<W>]（S2 根层剧本先验，来源=gamescript 骨架）
+                out.push(parse_script_prior_arm_token(token, rest)?);
                 continue;
             }
             if let Some(rest) = token.strip_prefix("belief_policy_") {
@@ -318,7 +369,7 @@ impl ArmSpec {
                 out.push(parse_belief_arm_token(token, rest, "belief")?);
                 continue;
             }
-            bail!("未知基线臂 `{token}`（合法：rule / mcts_<N> / belief_<N>_k<K> / belief_policy_<N>_k<K> / policy_<N>，逗号分隔）");
+            bail!("未知基线臂 `{token}`（合法：rule / mcts_<N> / belief_<N>_k<K> / belief_policy_<N>_k<K> / policy_<N> / script_prior_<N>[_w<W>]，逗号分隔）");
         }
         if out.is_empty() {
             bail!("基线臂列表为空");
@@ -449,6 +500,9 @@ pub struct ArmReportOut {
     /// ADR-487 Batch B：belief 臂世界数 K（非 belief 臂缺省不序列化，保持旧报告字节兼容）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub belief_k: Option<u32>,
+    /// S2 首片：script_prior 臂声明的根层剧本先验权重（非该臂省略，旧报告字节兼容）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan_prior_weight: Option<f64>,
     pub overall: ArmMetricOut,
     pub by_kind: BTreeMap<String, ArmMetricOut>,
 }
@@ -1252,6 +1306,8 @@ pub fn build_frozen_bundle(
 struct SelectedState {
     decision: FrozenDecision,
     state: BattleState,
+    /// 该决策点所属队伍 id（`script_prior` 臂按队伍绑定的 gamescript 骨架取先验）。
+    team_id: String,
     resume_actions: Option<(BattleAction, BattleAction)>,
     /// ADR-487 Batch B：该决策点观察者的观测可见性（重放前缀累积；belief 臂输入）。
     visibility: ObservedVisibility,
@@ -1314,6 +1370,158 @@ pub struct BeliefEvalCtx {
     pub anchors: VersionAnchors,
 }
 
+/// S2 首片：`script_prior` 臂评估上下文（队伍绑定 gamescript 骨架 + 协议 id→技能名映射）。
+///
+/// 队伍未配置 `script_skeleton` 时不插入映射（该队决策点回退无先验并计数，不静默）；
+/// 已配置但加载失败在构建期显式报错（配置错误不降级）。
+pub struct ScriptPriorCtx {
+    pub team_scripts: HashMap<String, AuthoredSkeletonEntry>,
+    pub skill_names: HashMap<u64, String>,
+    /// 缺省权重（arm token 未声明 `_w<W>` 时使用；CLI `--script-prior-weight`，缺省 0.2）。
+    pub default_weight: f64,
+    /// 加载期显式提示（队卡适配 warnings / 技能映射不可用等；进报告 notes/degradations）。
+    pub warnings: Vec<String>,
+}
+
+impl ScriptPriorCtx {
+    /// 从池配置构建：解析每队 `script_skeleton` 引用（authored / mined / 队卡路径）。
+    pub fn from_pool(pool: &PoolConfig, default_weight: f64) -> Result<Self> {
+        if !default_weight.is_finite() || default_weight < 0.0 {
+            bail!("script_prior 缺省权重必须在 [0, +∞) 且有限（实际 {default_weight}）");
+        }
+        let mut team_scripts = HashMap::new();
+        let mut warnings = Vec::new();
+        let mut skill_names = HashMap::new();
+        let any_script = pool.teams.iter().any(|t| t.script_skeleton.is_some());
+        if !any_script {
+            return Ok(Self {
+                team_scripts,
+                skill_names,
+                default_weight,
+                warnings,
+            });
+        }
+        let skills_path = ai_bench::resolve_input(Path::new("assets/seed_data/skills.json"));
+        match std::fs::read(&skills_path) {
+            Ok(bytes) => match gamescript_agent::skill_name_map_from_json(&bytes) {
+                Ok(map) => skill_names = map,
+                Err(e) => warnings.push(format!("script_prior_skill_map_invalid: {e}")),
+            },
+            Err(e) => warnings.push(format!(
+                "script_prior_skill_map_unavailable: {}: {e}",
+                skills_path.display()
+            )),
+        }
+        let authored_path = ai_bench::resolve_input(Path::new(
+            "assets/seed_data/gamescript_authored_v1.json",
+        ));
+        let library_path =
+            ai_bench::resolve_input(Path::new("assets/seed_data/gamescript_library.json"));
+        let vocab_path =
+            ai_bench::resolve_input(Path::new("assets/seed_data/gamescript_goal_vocab.json"));
+        for team in &pool.teams {
+            let Some(raw_ref) = team.script_skeleton.as_deref() else {
+                continue;
+            };
+            let spec = raw_ref.trim();
+            let skeleton = if let Some(path_raw) = spec.strip_prefix("card:") {
+                let path = ai_bench::resolve_input(Path::new(path_raw));
+                load_team_card_skeleton(&path, &vocab_path, &mut warnings)
+                    .with_context(|| format!("队伍 {} 剧本队卡加载失败（{spec}）", team.id))?
+            } else if spec.ends_with(".json") {
+                let path = ai_bench::resolve_input(Path::new(spec));
+                load_team_card_skeleton(&path, &vocab_path, &mut warnings)
+                    .with_context(|| format!("队伍 {} 剧本队卡加载失败（{spec}）", team.id))?
+            } else if let Some(id) = spec.strip_prefix("mined:") {
+                load_mined_skeleton_for_eval(&library_path, id, &team.id, &mut warnings)?
+            } else if gamescript_agent::parse_mined_skeleton_id(spec).is_some() {
+                load_mined_skeleton_for_eval(&library_path, spec, &team.id, &mut warnings)?
+            } else if let Some(id) = spec.strip_prefix("authored:") {
+                gamescript_agent::load_authored_skeleton(&authored_path, id)
+                    .map_err(anyhow::Error::msg)
+                    .with_context(|| format!("队伍 {} authored 骨架加载失败（{id}）", team.id))?
+            } else {
+                gamescript_agent::load_authored_skeleton(&authored_path, spec)
+                    .map_err(anyhow::Error::msg)
+                    .with_context(|| format!("队伍 {} authored 骨架加载失败（{spec}）", team.id))?
+            };
+            team_scripts.insert(team.id.clone(), skeleton);
+        }
+        Ok(Self {
+            team_scripts,
+            skill_names,
+            default_weight,
+            warnings,
+        })
+    }
+}
+
+fn load_mined_skeleton_for_eval(
+    library_path: &Path,
+    id: &str,
+    team_id: &str,
+    warnings: &mut Vec<String>,
+) -> Result<AuthoredSkeletonEntry> {
+    let conv = gamescript_agent::load_mined_skeleton(library_path, id)
+        .map_err(anyhow::Error::msg)
+        .with_context(|| format!("队伍 {team_id} mined 骨架加载失败（{id}）"))?;
+    for w in conv.warnings {
+        warnings.push(format!("team {team_id}: {w}"));
+    }
+    Ok(conv.skeleton)
+}
+
+fn load_team_card_skeleton(
+    card_path: &Path,
+    vocab_path: &Path,
+    warnings: &mut Vec<String>,
+) -> Result<AuthoredSkeletonEntry> {
+    let bytes = std::fs::read(card_path)
+        .with_context(|| format!("读取队卡失败: {}", card_path.display()))?;
+    let card: gamescript_agent::TeamCardFile = serde_json::from_slice(&bytes)
+        .with_context(|| format!("队卡 JSON 解析失败: {}", card_path.display()))?;
+    let vocab_bytes = std::fs::read(vocab_path)
+        .with_context(|| format!("读取词表失败: {}", vocab_path.display()))?;
+    let vocab: battle_core::gamescript::GoalVocabFile = serde_json::from_slice(&vocab_bytes)
+        .with_context(|| format!("词表 JSON 解析失败: {}", vocab_path.display()))?;
+    let conv = gamescript_agent::skeleton_from_team_card(&card, &vocab)
+        .map_err(anyhow::Error::msg)?;
+    for w in conv.warnings {
+        warnings.push(format!("team_card:{}: {w}", card.id));
+    }
+    Ok(conv.skeleton)
+}
+
+/// S2 首片：`script_prior` 臂回退计数（显式，不静默）。
+#[derive(Default)]
+struct ScriptPriorStats {
+    applied: std::sync::atomic::AtomicUsize,
+    fallback_no_script: std::sync::atomic::AtomicUsize,
+    fallback_empty_prior: std::sync::atomic::AtomicUsize,
+    fallback_no_match: std::sync::atomic::AtomicUsize,
+}
+
+impl ScriptPriorStats {
+    fn bump(counter: &std::sync::atomic::AtomicUsize) {
+        counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+    fn get(counter: &std::sync::atomic::AtomicUsize) -> usize {
+        counter.load(std::sync::atomic::Ordering::Relaxed)
+    }
+    fn applied(&self) -> usize {
+        Self::get(&self.applied)
+    }
+    fn fallback_no_script(&self) -> usize {
+        Self::get(&self.fallback_no_script)
+    }
+    fn fallback_empty_prior(&self) -> usize {
+        Self::get(&self.fallback_empty_prior)
+    }
+    fn fallback_no_match(&self) -> usize {
+        Self::get(&self.fallback_no_match)
+    }
+}
+
 fn collect_selected_states(bundle: &FrozenBundle) -> Result<Vec<SelectedState>> {
     let mut by_game: HashMap<&str, Vec<usize>> = HashMap::new();
     for (i, d) in bundle.decisions.iter().enumerate() {
@@ -1358,9 +1566,15 @@ fn collect_selected_states(bundle: &FrozenBundle) -> Result<Vec<SelectedState>> 
                 .resume_actions
                 .as_ref()
                 .map(|p| (p[0].clone(), p[1].clone()));
+            let team_id = if visit.side == 0 {
+                game.team0_id.clone()
+            } else {
+                game.team1_id.clone()
+            };
             slots[idx] = Some(SelectedState {
                 decision: d.clone(),
                 state: visit.state.clone(),
+                team_id,
                 resume_actions: resume,
                 visibility: visit.visibility.clone(),
                 enemy_model: visit.enemy_model.clone(),
@@ -1576,6 +1790,7 @@ fn run_mcts_eval(
         rollout_turns,
         None,
         None,
+        None,
         opponent_kind,
         root_min_visits,
         oracle_value,
@@ -1592,6 +1807,8 @@ fn run_mcts_eval_with_prior(
     rollout_turns: u32,
     policy_prior: Option<PolicyPrior>,
     rollout_policy: Option<Box<dyn battle_ai::rollout_policy::RolloutPolicy>>,
+    // S2 首片：可选根层计划/剧本先验提示 + 配置（权重/启用/来源标记）。
+    plan_prior: Option<(&PlanPriorHint, PlanPriorConfig)>,
     opponent_kind: OpponentSamplerKind,
     root_min_visits: u32,
     oracle_value: Option<&OracleValueCtx>,
@@ -1618,12 +1835,25 @@ fn run_mcts_eval_with_prior(
     if let Some(prior) = policy_prior {
         agent = agent.with_policy_prior(prior);
     }
+    if let Some((_, cfg)) = plan_prior {
+        agent = agent.with_plan_prior_config(cfg);
+    }
     agent.seeded_iteration_budget = iterations.max(1);
 
-    let (stats_map, baseline) = if resume.is_some() {
-        agent.search_with_stats_for_display_with_resume(state, side, resume)
-    } else {
-        agent.search_with_stats_for_display(state, side)
+    let (stats_map, baseline) = match plan_prior {
+        Some((hint, _)) => agent.search_with_stats_for_display_with_resume_and_plan(
+            state,
+            side,
+            resume,
+            Some(hint),
+        ),
+        None => {
+            if resume.is_some() {
+                agent.search_with_stats_for_display_with_resume(state, side, resume)
+            } else {
+                agent.search_with_stats_for_display(state, side)
+            }
+        }
     }
     .ok_or_else(|| anyhow!("MCTS 搜索无合法动作/无法产出统计（side={side}, turn={}）", state.turn))?;
 
@@ -1744,6 +1974,42 @@ fn run_arm_mcts_policy(
         rollout_turns,
         Some(prior),
         rollout_override,
+        None,
+        opponent_kind,
+        0,
+        None,
+    )?;
+    Ok((out.chosen, out.chosen_q, out.legal_ids, out.actions))
+}
+
+/// S2 首片：`script_prior` 臂（根层剧本先验，来源=gamescript，只进根层 PUCT 选择公式）。
+#[allow(clippy::too_many_arguments)]
+fn run_arm_mcts_script_prior(
+    state: &BattleState,
+    side: usize,
+    resume: Option<(BattleAction, BattleAction)>,
+    seed: u64,
+    iterations: u32,
+    rollout_turns: u32,
+    opponent_kind: OpponentSamplerKind,
+    plan_hint: Option<&PlanPriorHint>,
+    plan_prior_weight: f64,
+) -> Result<(Option<String>, Option<f64>, Vec<String>, Vec<ActionValueOut>)> {
+    let cfg = PlanPriorConfig {
+        weight: plan_prior_weight,
+        enabled: true,
+        source: PlanPriorSource::Gamescript,
+    };
+    let out = run_mcts_eval_with_prior(
+        state,
+        side,
+        resume,
+        seed,
+        iterations,
+        rollout_turns,
+        None,
+        None,
+        plan_hint.map(|h| (h, cfg)),
         opponent_kind,
         0,
         None,
@@ -1866,6 +2132,8 @@ fn evaluate_decision(
     base_seed: u32,
     belief_ctx: Option<&BeliefEvalCtx>,
     policy_ctx: Option<&PolicyEvalCtx>,
+    script_ctx: Option<&ScriptPriorCtx>,
+    script_stats: Option<&ScriptPriorStats>,
     opponent_kind: OpponentSamplerKind,
     oracle_replicates: u32,
     oracle_seed_salt: u32,
@@ -1984,6 +2252,57 @@ fn evaluate_decision(
                     bctx,
                     decision_seed,
                     Some(&prior_cfg),
+                )?
+            }
+            "script_prior" => {
+                // S2 首片：根层剧本先验（来源=gamescript 骨架，只进根层 PUCT 选择公式）。
+                // 与同迭代 mcts_<N> 臂共用种子，只差根层剧本先验一项；队伍未配置脚本
+                // 或骨架无可用映射动作 ⇒ 回退无先验并显式计数（不静默）。
+                let sctx = script_ctx.ok_or_else(|| {
+                    anyhow!("arm {} 为 script_prior 臂但评估缺少 ScriptPriorCtx（内部错误）", arm.id)
+                })?;
+                let stats = script_stats.ok_or_else(|| {
+                    anyhow!("arm {} 缺少 ScriptPriorStats（内部错误）", arm.id)
+                })?;
+                let iters = arm.iterations.unwrap_or(100).max(1);
+                let weight = arm.plan_prior_weight.unwrap_or(sctx.default_weight);
+                let hint = match sctx.team_scripts.get(&sel.team_id) {
+                    None => {
+                        ScriptPriorStats::bump(&stats.fallback_no_script);
+                        None
+                    }
+                    Some(skeleton) => {
+                        let hint =
+                            gamescript_agent::skeleton_plan_prior_hint(skeleton, &sctx.skill_names);
+                        if hint.actions.is_empty() {
+                            ScriptPriorStats::bump(&stats.fallback_empty_prior);
+                            None
+                        } else {
+                            let legal = LegalActionGenerator.generate_actions(&sel.state, d.side);
+                            let slots = plan_prior_slots(&sel.state, d.side, &legal, &hint);
+                            if slots.is_empty() {
+                                ScriptPriorStats::bump(&stats.fallback_no_match);
+                                None
+                            } else {
+                                ScriptPriorStats::bump(&stats.applied);
+                                Some(hint)
+                            }
+                        }
+                    }
+                };
+                // 配对种子：与同迭代 `mcts_<iters>` 臂共用同一条初始随机流（只差根层先验）。
+                let paired_key = format!("mcts_{iters}-{}", d.id);
+                let decision_seed = derive_seed("arm", base_seed, &paired_key);
+                run_arm_mcts_script_prior(
+                    &sel.state,
+                    d.side,
+                    sel.resume_actions.clone(),
+                    decision_seed,
+                    iters,
+                    rollout_turns,
+                    opponent_kind,
+                    hint.as_ref(),
+                    weight,
                 )?
             }
             other => bail!("未知 arm kind: {other}"),
@@ -2106,6 +2425,44 @@ pub fn evaluate_frozen(
     oracle_value: Option<&OracleValueCtx>,
     arm_root_stats: bool,
 ) -> Result<EvalReport> {
+    evaluate_frozen_with_script_prior(
+        bundle,
+        oracle_iters,
+        rollout_turns,
+        arms,
+        threads,
+        frozen_json,
+        belief_ctx,
+        policy_ctx,
+        None,
+        opponent_kind,
+        oracle_replicates,
+        oracle_seed_salt,
+        oracle_root_min_visits,
+        oracle_value,
+        arm_root_stats,
+    )
+}
+
+/// S2 首片：带可选 `ScriptPriorCtx` 的冻结集评估入口（`script_prior` 臂必需）。
+#[allow(clippy::too_many_arguments)]
+pub fn evaluate_frozen_with_script_prior(
+    bundle: &FrozenBundle,
+    oracle_iters: u32,
+    rollout_turns: u32,
+    arms: &[ArmSpec],
+    threads: usize,
+    frozen_json: &str,
+    belief_ctx: Option<&BeliefEvalCtx>,
+    policy_ctx: Option<&PolicyEvalCtx>,
+    script_ctx: Option<&ScriptPriorCtx>,
+    opponent_kind: OpponentSamplerKind,
+    oracle_replicates: u32,
+    oracle_seed_salt: u32,
+    oracle_root_min_visits: u32,
+    oracle_value: Option<&OracleValueCtx>,
+    arm_root_stats: bool,
+) -> Result<EvalReport> {
     if oracle_iters == 0 {
         bail!("oracle_iters 必须 ≥1");
     }
@@ -2135,6 +2492,10 @@ pub fn evaluate_frozen(
             }
         }
     }
+    if arms.iter().any(|a| a.kind == "script_prior") && script_ctx.is_none() {
+        bail!("包含 script_prior 臂但缺少 ScriptPriorCtx（剧本先验上下文）");
+    }
+    let script_stats = ScriptPriorStats::default();
     let states = collect_selected_states(bundle)?;
     let threads = if threads == 0 {
         std::thread::available_parallelism()
@@ -2156,6 +2517,8 @@ pub fn evaluate_frozen(
                 seed,
                 belief_ctx,
                 policy_ctx,
+                script_ctx,
+                Some(&script_stats),
                 opponent_kind,
                 oracle_replicates,
                 oracle_seed_salt,
@@ -2170,6 +2533,7 @@ pub fn evaluate_frozen(
         let next = AtomicUsize::new(0);
         let (tx, rx) = mpsc::channel::<(usize, Result<DecisionEval>)>();
         std::thread::scope(|scope| {
+            let script_stats_ref = &script_stats;
             for _ in 0..threads {
                 let tx = tx.clone();
                 let next = &next;
@@ -2187,6 +2551,8 @@ pub fn evaluate_frozen(
                         seed,
                         belief_ctx,
                         policy_ctx,
+                        script_ctx,
+                        Some(script_stats_ref),
                         opponent_kind,
                         oracle_replicates,
                         oracle_seed_salt,
@@ -2235,6 +2601,7 @@ pub fn evaluate_frozen(
             kind: arm.kind.clone(),
             iterations: arm.iterations,
             belief_k: arm.belief_k,
+            plan_prior_weight: arm.plan_prior_weight,
             overall,
             by_kind,
         });
@@ -2320,6 +2687,47 @@ pub fn evaluate_frozen(
         notes.push(format!(
             "belief_policy 臂口径：observed 信念世界（K 世界均分预算；世界状态由公开观测采样）+ 根层 PolicyPrior（只进根层 PUCT 选择公式，不写 Q/visits）；{mode_desc}；与同迭代同 K 的 belief_<N>_k<K> 臂共用世界采样种子（只差根层先验）"
         ));
+    }
+    if arms.iter().any(|a| a.kind == "script_prior") {
+        let default_w = script_ctx
+            .map(|c| c.default_weight)
+            .unwrap_or(ROOT_PLAN_PRIOR_WEIGHT);
+        let weights: Vec<String> = arms
+            .iter()
+            .filter(|a| a.kind == "script_prior")
+            .map(|a| format!("{}={}", a.id, a.plan_prior_weight.unwrap_or(default_w)))
+            .collect();
+        notes.push(format!(
+            "script_prior 臂口径：根层剧本先验来源=gamescript（队伍绑定 gamescript 骨架全步可映射动作静态词表；来源标记 PlanPriorSource::Gamescript），权重 w=[{}]（缺省 {default_w}；只进根层 PUCT 选择公式，不写 Q/visits）；与同迭代 mcts_<N> 臂共用种子，只差根层先验；applied={} fallback_no_script={} fallback_empty_prior={} fallback_no_match={}（队伍未配置脚本/无可用映射 ⇒ 回退无先验并显式计数）",
+            weights.join(","),
+            script_stats.applied(),
+            script_stats.fallback_no_script(),
+            script_stats.fallback_empty_prior(),
+            script_stats.fallback_no_match(),
+        ));
+        if let Some(ctx) = script_ctx {
+            for w in &ctx.warnings {
+                degradations.push(format!("script_prior_load_warning: {w}"));
+            }
+        }
+        if script_stats.fallback_no_script() > 0 {
+            degradations.push(format!(
+                "script_prior_missing_script: {} 个决策点所属队伍未配置 script_skeleton（回退无先验）",
+                script_stats.fallback_no_script()
+            ));
+        }
+        if script_stats.fallback_empty_prior() > 0 {
+            degradations.push(format!(
+                "script_prior_empty_prior: {} 个决策点所属队伍骨架无可映射动作（回退无先验）",
+                script_stats.fallback_empty_prior()
+            ));
+        }
+        if script_stats.fallback_no_match() > 0 {
+            degradations.push(format!(
+                "script_prior_no_matching_action: {} 个决策点骨架动作与当前合法根动作不匹配（回退无先验）",
+                script_stats.fallback_no_match()
+            ));
+        }
     }
 
     let oracle_config = OracleConfig {
@@ -2563,6 +2971,9 @@ pub struct AdvisorEvalConfig {
     pub oracle_value_net: Option<PathBuf>,
     /// oracle 价值网使用方式（leaf | hybrid；缺省 leaf）。
     pub oracle_value_mode: String,
+    /// S2 首片：`script_prior` 臂根层剧本先验缺省权重（arm token 未带 `_w<W>` 时使用；
+    /// 默认 `ROOT_PLAN_PRIOR_WEIGHT` = 0.2）。
+    pub script_prior_weight: f64,
     /// ADR-511 S0-1 前置：臂行导出根层逐动作统计（`--arm-root-stats`；默认 false
     /// = 旧报告字节兼容）。
     pub arm_root_stats: bool,
@@ -2837,7 +3248,17 @@ pub fn compute_advisor_eval(cfg: &AdvisorEvalConfig) -> Result<EvalRunOutput> {
     } else {
         None
     };
-    let mut report = evaluate_frozen(
+    // S2 首片：script_prior 臂上下文（队伍绑定 gamescript 骨架；缺省权重来自 CLI/config）。
+    let script_ctx: Option<ScriptPriorCtx> = if cfg
+        .arms
+        .iter()
+        .any(|a| a.kind == "script_prior")
+    {
+        Some(ScriptPriorCtx::from_pool(&cfg.pool, cfg.script_prior_weight)?)
+    } else {
+        None
+    };
+    let mut report = evaluate_frozen_with_script_prior(
         &bundle,
         cfg.oracle_iters,
         cfg.rollout_turns,
@@ -2846,6 +3267,7 @@ pub fn compute_advisor_eval(cfg: &AdvisorEvalConfig) -> Result<EvalRunOutput> {
         &frozen_json,
         belief_ctx.as_ref(),
         policy_ctx.as_ref(),
+        script_ctx.as_ref(),
         opponent_kind,
         cfg.oracle_replicates,
         cfg.oracle_seed_salt,
@@ -3059,6 +3481,7 @@ mod tests {
             source: Some("hand".into()),
             note: None,
             resonance_magic: None,
+            script_skeleton: None,
             pets,
         };
         let mk_agent = |id: &str| AgentDef {
@@ -3330,6 +3753,177 @@ mod tests {
         assert!(ArmSpec::parse_list("belief_policy_25").is_err());
         assert!(ArmSpec::parse_list("belief_policy_0_k1").is_err());
         assert!(ArmSpec::parse_list("belief_policy_25_k33").is_err());
+        // S2 首片：script_prior 臂解析（默认权重 / 显式 _w<W> / 非法拒绝）
+        let sp = ArmSpec::parse_list("script_prior_50,script_prior_50_w0.35").unwrap();
+        assert_eq!(sp.len(), 2);
+        assert_eq!(sp[0].kind, "script_prior");
+        assert_eq!(sp[0].iterations, Some(50));
+        assert_eq!(sp[0].plan_prior_weight, None);
+        assert_eq!(sp[1].plan_prior_weight, Some(0.35));
+        assert!(ArmSpec::parse_list("script_prior_50_w-0.1").is_err());
+        assert!(ArmSpec::parse_list("script_prior_50_wabc").is_err());
+        assert!(ArmSpec::parse_list("script_prior_0").is_err());
+        assert!(ArmSpec::parse_list("script_prior_50_extra").is_err());
+    }
+
+    /// S2 首片：`script_prior` 臂可用性冒烟——与同迭代 mcts 同配置、同报告可复现；
+    /// 队伍有脚本时应用根层剧本先验（来源=gamescript），无脚本时回退无先验并显式计数。
+    #[test]
+    fn script_prior_arm_evaluates_and_counts_missing_script_fallback() {
+        let (_dir, db_path, db) = write_test_db();
+        let pool = test_pool();
+        let bytes = serde_json::to_vec(&pool).unwrap();
+        let bundle = build_frozen_bundle(&pool, &bytes, &db, &db_path, 2, 4, 11, None, None).unwrap();
+        let frozen_json = serde_json::to_string_pretty(&bundle).unwrap();
+        let skeleton: AuthoredSkeletonEntry = serde_json::from_value(json!({
+            "id": "test_script",
+            "name": "测试脚本",
+            "provenance": "authored",
+            "vocab_version": "v",
+            "fingerprint": [],
+            "steps": [{
+                "goal": "attack",
+                "actions": [{"type": "skill", "ref": 9001}]
+            }]
+        }))
+        .unwrap();
+        let mut team_scripts = HashMap::new();
+        team_scripts.insert("test_team".to_string(), skeleton);
+        let mut skill_names = HashMap::new();
+        skill_names.insert(9001u64, "飞叶快刀".to_string());
+        let ctx = ScriptPriorCtx {
+            team_scripts,
+            skill_names,
+            default_weight: ROOT_PLAN_PRIOR_WEIGHT,
+            warnings: Vec::new(),
+        };
+        let arms = ArmSpec::parse_list("mcts_5,script_prior_5,script_prior_5_w0.5").unwrap();
+        let r1 = evaluate_frozen_with_script_prior(
+            &bundle,
+            20,
+            5,
+            &arms,
+            2,
+            &frozen_json,
+            None,
+            None,
+            Some(&ctx),
+            OpponentSamplerKind::Random,
+            1,
+            0,
+            0,
+            None,
+            false,
+        )
+        .unwrap();
+        let r2 = evaluate_frozen_with_script_prior(
+            &bundle,
+            20,
+            5,
+            &arms,
+            2,
+            &frozen_json,
+            None,
+            None,
+            Some(&ctx),
+            OpponentSamplerKind::Random,
+            1,
+            0,
+            0,
+            None,
+            false,
+        )
+        .unwrap();
+        assert_eq!(
+            serde_json::to_string(&r1).unwrap(),
+            serde_json::to_string(&r2).unwrap(),
+            "含 script_prior 臂的同参数评估报告必须逐字节一致（与线程无关）"
+        );
+        let sp = r1.arms.iter().find(|a| a.id == "script_prior_5").unwrap();
+        assert_eq!(sp.kind, "script_prior");
+        assert_eq!(sp.plan_prior_weight, None);
+        let sp_w = r1.arms.iter().find(|a| a.id == "script_prior_5_w0.5").unwrap();
+        assert_eq!(sp_w.plan_prior_weight, Some(0.5));
+        assert!(
+            r1.notes.iter().any(|n| n.contains("script_prior 臂口径")),
+            "script_prior 臂口径必须在 notes 留痕"
+        );
+        assert!(
+            r1.notes.iter().any(|n| n.contains("来源=gamescript")),
+            "来源标记必须在 notes 留痕"
+        );
+        for row in &r1.rows {
+            let a = row.arms.get("script_prior_5").unwrap();
+            assert!(a.valid, "script_prior 臂应给合法动作");
+            let b = row.arms.get("script_prior_5_w0.5").unwrap();
+            assert!(b.valid, "script_prior 臂应给合法动作");
+        }
+
+        // 缺脚本：回退无先验并显式计数（不静默）；不得报错中断。
+        let empty_ctx = ScriptPriorCtx {
+            team_scripts: HashMap::new(),
+            skill_names: HashMap::new(),
+            default_weight: ROOT_PLAN_PRIOR_WEIGHT,
+            warnings: Vec::new(),
+        };
+        let arms_script = ArmSpec::parse_list("script_prior_5").unwrap();
+        let r_missing = evaluate_frozen_with_script_prior(
+            &bundle,
+            20,
+            5,
+            &arms_script,
+            2,
+            &frozen_json,
+            None,
+            None,
+            Some(&empty_ctx),
+            OpponentSamplerKind::Random,
+            1,
+            0,
+            0,
+            None,
+            false,
+        )
+        .unwrap();
+        assert!(
+            r_missing
+                .degradations
+                .iter()
+                .any(|d| d.starts_with("script_prior_missing_script:")),
+            "缺脚本回退必须显式登记 degradation: {:?}",
+            r_missing.degradations
+        );
+        assert!(
+            r_missing
+                .notes
+                .iter()
+                .any(|n| n.contains("fallback_no_script=") && !n.contains("fallback_no_script=0 ")),
+            "缺脚本回退必须在 notes 计数: {:?}",
+            r_missing.notes
+        );
+
+        // 缺 ScriptPriorCtx ⇒ 显式拒绝（不静默无先验）。
+        let err = evaluate_frozen(
+            &bundle,
+            20,
+            5,
+            &arms_script,
+            2,
+            &frozen_json,
+            None,
+            None,
+            OpponentSamplerKind::Random,
+            1,
+            0,
+            0,
+            None,
+            false,
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("ScriptPriorCtx"),
+            "缺上下文必须拒绝: {err}"
+        );
     }
 
     #[test]

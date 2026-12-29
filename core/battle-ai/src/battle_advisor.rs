@@ -396,6 +396,8 @@ pub struct BattleAdvisor<'a> {
     /// **搜索叶**评估器（我方建议/敌方预测 MCTS 的叶估值 + 截断自举；None = 随机 rollout）。
     /// 岗位分离：叶岗 = decision-point 语义的 student（对弈闸 p=0.0015 验证的岗位）。
     leaf_evaluator: Option<StateValueEvaluator>,
+    /// 根层计划先验配置（S2 首片：权重/启用/来源标记；缺省 0.2 启用来源 Plan）。
+    plan_prior_config: crate::mcts_agent::PlanPriorConfig,
 }
 
 impl<'a> BattleAdvisor<'a> {
@@ -416,7 +418,18 @@ impl<'a> BattleAdvisor<'a> {
             mixing: AdvisorMixingMode::default(),
             value_evaluator: None,
             leaf_evaluator: None,
+            plan_prior_config: crate::mcts_agent::PlanPriorConfig::default(),
         }
+    }
+
+    /// 设置根层计划先验配置（S2 首片：权重/开关/来源标记）。
+    /// 缺省不调用时保持 0.2 + 启用 + 来源 Plan（既有产品行为逐值不变）。
+    pub fn with_plan_prior_config(
+        mut self,
+        config: crate::mcts_agent::PlanPriorConfig,
+    ) -> Self {
+        self.plan_prior_config = config;
+        self
     }
 
     /// 设置混合策略输出模式（默认 NashRollout = 均衡频率表，ADR-087；
@@ -599,7 +612,8 @@ impl<'a> BattleAdvisor<'a> {
             self.cfg.max_turns,
             self.type_resolver,
         )
-        .without_frontier_heuristics();
+        .without_frontier_heuristics()
+        .with_plan_prior_config(self.plan_prior_config);
         // ADR-179 B：搜索叶挂 decision-point 语义 student；无叶网 = 随机 rollout（旧行为）。
         if let Some(ve) = &self.leaf_evaluator {
             agent = agent.with_value_evaluator(ve.clone());

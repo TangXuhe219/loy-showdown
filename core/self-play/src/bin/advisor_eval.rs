@@ -59,7 +59,7 @@ struct Args {
     #[arg(long, default_value_t = advisor_eval::DEFAULT_ROLLOUT_TURNS)]
     rollout_turns: u32,
 
-    /// 基线臂列表（逗号分隔：rule / mcts_<N> / belief_<N>_k<K> / belief_policy_<N>_k<K> / policy_<N>）。
+    /// 基线臂列表（逗号分隔：rule / mcts_<N> / belief_<N>_k<K> / belief_policy_<N>_k<K> / policy_<N> / script_prior_<N>[_w<W>]）。
     #[arg(long, default_value = advisor_eval::DEFAULT_ARMS)]
     arms: String,
 
@@ -140,6 +140,11 @@ struct Args {
     #[arg(long)]
     tag: Option<String>,
 
+    /// S2 首片：`script_prior` 臂根层剧本先验缺省权重（arm 形如 `script_prior_<N>_w<W>`
+    /// 时以 arm 声明为准；缺省 0.2，只进根层 PUCT 选择公式，不写 Q/visits）。
+    #[arg(long, default_value_t = battle_ai::mcts_agent::ROOT_PLAN_PRIOR_WEIGHT)]
+    script_prior_weight: f64,
+
     /// 复现性自检：同参数双跑（冻结集 JSON + 报告 JSON + Markdown）逐字节一致才 exit 0。
     #[arg(long)]
     selftest: bool,
@@ -193,6 +198,7 @@ fn main() -> Result<()> {
         oracle_root_min_visits: args.oracle_root_min_visits,
         oracle_value_net: args.oracle_value_net.clone(),
         oracle_value_mode: args.oracle_value_mode.clone(),
+        script_prior_weight: args.script_prior_weight,
         arm_root_stats: args.arm_root_stats,
     };
 

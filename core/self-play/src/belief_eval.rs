@@ -661,6 +661,7 @@ mod tests {
             source: Some("hand".into()),
             note: None,
             resonance_magic: None,
+            script_skeleton: None,
             pets: vec![
                 mk_pet("草苗", "飞叶快刀"),
                 mk_pet("水苗", "水枪"),

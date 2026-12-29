@@ -69,6 +69,9 @@ pub struct AdvisorSessionSnapshot {
     /// 不参与决策点指纹/真值账；`None` = 无剧本/已完成/偏离中）。
     #[serde(default)]
     pub plan_prior: Option<PlanPriorHint>,
+    /// S2 首片：主窗根层计划先验配置（权重/开关/来源标记；`None` = 旧主窗缺省 0.2）。
+    #[serde(default)]
+    pub plan_prior_config: Option<crate::mcts_agent::PlanPriorConfig>,
 }
 
 /// 编码（postcard 规范二进制；默认特性 `alloc` 下的 `to_allocvec`）。
@@ -315,6 +318,7 @@ mod tests {
                 }],
                 warnings: vec![],
             }),
+            plan_prior_config: Some(crate::mcts_agent::PlanPriorConfig::new(0.35)),
         }
     }
 

@@ -1189,6 +1189,9 @@ pub(crate) mod battle_session {
         /// 仅军师搜索前在 state **克隆**上种子（`seed_enemy_stat_stages`）。
         /// 随会话创建而空，新局自动复位。
         pub enemy_stat_stages: battle_core::calibration::EnemyStatStageLedger,
+        /// S2 首片：根层计划先验配置（权重/启用/来源标记；缺省 0.2 + 启用 + 来源 Plan，
+        /// 由 `advisor_set_plan_prior_config` 更新；无配置路径行为逐值不变）。
+        pub plan_prior_config: battle_ai::mcts_agent::PlanPriorConfig,
     }
 
     /// 单精灵敌方配置信念（ADR-097 P2 · D3 序贯收窄）。
@@ -1755,6 +1758,8 @@ pub(crate) mod battle_session {
             plan_prior_hint: None,
             // ADR-588：敌方能力等级暂存账本随会话创建而空（新局自动复位）
             enemy_stat_stages: Default::default(),
+            // S2 首片：根层计划先验配置缺省 = 0.2 + 启用 + 来源 Plan
+            plan_prior_config: battle_ai::mcts_agent::PlanPriorConfig::default(),
         };
         Ok((session, init_json))
     }
@@ -3411,7 +3416,7 @@ pub(crate) mod battle_session {
     /// 主动观测（同注入序列各宿主可复现）；若宿主合并注入粒度不同或走引擎 step 类改写，
     /// 修订号按读取边界合并观测，可能不同（详见 `decision_revision` 模块注释）。
     pub fn advisor_job_start() -> (u32, Option<String>) {
-        let (out, revision, plan_prior) = {
+        let (out, revision, plan_prior, plan_prior_config) = {
             let Ok(guard) = session().lock() else {
                 return (0, None);
             };
@@ -3423,6 +3428,7 @@ pub(crate) mod battle_session {
                 advice_snapshot_in(sess),
                 revision,
                 sess.plan_prior_hint.clone(),
+                sess.plan_prior_config,
             )
         };
         match out {
@@ -3452,6 +3458,7 @@ pub(crate) mod battle_session {
                     revision,
                 );
                 let job = advisor_for(&enemy_model, &ai_grade, reveals)
+                    .with_plan_prior_config(plan_prior_config)
                     .open_search_job_with_belief_and_plan(
                         &state,
                         seed,
@@ -3493,6 +3500,7 @@ pub(crate) mod battle_session {
                     belief_visibility,
                     observed_stat_candidates,
                     plan_prior: sess.plan_prior_hint.clone(),
+                    plan_prior_config: Some(sess.plan_prior_config),
                 })
                 .ok()
             }
@@ -3520,6 +3528,7 @@ pub(crate) mod battle_session {
             snap.anchors.clone(),
         );
         let job = advisor_for(&snap.enemy_model, &snap.ai_grade, snap.reveals)
+            .with_plan_prior_config(snap.plan_prior_config.unwrap_or_default())
             .open_search_job_with_belief_and_plan(
                 &snap.state,
                 seed,
@@ -7547,6 +7556,35 @@ pub fn advisor_set_plan_prior(my_gamescript: &str, observed_actions_json: &str) 
         }
     };
     status.to_string()
+}
+
+/// S2 首片：设置根层计划先验配置（权重/启用开关；来源固定 Plan）。
+///
+/// 缺省不调用时 = 权重 0.2 + 启用 + 来源 Plan（与历史逐值一致）。只改配置字段，
+/// 不写真值/不限制合法集；`advisor_set_plan_prior` 仍负责写入当前计划步提示。
+/// 返回 JSON：`{status: applied|invalid_weight|no_session, weight?, enabled?}`。
+#[wasm_bindgen]
+pub fn advisor_set_plan_prior_config(weight: f64, enabled: bool) -> String {
+    if !weight.is_finite() || weight < 0.0 {
+        return r#"{"status":"invalid_weight"}"#.to_string();
+    }
+    let Ok(mut guard) = battle_session::session().lock() else {
+        return r#"{"status":"no_session"}"#.to_string();
+    };
+    let Some(sess) = guard.as_mut() else {
+        return r#"{"status":"no_session"}"#.to_string();
+    };
+    sess.plan_prior_config = battle_ai::mcts_agent::PlanPriorConfig {
+        weight,
+        enabled,
+        source: battle_ai::mcts_agent::PlanPriorSource::Plan,
+    };
+    serde_json::json!({
+        "status": "applied",
+        "weight": weight,
+        "enabled": enabled,
+    })
+    .to_string()
 }
 
 const MAX_FINGERPRINT_DIFF_FIELDS: usize = 1024;
