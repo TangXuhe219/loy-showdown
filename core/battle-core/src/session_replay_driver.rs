@@ -273,6 +273,31 @@ pub fn drive(
     opts: DriveOptions,
     type_resolver: TypeEffectivenessResolverFn,
 ) -> DriveResult {
+    drive_inner(replay, skills, opts, type_resolver, None)
+}
+
+/// Decode a JSON session only after verifying the host-supplied rules.
+/// The host supplies the corresponding historical skill catalog separately.
+pub fn drive_pinned(
+    snapshot: crate::rules_snapshot::PinnedSnapshot,
+    skills: &BTreeMap<u64, BattleSkillSpec>,
+    opts: DriveOptions,
+    type_resolver: TypeEffectivenessResolverFn,
+    rules: std::sync::Arc<crate::balance::BattleRules>,
+) -> Result<DriveResult, &'static str> {
+    let bytes = snapshot.restore(&rules)?;
+    let replay: SessionReplay = serde_json::from_slice(&bytes)
+        .map_err(|_| "invalid session replay")?;
+    Ok(drive_inner(&replay, skills, opts, type_resolver, Some(rules)))
+}
+
+fn drive_inner(
+    replay: &SessionReplay,
+    skills: &BTreeMap<u64, BattleSkillSpec>,
+    opts: DriveOptions,
+    type_resolver: TypeEffectivenessResolverFn,
+    rules: Option<std::sync::Arc<crate::balance::BattleRules>>,
+) -> DriveResult {
     let mut result = DriveResult::default();
     let mut state = build_state(replay, skills, &mut result.skill_missing);
     // ADR-560：回放驱动使用「暂停-恢复」模式（auto_switch=false），由下回合观测
@@ -288,6 +313,10 @@ pub fn drive(
         handler
     };
     let engine = BattleEngine::new(None, Some(faint_handler), type_resolver);
+    let engine = match rules {
+        Some(rules) => engine.with_rules(rules),
+        None => engine,
+    };
     let mut truth_dead: BTreeSet<(u8, u8)> = BTreeSet::new();
     let mut previous: Option<&battle_record::session_replay::TurnRecord> = None;
 
@@ -2220,6 +2249,28 @@ mod tests {
         apply_observed(&mut state, &replay.turns[0].observed);
         assert!(!state.sides[0].pets[0].fainted);
         assert_eq!(state.sides[0].pets[0].current_hp, 152);
+    }
+
+    #[test]
+    fn pinned_replay_checks_rules_before_decoding_and_driving() {
+        use crate::balance::sample;
+        use crate::rules_snapshot::PinnedSnapshot;
+        use std::sync::Arc;
+        let rules = Arc::new(sample("one", 2, "", 0.0, 0));
+        let other = Arc::new(sample("two", 2, "", 0.0, 0));
+        let run = |bytes, selected| drive_pinned(
+            PinnedSnapshot::capture(&rules, bytes).unwrap(),
+            &skills(),
+            DriveOptions { anchor: Anchor::None, watch_status: true },
+            |_, _| 1.0,
+            selected,
+        );
+        let bytes = serde_json::to_vec(&replay(1, Some(action(1)), 250)).unwrap();
+        let mismatch = run(bytes.clone(), other.clone()).err().unwrap();
+        assert_eq!(run(vec![], other).err(), Some(mismatch));
+        assert_ne!(mismatch, "invalid session replay");
+        assert_eq!(run(vec![], rules.clone()).err(), Some("invalid session replay"));
+        assert_eq!(run(bytes, rules.clone()).unwrap().turns_compared, 1);
     }
 
     #[test]
