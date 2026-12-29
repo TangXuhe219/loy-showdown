@@ -1366,19 +1366,19 @@ function StatusColumn({
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12, color: colors.textSecondary }}>
           <span>{t('calculator_phys_atk_change')}</span>
-          <NumInput value={status.physicalAttackChangePercent} min={-100} max={100} onChange={(v) => set({ physicalAttackChangePercent: v })} />
+          <NumInput value={status.physicalAttackChangePercent} min={-100} max={400} onChange={(v) => set({ physicalAttackChangePercent: v })} />
         </div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12, color: colors.textSecondary }}>
           <span>{t('calculator_mag_atk_change')}</span>
-          <NumInput value={status.magicalAttackChangePercent} min={-100} max={100} onChange={(v) => set({ magicalAttackChangePercent: v })} />
+          <NumInput value={status.magicalAttackChangePercent} min={-100} max={400} onChange={(v) => set({ magicalAttackChangePercent: v })} />
         </div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12, color: colors.textSecondary }}>
           <span>{t('calculator_phys_def_change')}</span>
-          <NumInput value={status.physicalDefenseChangePercent} min={-100} max={100} onChange={(v) => set({ physicalDefenseChangePercent: v })} />
+          <NumInput value={status.physicalDefenseChangePercent} min={-100} max={400} onChange={(v) => set({ physicalDefenseChangePercent: v })} />
         </div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12, color: colors.textSecondary }}>
           <span>{t('calculator_mag_def_change')}</span>
-          <NumInput value={status.magicalDefenseChangePercent} min={-100} max={100} onChange={(v) => set({ magicalDefenseChangePercent: v })} />
+          <NumInput value={status.magicalDefenseChangePercent} min={-100} max={400} onChange={(v) => set({ magicalDefenseChangePercent: v })} />
         </div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12, color: colors.textSecondary }}>
           <span>{t('calculator_speed_change')}</span>
