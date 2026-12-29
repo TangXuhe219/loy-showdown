@@ -418,7 +418,7 @@ fn observe_damage_candidates_impl(
     // 2026-12-25：采集时刻冻结的攻方效果账（协议 et=2 的威力增幅类效果）——这些效果在
     // 回合末清除/协议引擎 buff 表无 delta，事后观测读不到（实机：下注明分支 21080114 ×10
     // = 威力+100%；规则效果 20231140 威力提升50%）。由采集层把当时攻方效果原值随观测带入。
-    power_percent_delta += observed_effect_power_percent(v);
+    power_percent_delta += observed_power_with_rules(v, engine.rules(), &skill.r#type);
     if let Some(effect) = engine.skill_effect_registry.resolve(&skill.name) {
         fixed_power_bonus += effect.get_conditional_fixed_power_bonus(state, attacker_side_idx, &skill);
         power_percent_delta +=
@@ -818,7 +818,12 @@ fn resolve_pet_slot_by_name(pets: &[PetBattleState], name: &str) -> Option<usize
 ///   威力模型 177~262 判矛盾，补入后命中）。
 /// - `20231140`（威力提升50%）：+50%/层（实机「应对！地刺」前施加）。
 /// - 其余效果不在此处猜语义（留待引擎 buff 表/专项建模；L1-019 不猜）。
+#[cfg(test)]
 fn observed_effect_power_percent(v: &serde_json::Value) -> f64 {
+    observed_power_with_rules(v, &crate::balance::BattleRules::UPSTREAM, "")
+}
+
+fn observed_power_with_rules(v: &serde_json::Value, rules: &crate::balance::BattleRules, element: &str) -> f64 {
     let Some(arr) = v.get("attacker_effects").and_then(|x| x.as_array()) else {
         return 0.0;
     };
@@ -826,10 +831,16 @@ fn observed_effect_power_percent(v: &serde_json::Value) -> f64 {
     for e in arr {
         let id = e.get("id").and_then(|x| x.as_u64()).unwrap_or(0);
         let stacks = e.get("stacks").and_then(|x| x.as_i64()).unwrap_or(1).max(1) as f64;
-        match id {
-            21080110..=21080114 => pct += 0.1 * stacks,
-            20231140 => pct += 0.5 * stacks,
-            _ => {}
+        if !rules.has_parameters() {
+            match id {
+                21080110..=21080114 => pct += 0.1 * stacks,
+                20231140 => pct += 0.5 * stacks,
+                _ => {}
+            }
+        } else if let Some((amount, required)) = crate::protocol_effects::power_effect_with_rules(rules, id) {
+            if required.is_none() || required == Some(element) {
+                pct += f64::from(amount) * stacks / 100.0;
+            }
         }
     }
     pct
@@ -1688,6 +1699,23 @@ mod tests {
             "不取整 114.4 攻应让 179 防留在候选集（取整 114 口径会得 22）：{}",
             out.diag
         );
+    }
+
+    #[test]
+    fn versioned_observation_limits_light_power_to_light_skills() {
+        let (mut ints, rates) = crate::parameters::tests::inputs();
+        ints[935].1 = 25;
+        ints[936].1 = 5;
+        ints[937].1 = 15;
+        let p = crate::parameters::Parameters::load(crate::parameters::SCHEMA, &ints, &rates).unwrap();
+        let rules = crate::balance::sample("obs", 3, "", 0.0, 0).with_parameters(p).unwrap();
+        let obs = serde_json::json!({"attacker_effects":[
+            {"id":20231140}, {"id":21080110, "stacks":2}, {"id":20230900}
+        ]});
+        let legacy = observed_effect_power_percent(&obs);
+        assert_eq!(observed_power_with_rules(&obs, &crate::balance::BattleRules::UPSTREAM, "light"), legacy);
+        assert!((observed_power_with_rules(&obs, &rules, "light") - 0.50).abs() < 1e-9);
+        assert!((observed_power_with_rules(&obs, &rules, "water") - 0.35).abs() < 1e-9);
     }
 
     #[test]
