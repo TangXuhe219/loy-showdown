@@ -185,7 +185,8 @@ impl SkillEffect for BaoZiSkillEffect {
     ) {
         let def_idx = ctx.opponent_index(attacker_idx);
         // 寄生带来源（heal_parasiter 按 spec.id 回复；审计 P0-4）
-        ctx.add_status_with_source(def_idx, StatusType::Parasite, 3, attacker_idx);
+        let amount = ctx.battle_rules().status_amount(crate::balance::StatusAmount::Spore);
+        ctx.add_status_with_source(def_idx, StatusType::Parasite, amount, attacker_idx);
     }
 }
 /// 引燃 — 敌方+10层灼烧。
@@ -198,7 +199,8 @@ impl SkillEffect for YinRanSkillEffect {
         _skill: &BattleSkillSpec,
     ) {
         let def_idx = ctx.opponent_index(attacker_idx);
-        ctx.add_status(def_idx, StatusType::Burn, 10);
+        let amount = ctx.battle_rules().status_amount(crate::balance::StatusAmount::Ignite);
+        ctx.add_status(def_idx, StatusType::Burn, amount);
     }
 }
 /// 毒孢子 — 敌方+5层中毒。
@@ -211,7 +213,8 @@ impl SkillEffect for DuBaoZiSkillEffect {
         _skill: &BattleSkillSpec,
     ) {
         let def_idx = ctx.opponent_index(attacker_idx);
-        ctx.add_status(def_idx, StatusType::Poison, 5);
+        let amount = ctx.battle_rules().status_amount(crate::balance::StatusAmount::PoisonSpore);
+        ctx.add_status(def_idx, StatusType::Poison, amount);
     }
 }
 /// 霜降 — 敌方+4层冻结。

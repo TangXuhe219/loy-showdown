@@ -33,6 +33,7 @@ pub mod abilities;
 pub mod balance;
 pub mod parameters;
 pub mod rules_snapshot;
+pub mod skill_catalog;
 
 // ── 引擎 ──
 pub mod engine;

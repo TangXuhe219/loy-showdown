@@ -16,7 +16,8 @@ impl BingFengTrait {
 impl Trait for BingFengTrait {
     fn on_turn_start(&self, ctx: &mut dyn EffectContext, side_idx: usize) {
         let opponent = ctx.opponent_index(side_idx);
-        ctx.add_status(opponent, StatusType::Freeze, 1);
+        let amount = ctx.battle_rules().status_amount(crate::balance::StatusAmount::IceSeal);
+        ctx.add_status(opponent, StatusType::Freeze, amount);
     }
 
     fn get_opponent_energy_cost_increase(&self, _state: &BattleState, _my_side_idx: usize) -> i32 {
