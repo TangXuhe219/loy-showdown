@@ -46,6 +46,7 @@ use battle_core::models::battle_state::BattleState;
 use serde::{Deserialize, Serialize};
 
 use crate::enemy_model::EnemyModel;
+use crate::equity_floor::EquityFloorCtx;
 use crate::perception::belief::snapshot::VersionAnchors;
 use crate::perception::belief::stat_candidates::ObservedSlotStatCandidates;
 use crate::perception::belief::ObservedVisibility;
@@ -86,6 +87,10 @@ pub struct AdvisorSessionSnapshot {
     /// 「`#[serde(default)]` 不提供加尾字段前向兼容」警示，靠 `build_canary`/版本号拦截。
     #[serde(default)]
     pub plan_prior_config: Option<crate::mcts_agent::PlanPriorConfig>,
+    /// ADR-584 P1 后段切片：主窗均衡安全底展示上下文快照（`None` = 默认关；只读展示，
+    /// 不参与搜索/建议排序/决策点指纹；Worker 原样沿用并随当前状态重算展示块）。
+    #[serde(default)]
+    pub equity_floor: Option<EquityFloorCtx>,
 }
 
 /// 编码（postcard 规范二进制；默认特性 `alloc` 下的 `to_allocvec`）。
@@ -307,6 +312,20 @@ mod tests {
             .enemy_revealed_form_uids
             .insert(0, "form-enemy-0".to_string());
         belief_visibility.enemy_active_basics_visible = true;
+        // ADR-584 P1 后段切片：带观测的均衡安全底上下文过通道（验证无损）。
+        let equity_floor = {
+            let mut ctx = EquityFloorCtx::new(0.05, 2);
+            ctx.observe(
+                &state,
+                1,
+                &BattleAction::UseSkill {
+                    skill_index: 0,
+                    use_resonance: false,
+                    skill_choice: None,
+                },
+            );
+            Some(ctx)
+        };
         AdvisorSessionSnapshot {
             state,
             decision_revision: 7,
@@ -333,6 +352,7 @@ mod tests {
                 warnings: vec![],
             }),
             plan_prior_config: Some(crate::mcts_agent::PlanPriorConfig::new(0.35)),
+            equity_floor,
         }
     }
 
@@ -483,6 +503,10 @@ mod tests {
             assert!(back_v.get(key).is_some(), "往返模型 {key} 缺席（schema-drop 回归）");
         }
         assert_eq!(back_v, orig_v, "敌方模型值级无损（已序列化字段值相等）");
+        assert_eq!(
+            back.equity_floor, s.equity_floor,
+            "均衡安全底上下文快照无损（含累积观测）"
+        );
         // 幂等：再走一遍编码→解码，指纹仍相等。
         let bytes2 = encode_snapshot(&back).expect("再编码成功");
         let back2 = decode_snapshot(&bytes2).expect("再解码成功");
