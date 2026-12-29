@@ -182,7 +182,7 @@ fn observe_damage_candidates_impl(
     let direction = v.get("direction").and_then(|x| x.as_str()).unwrap_or("");
     let skill_name = v.get("skill_name").and_then(|x| x.as_str()).unwrap_or("");
     let observed = v.get("observed_damage").and_then(|x| x.as_i64()).unwrap_or(0) as i32;
-    let hit_count = v.get("hit_count").and_then(|x| x.as_i64()).unwrap_or(1).clamp(1, 999) as i32;
+    let hit_count = v.get("hit_count").and_then(|x| x.as_i64()).unwrap_or(1).clamp(1, (999_i32 as i64)) as i32;
     if !matches!(direction, "attacker" | "defender") {
         return Err(format!("unknown direction: {direction}"));
     }
@@ -309,7 +309,7 @@ fn observe_damage_candidates_impl(
     let (def_stats, def_dmg_mult) =
         defender.effective_damage_base(&|s: &str| cond(defender_side_idx, s));
     let same_type = if attacker.spec.types.iter().any(|t| t == &skill.r#type) {
-        1.25
+        engine.rules().param_f64(146, 1.25)
     } else {
         1.0
     };
@@ -373,7 +373,7 @@ fn observe_damage_candidates_impl(
         }
     };
     let rank_modifier = {
-        let rate = 0.1 * f64::from(enemy_stage);
+        let rate = 0.1_f64 * f64::from(enemy_stage);
         if direction == "attacker" {
             damage_core::calculate_attack_defense_rank_modifier(
                 rate.max(0.0) + cond_rate,
@@ -582,7 +582,7 @@ fn observe_damage_candidates_impl(
                 iv_max,
                 context.rounding_mode,
                 cultivation,
-                |probe| damage_core::calculate_damage(probe, &def_stats, &dc_skill, &context).damage,
+                |probe| damage_core::calculate_damage_with_formula(engine.rules().damage_formula(), probe, &def_stats, &dc_skill, &context).damage,
             )
         } else {
             (0, 0)
@@ -609,7 +609,7 @@ fn observe_damage_candidates_impl(
                 iv_max,
                 context.rounding_mode,
                 cultivation,
-                |probe| damage_core::calculate_damage(&att_stats, probe, &dc_skill, &context).damage,
+                |probe| damage_core::calculate_damage_with_formula(engine.rules().damage_formula(), &att_stats, probe, &dc_skill, &context).damage,
             )
         } else {
             (0, 0)
@@ -635,9 +635,9 @@ fn observe_damage_candidates_impl(
                     _ => damage_core::PetStats::new(1, 1, 1, 1, s, 1),
                 };
                 if increasing {
-                    damage_core::calculate_damage(&probe, &def_stats, &dc_skill, &context).damage
+                    damage_core::calculate_damage_with_formula(engine.rules().damage_formula(), &probe, &def_stats, &dc_skill, &context).damage
                 } else {
-                    damage_core::calculate_damage(&att_stats, &probe, &dc_skill, &context).damage
+                    damage_core::calculate_damage_with_formula(engine.rules().damage_formula(), &att_stats, &probe, &dc_skill, &context).damage
                 }
             },
         );

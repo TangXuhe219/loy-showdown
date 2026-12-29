@@ -91,7 +91,6 @@ impl BattleEngine {
     pub fn with_rules(mut self, rules: Arc<BattleRules>) -> Self {
         self.ability_hooks.bind_battle_rules(Arc::clone(&rules));
         self.faint_handler.ability_hooks.bind_battle_rules(Arc::clone(&rules));
-        self.skill_effect_registry.rules = Arc::clone(&rules);
         self.skill_effect_registry.bind_parameters(Arc::clone(&rules));
         self.rules = rules;
         self
@@ -417,7 +416,7 @@ impl BattleEngine {
         };
         // 本系加成：技能属性 ∈ 攻击者属性 → 1.25（洛克王国规则）
         let same_type = if attacker.spec.types.iter().any(|t| t == &skill.r#type) {
-            1.25
+            self.rules().param_f64(146, 1.25)
         } else {
             1.0
         };
@@ -425,7 +424,7 @@ impl BattleEngine {
         let incoming_damage_modifier = if incoming_damage_modifier <= 0.0 {
             0.0
         } else {
-            incoming_damage_modifier.max(0.01)
+            incoming_damage_modifier.max(0.01_f64)
         };
         let context = BattleContext::new(
             // 战斗内等级（ADR-202 B3）：优先运行时覆写（恶龙的奢望/荒芜之噬的
@@ -440,7 +439,7 @@ impl BattleEngine {
             incoming_damage_modifier,
             RoundingMode::Normal,
         );
-        let result = damage_core::calculate_damage(
+        let result = damage_core::calculate_damage_with_formula(self.rules().damage_formula(),
             &attacker_stats,
             &defender_stats,
             &Skill::new(
@@ -508,6 +507,7 @@ impl BattleEngine {
     ///   跳过回合日志/首回合入场/1.5~1.9（已执行，PreTurnPhaseResolver
     ///   skip_turn_start=true 整体跳过，避免重复触发回合开始特性）。
     pub fn execute_pre_action(&self, state: &mut BattleState) -> bool {
+        self.bind_state_parameters(state);
         let round = state.turn;
         let out = self.execute_pre_action_inner(state);
         Self::note_death_rounds(state, round);
@@ -699,6 +699,7 @@ impl BattleEngine {
         action0: BattleAction,
         action1: BattleAction,
     ) -> Option<usize> {
+        self.bind_state_parameters(state);
         let round = state.turn;
         let out = self.execute_turn_inner(state, action0, action1);
         Self::note_death_rounds(state, round);
@@ -1393,6 +1394,7 @@ mod tests {
             permanent_buffs: HashMap::new(),
             permanent_debuffs: HashMap::new(),
             moe_stacks: 0, induction_stacks: 0,
+            parameter_source: None,
             freeze_energy_cost_delta_this_turn: 0,
             retains_leader_traits: false,
             evolution_stage_index: None,
@@ -2410,4 +2412,18 @@ mod tests {
         assert!(d20 < d60, "物防候选应随等级下降（受伤变高）：{d20} vs {d60}");
     }
 
+}
+impl BattleEngine {
+    /// Attach or clear versioned pet data before standalone queries or after a restore.
+    pub fn bind_state_parameters(&self, state: &mut BattleState) {
+        for pet in state.sides.iter_mut().flat_map(|side| &mut side.pets) {
+            if self.rules.version().is_some() {
+                if !pet.parameter_source.as_ref().is_some_and(|old| Arc::ptr_eq(old, &self.rules)) {
+                    pet.parameter_source = Some(Arc::clone(&self.rules));
+                }
+            } else {
+                pet.parameter_source = None;
+            }
+        }
+    }
 }

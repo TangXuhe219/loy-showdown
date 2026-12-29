@@ -7,7 +7,7 @@ use crate::models::battle_skill_spec::BattleSkillSpec;
 
 /// An absent field explicitly preserves the authorized source spec.
 /// An absent *row* is invalid, even when the spec would be unchanged.
-#[derive(Default, Clone, Copy, Debug)]
+#[derive(Default, Clone, Copy, Debug, serde::Serialize)]
 pub struct SkillFields {
     pub priority: Option<i32>,
     pub max_hits: Option<i32>,
@@ -110,6 +110,9 @@ impl SkillCatalog {
         } else {
             base.clone()
         };
+        if BattleSkillSpec::is_willpower_strike_display_name(&base.name) {
+            self.rules.apply_wish_fields(&mut spec);
+        }
         fields.apply(&mut spec);
         Ok(spec)
     }

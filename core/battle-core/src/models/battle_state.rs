@@ -1261,3 +1261,11 @@ impl BattleSide {
         }
     }
 }
+
+impl BattleState {
+    pub(crate) fn rules_for_side(&self, side: usize) -> &crate::balance::BattleRules {
+        static ORIGINAL: crate::balance::BattleRules = crate::balance::BattleRules::UPSTREAM;
+        self.sides.get(side).and_then(|s| s.pets.get(s.current_idx))
+            .map(|p| p.parameter_rules()).unwrap_or(&ORIGINAL)
+    }
+}

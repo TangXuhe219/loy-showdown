@@ -361,7 +361,7 @@ pub trait EffectContext {
     /// 读取指定 side 当前精灵的战斗内有效等级（运行时覆写优先，回退 spec.level；
     /// ADR-202 B3 等级系）。默认 60（测试桩无语义）。
     fn get_battle_level(&self, _side: usize) -> i32 {
-        60
+        self.battle_rules().param_i32(914, 60)
     }
 
     /// 设置指定 side 当前精灵的战斗内等级（绝对值，写 level_override；恶龙的奢望入场 +39 用）。
@@ -704,7 +704,7 @@ pub trait EffectContext {
             } else {
                 0
             };
-            let floor = (self.get_max_hp(side) as i64) * (projected as i64) * 5 / 100;
+            let floor = i64::from(self.battle_rules().freeze_line(self.get_max_hp(side), projected));
             return (predicted as i64) + floor > hp as i64;
         }
         false
@@ -1457,7 +1457,7 @@ impl<'a> EffectContext for EngineContext<'a> {
         let reduced = {
             let pet = self.state.sides[side].current_pet();
             if pet.spec.trait_name.as_deref() == Some("盗魂铃") && pet.ever_entered_battle {
-                (amount - 4).max(0)
+                (amount - 4_i32).max(0)
             } else {
                 amount
             }
@@ -1488,7 +1488,7 @@ impl<'a> EffectContext for EngineContext<'a> {
         let pet = self.state.sides[side].current_pet_mut();
         if pet.carried_skills().iter().take(4).any(|s| s.name == "灵扰")
             && !pet.skill_overrides.get("灵扰").is_some_and(|o| o.hit_count_delta > 0) {
-            self.add_skill_hit_count_delta(side, "灵扰", 1);
+            self.add_skill_hit_count_delta(side, "灵扰", 1_i32);
         }
     }
 
@@ -1725,12 +1725,12 @@ impl<'a> EffectContext for EngineContext<'a> {
             let event = crate::models::battle_event::BattleEvent::TraitTriggered {
                 pet_id: pet.spec.id.clone(), trait_name: name.into(),
                 effect_brief: match name {
-                    "哨兵" => "速度+50，行动后脱离".into(),
-                    "先知" => "速度+50，双攻+50%".into(),
-                    _ => format!("速度累计+{}", stacks * 50),
+                    "哨兵" => format!("速度+{}，行动后脱离", 50_i32),
+                    "先知" => format!("速度+{}，双攻+{}%", 50_i32, (0.50_f64 * 100.0).round()),
+                    _ => format!("速度累计+{}", stacks * 50_i32),
                 },
             };
-            self.state.add_log(format!("  {} 触发{}（速度+50）", self.state.sides[side].current_pet().spec.name, name));
+            self.state.add_log(format!("  {} 触发{}（速度+{}）", self.state.sides[side].current_pet().spec.name, name, 50_i32));
             self.state.add_event(event);
         }
     }
@@ -1849,7 +1849,7 @@ impl<'a> EffectContext for EngineContext<'a> {
         let pet = &mut self.state.sides[side].current_pet_mut();
         for (_, e) in pet.buffs.iter_mut() {
             if e.polarity == BuffPolarity::Negative {
-                e.stacks *= 2;
+                e.stacks *= 2_i32;
             }
         }
         let moe = pet.moe_stacks;
@@ -1883,7 +1883,7 @@ impl<'a> EffectContext for EngineContext<'a> {
     fn double_burn_stacks(&mut self, side: usize) {
         let pet = &mut self.state.sides[side].current_pet_mut();
         if let Some(burn) = pet.status_effects.iter_mut().find(|s| s.r#type == StatusType::Burn) {
-            burn.stacks *= 2;
+            burn.stacks *= 2_i32;
         }
     }
     
@@ -2790,7 +2790,7 @@ impl<'a> EffectContext for EngineContext<'a> {
         for name in names.into_iter().flatten() {
             let entry = pet.skill_overrides.entry(name).or_default();
             entry.timed_cost_delta += amount;
-            entry.duration = Some(3);
+            entry.duration = Some(3_i32);
         }
     }
 
@@ -2909,7 +2909,7 @@ impl<'a> EffectContext for EngineContext<'a> {
             .skill_overrides
             .entry(skill_name.to_string())
             .or_insert_with(crate::models::skill_override::SkillOverride::new);
-        entry.power_multiplier *= 2.0;
+        entry.power_multiplier *= 2.0_f64;
     }
 
     fn has_used_attack_skill_this_turn(&self, side: usize) -> bool {
@@ -2934,7 +2934,7 @@ impl<'a> EffectContext for EngineContext<'a> {
         let pet = &mut self.state.sides[side].current_pet_mut();
         for entry in pet.buffs.values_mut() {
             if entry.polarity == BuffPolarity::Positive {
-                entry.stacks *= 2;
+                entry.stacks *= 2_i32;
             }
         }
     }
@@ -3254,7 +3254,7 @@ impl<'a> EffectContext for EngineContext<'a> {
         self.state.sides[side].current_pet().actual_healing_total
     }
     fn schedule_reboot(&mut self, side: usize) {
-        self.state.sides[side].current_pet_mut().reboot_until = Some(self.state.turn + 1);
+        self.state.sides[side].current_pet_mut().reboot_until = Some(self.state.turn + (1_i32 as i32));
     }
     fn get_healed_this_turn(&self, side: usize) -> i32 {
         self.state.sides[side].current_pet().healed_this_turn
@@ -3323,7 +3323,7 @@ impl<'a> EffectContext for EngineContext<'a> {
         let mut offset = 0u128;
         let mut selected: Vec<BattleSkillSpec> = Vec::new();
         let mut selected_types: HashSet<String> = HashSet::new();
-        while selected.len() < 3 && !candidates.is_empty() {
+        while selected.len() < (3_i32 as usize) && !candidates.is_empty() {
             let idx = crate::engine::pseudo_random::pick_index_from_seed(
                 base_seed ^ (offset as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15),
                 candidates.len(),
@@ -3582,13 +3582,13 @@ impl<'a> EffectContext for EngineContext<'a> {
                     pet.next_attack_extra_burst = true;
                 }
                 "天旋地转" => {
-                    power_bonus += 30;
+                    power_bonus += 30_i32;
                 }
                 "引雷" => {
-                    power_bonus += 20;
+                    power_bonus += 20_i32;
                 }
                 "电弧" => {
-                    power_bonus += 40;
+                    power_bonus += 40_i32;
                 }
                 "超导" => {
                     cost_delta -= 1;
@@ -3719,7 +3719,7 @@ impl EngineContext<'_> {
         // 借用和取念按来源槽抽取，允许同名。复写仍由 Pool 分支排除已携带技能。
         let valid = |s: &&BattleSkillSpec| s.is_morph_target();
         let choose = |mut refs: Vec<&BattleSkillSpec>| -> Option<BattleSkillSpec> {
-            if previous.is_some() && self.pseudo_seed(0x51A0_0002) % 12 != 0
+            if previous.is_some() && self.pseudo_seed(0x51A0_0002) % (12_i32 as u64) != 0
                 && refs.iter().any(|s| Some(s.name.as_str()) != previous) {
                 refs.retain(|s| Some(s.name.as_str()) != previous);
             }
@@ -3741,7 +3741,7 @@ impl EngineContext<'_> {
                 // Draw uniformly among eligible pets, then among that pet's skills.
                 // Exclude empty faces before drawing; bounded retries can miss all valid pets.
                 let enemies = &self.state.sides[self.state.opponent_index(side)].pets;
-                let avoid = previous.is_some() && self.pseudo_seed(0x51A0_0004) % 12 != 0 &&
+                let avoid = previous.is_some() && self.pseudo_seed(0x51A0_0004) % (12_i32 as u64) != 0 &&
                     enemies.iter().flat_map(face).filter(valid).any(|s| Some(s.name.as_str()) != previous);
                 let eligible = |s: &&BattleSkillSpec| valid(s) && (!avoid || Some(s.name.as_str()) != previous);
                 let mut owners = enemies.iter().enumerate().filter(|(_, p)| face(p).iter().filter(eligible).next().is_some());

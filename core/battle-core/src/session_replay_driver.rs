@@ -299,7 +299,8 @@ fn drive_inner(
     rules: Option<std::sync::Arc<crate::balance::BattleRules>>,
 ) -> DriveResult {
     let mut result = DriveResult::default();
-    let mut state = build_state(replay, skills, &mut result.skill_missing);
+    let level = rules.as_deref().map_or(60, |r| r.param_i32(914, 60));
+    let mut state = build_state_at_level(replay, skills, &mut result.skill_missing, level);
     // ADR-560：回放驱动使用「暂停-恢复」模式（auto_switch=false），由下回合观测
     // 的 on_field（协议接位结果）选择阵亡/技能脱离的替补；旧默认 auto_switch=true
     // 恒选首个存活替补，与真实换人目标不同（Table2 目标错配主因之一）。
@@ -581,7 +582,7 @@ fn drive_inner(
                             crate::protocol_effects::protocol_stat_stage_buff(*id)
                         {
                             if matches!(buff_type, crate::models::buff::BuffType::Speed) {
-                                delta += dir * (*stacks).clamp(1, 99) * 10;
+                                delta += dir * (*stacks).clamp(1, 99) * 10_i32;
                             }
                         }
                     }
@@ -610,7 +611,7 @@ fn drive_inner(
                                 crate::protocol_effects::protocol_mark_type(**id)
                                     == Some(crate::models::team_mark::MarkType::Slow)
                             })
-                            .map(|(_, stacks)| -10 * (*stacks).clamp(1, 99))
+                            .map(|(_, stacks)| -10_i32 * (*stacks).clamp(1, 99))
                             .sum()
                     })
                     .unwrap_or(0);
@@ -1090,10 +1091,20 @@ fn fmt_slots(set: &BTreeSet<(u8, u8)>) -> Vec<String> {
 }
 
 /// 引擎态播种：包的 `sides` → `BattleState`（未知字段按契约的 `None` 处理，不猜）。
+#[cfg(test)]
 fn build_state(
     replay: &SessionReplay,
     skills: &BTreeMap<u64, BattleSkillSpec>,
     skill_missing: &mut u64,
+) -> BattleState {
+    build_state_at_level(replay, skills, skill_missing, 60)
+}
+
+fn build_state_at_level(
+    replay: &SessionReplay,
+    skills: &BTreeMap<u64, BattleSkillSpec>,
+    skill_missing: &mut u64,
+    level: i32,
 ) -> BattleState {
     let mut sides = Vec::new();
     for (side, seed) in replay.sides.iter().enumerate() {
@@ -1157,7 +1168,7 @@ fn build_state(
                 // 愿力冲击系别等消费。
                 bloodline_type: pet_seed.bloodline_type.clone(),
                 bloodline_element: pet_seed.bloodline_element.clone(),
-                level: pet_seed.level.unwrap_or(60),
+                level: pet_seed.level.unwrap_or(level),
                 skills: pet_skills,
                 ..Default::default()
             };

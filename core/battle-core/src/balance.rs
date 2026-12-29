@@ -67,6 +67,7 @@ fn canonical(v: f64) -> [u8; 8] {
 #[derive(Debug)]
 pub struct BattleRules {
     version: Option<String>,
+    pub(crate) catalog_digest: Option<[u8; 32]>,
     parameters: Option<Box<crate::parameters::Parameters>>,
     matrix: Option<Box<TypeMatrix>>,
     amounts: Option<[i32; STATUS_FIELDS.len()]>,
@@ -100,7 +101,9 @@ impl BattleRules {
     pub const SNOW_KEY: &'static str = INT_KEYS[0];
     // Used only by the original, unversioned constructor.
     pub(crate) const UPSTREAM: Self = Self {
-        version: None, parameters: None,
+        version: None,
+        catalog_digest: None,
+        parameters: None,
         amounts: None, matrix: None,
         ints: [Weather::SNOW_FREEZE_STACKS, 2, 1],
         rates: [0.02, 0.02, 0.03],
@@ -126,7 +129,7 @@ impl BattleRules {
             let (_, min, max) = RATES[j];
             v.is_finite() && (min..=max).contains(&v)
         })?;
-        Ok(Self { version: Some(version.to_owned()), parameters: None, ints, rates, amounts: None, matrix: None })
+        Ok(Self { version: Some(version.to_owned()), catalog_digest: None, parameters: None, ints, rates, amounts: None, matrix: None })
     }
 
     pub const MATRIX_LAYOUT: u32 = 5;
@@ -216,6 +219,7 @@ impl BattleRules {
         if self.parameters.is_some() {
             field(&mut layout, crate::parameters::SCHEMA.as_bytes());
         }
+        if self.catalog_digest.is_some() { field(&mut layout, b"battle.catalog.v1"); }
         let layout: [u8; 32] = layout.finalize().into();
         let mut content = Sha256::new();
         field(&mut content, b"loy.rules.content.v1");
@@ -239,6 +243,7 @@ impl BattleRules {
             for value in &values.ints { content.update(value.to_le_bytes()); }
             for &value in &values.rates { content.update(canonical(value)); }
         }
+        if let Some(digest) = self.catalog_digest { content.update(digest); }
         RulesIdentity { layout, content: content.finalize().into() }
     }
 
@@ -496,3 +501,100 @@ macro_rules! bind_handler {
     };
 }
 pub(crate) use bind_handler;
+
+impl BattleRules {
+    pub(crate) fn freeze_line(&self, max_hp: i32, stacks: i32) -> i32 {
+        let percent = 5_i32;
+        let line = i128::from(max_hp) * i128::from(stacks) * i128::from(percent) / 100;
+        line.clamp(0, i128::from(i32::MAX)) as i32
+    }
+}
+
+impl BattleRules {
+    pub fn damage_formula(&self) -> damage_core::DamageFormula {
+        damage_core::DamageFormula::new(
+            self.param_f64(259, 45.0), self.param_f64(258, 10.0),
+            self.param_f64(257, 41.0), self.param_i32(861, 24),
+        ).expect("validated damage coefficient schema")
+    }
+}
+
+impl BattleRules {
+    pub fn stat_formula(&self) -> damage_core::StatFormula {
+        damage_core::StatFormula::new(
+            [self.param_f64(245, 25.0) as f32, self.param_f64(246, 50.0) as f32,
+             self.param_f64(247, 10.0) as f32],
+            [self.param_i32(862, 2), self.param_i32(863, 2)],
+            [self.param_f64(260, 100.0) as f32, self.param_f64(261, 100.0) as f32,
+             self.param_f64(262, 200.0) as f32, self.param_f64(263, 200.0) as f32],
+        ).expect("validated stat coefficient schema")
+    }
+}
+
+/// Four low bits correspond to the ordered battle slots, independently of skill IDs.
+pub(crate) fn matches_slot(position: Option<usize>, mask: i32) -> bool {
+    position.is_some_and(|i| i < 4 && mask & (1 << i) != 0)
+}
+
+impl BattleRules {
+    pub(crate) fn apply_wish_fields(&self, spec: &mut crate::models::battle_skill_spec::BattleSkillSpec) {
+        spec.power = spec.power;
+        spec.energy_cost = spec.energy_cost;
+    }
+}
+
+impl BattleRules {
+    pub fn reverse_stats(&self, base: &damage_core::PetBaseStats, observed: &damage_core::PetStats,
+        rounding: damage_core::RoundingMode, iv_max: i32, cultivation: damage_core::cultivation::Cultivation,
+    ) -> Vec<damage_core::stat_reverse::NatureSolution> {
+        damage_core::stat_reverse::reverse_pet_stats_at_with_formula(
+            self.stat_formula(), self.param_i32(913, 3) as usize,
+            base, observed, rounding, iv_max, cultivation)
+    }
+
+    pub fn estimate_ko_turns(&self, damage: i32, hp: i32, cost: i32) -> Option<u32> {
+        damage_core::ko_turns_with_focus_with_rules(
+            self.param_i32(917, 10),
+            self.param_f64(276, 5.0), damage, hp, cost)
+    }
+
+    pub fn type_effects(&self, effects: &[damage_core::TypeEffectiveness]) -> f64 {
+        damage_core::calculate_type_modifier_with_rules(
+            self.param_f64(275, 0.5), effects)
+    }
+}
+
+impl BattleRules {
+    /// Use this profile for a new PVP import. An observed level remains authoritative.
+    pub fn pvp_cultivation(&self) -> damage_core::cultivation::Cultivation {
+        use damage_core::cultivation::Cultivation;
+        let original = Cultivation::pvp();
+        Cultivation::with_growth_level(
+            self.param_i32(914, original.level),
+            self.param_i32(918, original.breakthrough_stage),
+            self.param_i32(919, original.growth_level),
+        )
+    }
+}
+
+impl BattleRules {
+    pub(crate) fn stat_percent(&self, stages: i32) -> i64 {
+        (0.10_f64 * f64::from(stages) * 100.0).round() as i64
+    }
+
+    pub(crate) fn in_burst_window(&self, turn: i32, pet: &crate::models::pet_battle_state::PetBattleState) -> bool {
+        let start = pet.burst_entry_turn;
+        let extra = if pet.trait_buffs.get("连续负荷") == Some(&1) {
+            1_i32
+        } else { 0 };
+        start >= 0 && i64::from(turn) <= i64::from(start) + i64::from(1_i32) + i64::from(extra)
+    }
+
+    pub(crate) fn choice_discount(&self, name: &str) -> i32 {
+        match name {
+            "超声波" => 1_i32,
+            "龙守望" => 1_i32,
+            _ => 0,
+        }
+    }
+}
