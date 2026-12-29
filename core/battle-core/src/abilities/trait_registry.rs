@@ -314,7 +314,7 @@ crate::balance::bound_handler!(HappyChime);
             fn on_turn_end(&self, ctx: &mut dyn crate::engine::effect_context::EffectContext, side: usize) {
                 use crate::models::{battle_state::Weather, status_effect::StatusType};
                 if ctx.get_weather() == Weather::Dreamland {
-                    ctx.add_status_with_source(1 - side, StatusType::Parasite, 3_i32, side);
+                    ctx.add_status_with_source(1 - side, StatusType::Parasite, self.bound_rules().param_i32(621, 3), side);
                     ctx.add_log("  [幸福铃音] 尝试施加3层寄生".to_owned());
                 }
             }
@@ -452,7 +452,7 @@ crate::balance::bound_handler!(HappyChime);
     ///
     /// 典型示例："地脉" 精灵初始能量为 0。
     pub fn initial_energy_for(&self, name: Option<&str>) -> i32 {
-        name.and_then(|n| self.resolve(n)).map(|t| t.initial_energy()).unwrap_or(10_i32)
+        name.and_then(|n| self.resolve(n)).map(|t| t.initial_energy()).unwrap_or(self.rules.param_i32(512, 10))
     }
 
     /// 查询持有指定特性精灵的能量上限。

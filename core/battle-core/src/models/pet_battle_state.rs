@@ -484,9 +484,9 @@ impl PetBattleState {
             return 0;
         }
         // 保留1HP机制
-        if self.retain_hp_this_turn && amount >= self.current_hp && self.current_hp > 1_i32 {
-            let actual = self.current_hp - 1_i32;
-            self.current_hp = 1_i32;
+        if self.retain_hp_this_turn && amount >= self.current_hp && self.current_hp > self.parameter_rules().param_i32(527, 1) {
+            let actual = self.current_hp - self.parameter_rules().param_i32(527, 1);
+            self.current_hp = self.parameter_rules().param_i32(527, 1);
             return actual;
         }
         let actual = if amount < self.current_hp { amount } else { self.current_hp };
@@ -537,7 +537,7 @@ impl PetBattleState {
             return 0;
         }
         if self.trait_buffs.contains_key("伪造账单") {
-            self.take_damage(amount.saturating_mul(2_i32));
+            self.take_damage(amount.saturating_mul(self.parameter_rules().param_i32(857, 2)));
             return 0;
         }
         let actual = if (self.max_hp - self.current_hp) < amount {
@@ -1000,10 +1000,10 @@ impl PetBattleState {
     pub fn life_steal_rate(&self) -> f64 {
         let mut rate = 0.0;
         if let Some(&stacks) = self.trait_buffs.get("渴求") {
-            rate += 0.5_f64 * stacks as f64;
+            rate += self.parameter_rules().param_f64(248, 0.5) * stacks as f64;
         }
         if let Some(&stacks) = self.trait_buffs.get("贪得无厌") {
-            rate += 0.5_f64 * stacks as f64;
+            rate += self.parameter_rules().param_f64(256, 0.5) * stacks as f64;
         }
         if let Some(&percent) = self.trait_buffs.get("契约的形状-暗星球") {
             rate += percent as f64 / 100.0;
@@ -1011,7 +1011,7 @@ impl PetBattleState {
         // 「贪婪」类技能通道(每层 10%;贪婪 = 10 层 = 100%)
         // 2026-09-24 修复:此前「贪婪」键无任何消费方,效果从未生效(CORR-BATTLE-011)
         if let Some(&stacks) = self.trait_buffs.get("贪婪") {
-            rate += 0.10_f64 * stacks as f64;
+            rate += self.parameter_rules().param_f64(253, 0.10) * stacks as f64;
         }
         // 能力等级 buff 通道（buffs + 常驻增/减益三表，与 effective_stats 同遍历口径）
         for (key, entry) in self
@@ -1420,7 +1420,7 @@ impl PetBattleState {
     pub fn water_wing_discount(&self) -> i32 {
         self.trait_buffs.get("水翼推进")
             .or_else(|| self.trait_buffs.get("水翼飞升"))
-            .copied().unwrap_or(0).clamp(0, 99_i32)
+            .copied().unwrap_or(0).clamp(0, self.parameter_rules().param_i32(860, 99))
     }
 
     /// **携带**技能里的 0 能耗数量（「贮藏」消费；单源实现，L1-016）。

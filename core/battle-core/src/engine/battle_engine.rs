@@ -424,7 +424,7 @@ impl BattleEngine {
         let incoming_damage_modifier = if incoming_damage_modifier <= 0.0 {
             0.0
         } else {
-            incoming_damage_modifier.max(0.01_f64)
+            incoming_damage_modifier.max(self.rules().param_f64(137, 0.01))
         };
         let context = BattleContext::new(
             // 战斗内等级（ADR-202 B3）：优先运行时覆写（恶龙的奢望/荒芜之噬的
@@ -558,12 +558,12 @@ impl BattleEngine {
                     .complete_faint_switch(state, side_idx, candidates[0]);
             }
         }
-        if state.turn > crate::models::match_format::RULE_MAX_TURNS {
+        if state.turn > self.rules().param_i32(556, crate::models::match_format::RULE_MAX_TURNS) {
             // 达到规则回合上限（ADR-298 D1：50，全模式统一）：按生命格判定胜负。
             // 注意不是 MAX_TURNS（200 = 纯死锁兜底，正常永远晚于本分支）。
             state.add_log(format!(
                 "⚠️ 达到规则回合上限 {}，按生命格判定胜负",
-                crate::models::match_format::RULE_MAX_TURNS
+                self.rules().param_i32(556, crate::models::match_format::RULE_MAX_TURNS)
             ));
             let lives0 = state.sides[0].lives;
             let lives1 = state.sides[1].lives;
@@ -2425,5 +2425,28 @@ impl BattleEngine {
                 pet.parameter_source = None;
             }
         }
+    }
+}
+
+impl BattleEngine {
+    /// Initialize a fresh team only. Restores must preserve counters from the snapshot.
+    pub fn side_for_format(
+        &self,
+        team: crate::models::battle_team_spec::BattleTeamSpec,
+        mut pets: Vec<crate::models::pet_battle_state::PetBattleState>,
+        format: crate::models::match_format::MatchFormat,
+    ) -> crate::models::battle_state::BattleSide {
+        use crate::models::match_format::MatchFormat;
+        let lives = match format {
+            MatchFormat::Singles66 => self.rules().param_i32(907, format.initial_lives()),
+            MatchFormat::Draft3v3 => self.rules().param_i32(908, format.initial_lives()),
+        };
+        for pet in &mut pets {
+            pet.parameter_source = self.rules.version().is_some().then(|| self.rules.clone());
+        }
+        let mut side = crate::models::battle_state::BattleSide::new_with_lives(team, pets, lives);
+        side.resonance_uses_left = super::resonance_phase_resolver::resonance_max_uses_with_rules(
+            self.rules(), side.team_spec.resonance_magic.as_deref());
+        side
     }
 }

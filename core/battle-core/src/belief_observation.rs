@@ -182,7 +182,7 @@ fn observe_damage_candidates_impl(
     let direction = v.get("direction").and_then(|x| x.as_str()).unwrap_or("");
     let skill_name = v.get("skill_name").and_then(|x| x.as_str()).unwrap_or("");
     let observed = v.get("observed_damage").and_then(|x| x.as_i64()).unwrap_or(0) as i32;
-    let hit_count = v.get("hit_count").and_then(|x| x.as_i64()).unwrap_or(1).clamp(1, (999_i32 as i64)) as i32;
+    let hit_count = v.get("hit_count").and_then(|x| x.as_i64()).unwrap_or(1).clamp(1, (engine.rules().param_i32(528, 999) as i64)) as i32;
     if !matches!(direction, "attacker" | "defender") {
         return Err(format!("unknown direction: {direction}"));
     }

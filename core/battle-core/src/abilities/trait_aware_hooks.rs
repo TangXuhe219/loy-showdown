@@ -709,7 +709,7 @@ impl AbilityHooks for TraitAwareHooks {
             .map(|t| t.get_hit_count(state, side_idx, skill))
             .unwrap_or_else(|| skill.max_hits.unwrap_or(1).max(1));
         // 注意：buffs 连击增减由引擎层聚合，此处仅返回特性基础值
-        trait_hit_count.max(1).min(999_i32)
+        trait_hit_count.max(1).min(self.registry.rules.param_i32(528, 999))
     }
 
     /// 只读诊断（ADR-434 特性生效点）：逐特性 × 六维列出**非中性**的条件加成。

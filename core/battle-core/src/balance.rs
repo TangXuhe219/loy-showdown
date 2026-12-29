@@ -504,7 +504,7 @@ pub(crate) use bind_handler;
 
 impl BattleRules {
     pub(crate) fn freeze_line(&self, max_hp: i32, stacks: i32) -> i32 {
-        let percent = 5_i32;
+        let percent = self.param_i32(812, 5);
         let line = i128::from(max_hp) * i128::from(stacks) * i128::from(percent) / 100;
         line.clamp(0, i128::from(i32::MAX)) as i32
     }
@@ -538,8 +538,8 @@ pub(crate) fn matches_slot(position: Option<usize>, mask: i32) -> bool {
 
 impl BattleRules {
     pub(crate) fn apply_wish_fields(&self, spec: &mut crate::models::battle_skill_spec::BattleSkillSpec) {
-        spec.power = spec.power;
-        spec.energy_cost = spec.energy_cost;
+        spec.power = self.param_i32(905, spec.power);
+        spec.energy_cost = self.param_i32(906, spec.energy_cost);
     }
 }
 

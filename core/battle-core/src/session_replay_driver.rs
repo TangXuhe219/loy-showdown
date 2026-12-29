@@ -611,7 +611,7 @@ fn drive_inner(
                                 crate::protocol_effects::protocol_mark_type(**id)
                                     == Some(crate::models::team_mark::MarkType::Slow)
                             })
-                            .map(|(_, stacks)| -10_i32 * (*stacks).clamp(1, 99))
+                            .map(|(_, stacks)| -engine.rules().param_i32(855, 10) * (*stacks).clamp(1, 99))
                             .sum()
                     })
                     .unwrap_or(0);
