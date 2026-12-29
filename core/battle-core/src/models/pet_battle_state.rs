@@ -713,7 +713,7 @@ impl PetBattleState {
         linear_negative: bool,
     ) -> EffectiveStatParts {
         use damage_core::PetStats;
-        use super::buff::{BuffType, NegativeBuffType, PositiveBuffType};
+        use super::buff::{speed_stage_flat_delta, BuffType, NegativeBuffType, PositiveBuffType};
 
         // ADR-340 / DBT-ENGINE-046：等级变化时按官方属性公式**重算六维**（等级经六维与等级
         // 系数两处进入伤害；此前只接系数 ⇒ 高估降级精灵输出、低估其受伤）。等级未变 ⇒ None。
@@ -769,8 +769,7 @@ impl PetBattleState {
                 // 速度：固定值 +10/层（halved 时减半——棱镜球/绝缘球，~/ 语义=向零截断）
                 BuffKey::Typed { buff_type: BuffType::Speed, halved, .. }
                 | BuffKey::Positive { positive_type: PositiveBuffType::SpeedUp, halved, .. } => {
-                    let delta = 10 * stacks as i64;
-                    speed_stage_flat += if *halved { delta / 2 } else { delta };
+                    speed_stage_flat += speed_stage_flat_delta(stacks, *halved);
                 }
                 BuffKey::Negative {
                     negative_type: NegativeBuffType::AttackDown,
@@ -801,7 +800,7 @@ impl PetBattleState {
                     ..
                 } => {
                     // 速度减益：固定值 -10/层（对齐 Dart，无 halved 通道）
-                    speed_stage_flat -= 10 * stacks as i64;
+                    speed_stage_flat += speed_stage_flat_delta(-stacks, false);
                 }
                 _ => {}
             }

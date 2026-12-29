@@ -1184,6 +1184,11 @@ pub(crate) mod battle_session {
         /// RM-LINEUP-007 B：当前计划步搜索偏置提示（用户队卡意图先验；只软偏置根层，
         /// 不写真值/不限制合法集）。随会话创建而空，由 `advisor_set_plan_prior` 更新。
         pub plan_prior_hint: Option<battle_ai::team_plan::PlanPriorHint>,
+        /// ADR-588（军师敌方能力等级增益注入）：敌方能力等级净层数暂存账本。
+        /// 协议真值注入时敌方能力等级**不写** `sess.state`（防双计红线），暂存于此；
+        /// 仅军师搜索前在 state **克隆**上种子（`seed_enemy_stat_stages`）。
+        /// 随会话创建而空，新局自动复位。
+        pub enemy_stat_stages: battle_core::calibration::EnemyStatStageLedger,
     }
 
     /// 单精灵敌方配置信念（ADR-097 P2 · D3 序贯收窄）。
@@ -1748,6 +1753,8 @@ pub(crate) mod battle_session {
             skill_runtime_truth: Default::default(),
             // RM-LINEUP-007 B：计划步搜索偏置提示随会话创建而空
             plan_prior_hint: None,
+            // ADR-588：敌方能力等级暂存账本随会话创建而空（新局自动复位）
+            enemy_stat_stages: Default::default(),
         };
         Ok((session, init_json))
     }
@@ -2831,7 +2838,13 @@ pub(crate) mod battle_session {
         if !boundary_common::advisor::side_skill_face_calibrated(&sess.state, side_idx.min(1)) {
             return None;
         }
-        Some(sess.state.clone())
+        // ADR-588：把暂存的敌方能力等级种子进搜索克隆（会话态 sess.state 保持恒空）。
+        let mut state = sess.state.clone();
+        battle_core::protocol_effects::seed_enemy_stat_stages(
+            &mut state,
+            &sess.enemy_stat_stages,
+        );
+        Some(state)
     }
 
     /// [search_current_state_stats] 的会话快照——闸门与 [`search_current_state_in`] 同源
@@ -3048,7 +3061,7 @@ pub(crate) mod battle_session {
 
     /// 会话快照（含暂停闸 + AI 等级口径解析；`None` = 本拍不出预测）。
     /// 只克隆状态，MCTS 在锁外跑（见 [enemy_prediction_summary]）。
-    fn enemy_prediction_summary_in(
+    pub(crate) fn enemy_prediction_summary_in(
         sess: &SessionState,
         ai_grade: &str,
     ) -> Option<(BattleState, String)> {
@@ -3060,7 +3073,13 @@ pub(crate) mod battle_session {
         } else {
             ai_grade.to_string()
         };
-        Some((sess.state.clone(), grade))
+        // ADR-588：搜索用克隆种子敌方能力等级（会话态 sess.state 保持恒空，防双计）。
+        let mut state = sess.state.clone();
+        battle_core::protocol_effects::seed_enemy_stat_stages(
+            &mut state,
+            &sess.enemy_stat_stages,
+        );
+        Some((state, grade))
     }
 
     /// 生成当前会话的 AI 军师建议 JSON（五区块；与 core/ffi `session_advice` 同构）。
@@ -3242,8 +3261,15 @@ pub(crate) mod battle_session {
         } else {
             Vec::new()
         };
+        // ADR-588：交给军师/搜索作业/Worker 快照的是**克隆**——先种子敌方能力等级；
+        // 会话态 sess.state 敌方 buffs 保持恒空（防双计红线：belief 反解再乘）。
+        let mut state = sess.state.clone();
+        battle_core::protocol_effects::seed_enemy_stat_stages(
+            &mut state,
+            &sess.enemy_stat_stages,
+        );
         AdviceSnapshot::Ready(
-            sess.state.clone(),
+            state,
             sess.enemy_model.clone(),
             sess.ai_grade.clone(),
             sess.reveals,
@@ -3786,8 +3812,14 @@ pub(crate) mod battle_session {
         if sess.state.winner.is_some() {
             return None;
         }
+        // ADR-588：敌方动作价值矩阵也按种子后的搜索克隆构建（会话态保持恒空）。
+        let mut state = sess.state.clone();
+        battle_core::protocol_effects::seed_enemy_stat_stages(
+            &mut state,
+            &sess.enemy_stat_stages,
+        );
         Some((
-            sess.state.clone(),
+            state,
             sess.enemy_model.clone(),
             sess.ai_grade.clone(),
             sess.reveals,
@@ -4575,6 +4607,9 @@ pub(crate) mod battle_session {
         settlement_damage: i32,
         starfall_layers: i32,
     ) -> String {
+        // ADR-588 §4（显式口径，非遗漏）：正向预览族（含 LLM K 段敌方预览）**不种子**
+        // 敌方能力等级——与 belief 反解共用正向同源公式，等级由显式 `enemy_stages`
+        // 入参 / TS 等级账承担；种子只覆盖搜索/矩阵族（E1/E2/E4/预测/胜率）。
         let state = &sess.state;
         let engine = &sess.engine;
         let attacker_side = side_idx.min(1);
@@ -5487,7 +5522,14 @@ pub(crate) mod battle_session {
         side_idx: usize,
         cands: &[SnapSkill],
     ) -> String {
-        let state = &sess.state;
+        // ADR-588 §4：E2 候选威胁排序与 E1/E4/预测同属搜索/矩阵族——克隆后种子敌方
+        // 能力等级（会话态 sess.state 保持恒空，防双计）。
+        let mut seeded_state = sess.state.clone();
+        battle_core::protocol_effects::seed_enemy_stat_stages(
+            &mut seeded_state,
+            &sess.enemy_stat_stages,
+        );
+        let state = &seeded_state;
         let engine = &sess.engine;
         let specs: Vec<battle_core::models::battle_skill_spec::BattleSkillSpec> =
             cands.iter().map(boundary_common::snapshot::to_skill_spec).collect();
@@ -6224,6 +6266,9 @@ fn apply_protocol_truth_in(sess: &mut battle_session::SessionState, v: &serde_js
     let mut new_protocol_vampirism: Vec<(usize, usize)> = Vec::new();
     let mut skill_runtime_updates: Vec<(usize, usize, battle_core::protocol_apply::SkillRuntimeTruth)> =
         Vec::new();
+    // ADR-588：敌方能力等级净层数暂存更新（行循环内只收集不写——借用分离；循环后统一落账）。
+    let mut enemy_stage_updates: Vec<(usize, usize, battle_core::calibration::StatStageStash)> =
+        Vec::new();
     let mut winner_cleared = 0usize;
     for (key, side_idx) in [("my", my_idx), ("enemy", 1 - my_idx)] {
         let Some(rows) = v
@@ -6469,6 +6514,8 @@ fn apply_protocol_truth_in(sess: &mut battle_session::SessionState, v: &serde_js
                     !matches!(k, battle_core::models::buff::BuffKey::Typed { .. })
                 });
             }
+            // ADR-588：敌方能力等级净层数（不写引擎；旁路暂存会话账本，搜索根克隆种子）。
+            let mut row_enemy_stash = battle_core::calibration::StatStageStash::default();
             if let Some(effects) = row.get("effects").and_then(|x| x.as_array()) {
                 // **ADR-429 批3：效果应用收敛到 battle-core 单点**
                 //（`protocol_effects::apply_effects_to_pet`——本块原 wasm 私有实现已删除，
@@ -6504,6 +6551,9 @@ fn apply_protocol_truth_in(sess: &mut battle_session::SessionState, v: &serde_js
                 );
                 effects_applied += eff_receipt.applied;
                 effects_unmapped += eff_receipt.unmapped;
+                // ADR-588：敌方能力等级净层数（我方侧恒空）；行末统一写入会话账本。
+                row_enemy_stash =
+                    battle_core::calibration::StatStageStash::from_entries(&eff_receipt.enemy_stat_stages);
                 // 逐条留痕（同帧同 id 只记一次，带层数/名称/侧别/宠物）——机制覆盖审计
                 // 的原始输入（名称从原始 JSON 反查，回执只带 id/层数）。
                 for (id, stacks) in &eff_receipt.unmapped_ids {
@@ -6537,6 +6587,10 @@ fn apply_protocol_truth_in(sess: &mut battle_session::SessionState, v: &serde_js
                 // 萌化层数快照重建（DBT-ENGINE-054）：本行无 effects 键 ⇒ 视同协议效果账为空
                 // ⇒ 萌化目标 0（解除萌化照常沿链回升）。
                 pet.sync_moe_stacks_from_protocol(0);
+            }
+            // ADR-588：敌方每行一条暂存更新（全 0 = 清旧，快照幂等语义同我方 Typed）。
+            if side_idx != my_idx {
+                enemy_stage_updates.push((side_idx, pet_idx, row_enemy_stash));
             }
             // ADR-459 P2-1：技能回合态（冷却/蓄力）真值重锚 + 覆盖标记（与 FFI 同源单点）。
             let runtime_truth =
@@ -6695,6 +6749,10 @@ fn apply_protocol_truth_in(sess: &mut battle_session::SessionState, v: &serde_js
         if let Some(table) = sess.skill_runtime_truth.get_mut(side) {
             table.insert(pet_idx, rt);
         }
+    }
+    // ADR-588：敌方能力等级暂存落会话账本（按行序快照清写；不写 sess.state）。
+    for (side, pet_idx, stash) in enemy_stage_updates {
+        sess.enemy_stat_stages.record_pet(side, pet_idx, stash);
     }
     // ADR-444 D3：先应用协议换入观测（显式 old/new，解决该侧既有 pending），
     // 再为「本拍阵亡且尚未观测到换入」的侧创建 protocol pending（在 ADR-442 恢复
@@ -8699,8 +8757,10 @@ pub fn battle_rank_enemy_skill_candidates(side_idx: usize, candidates_json: &str
 ///   整数总量**（连击技须能整除 hit_count，段间增益类连击自动拒收留痕）；
 /// - `type:"totals"`：`+ { totals:{hp,attack,magic_attack,defense,magic_defense,speed} }`
 ///   （0x0102 六维 total 观测，逐维并入）；
-/// - `type:"speed"`：`+ { ordering:"enemy_first"|"our_first", our_speed }`
-///   （先手闭区间语义；our_speed = 我方结算时刻有效速度，先手技回合不得作观测）。
+/// - `type:"speed"`：`+ { ordering:"enemy_first"|"our_first", our_speed,
+///   enemy_stages?: { speed? } }`（先手闭区间语义；our_speed = 我方结算时刻有效速度，
+///   先手技回合不得作观测；`enemy_stages.speed` = 敌方速度能力等级净层数，按引擎同源
+///   ±10/层折进比较基准（ADR-588 §3），缺键保持旧行为不折算）。
 ///
 /// 返回 `{ status:"applied"|"contradiction"|"rejected", reason, belief:{...} }`：
 /// 矛盾 = 保留旧信念 + 计数留痕（L1-019 禁静默清空）；`belief` 为观测后快照
@@ -10978,6 +11038,189 @@ mod tests {
             after_damage,
             "同一协议快照重复注入不得叠加能力等级"
         );
+        let _ = battle_session::end();
+    }
+
+    /// ADR-588：双侧 effects 注入后——
+    /// ① 我方能力等级照旧入引擎；敌方**不写会话态**的五维能力等级 Typed（防双计红线：
+    ///    恒空不变量只覆盖五维能力等级 Typed——敌方 Vampirism / Positive PowerUpPercent /
+    ///    trait_buffs 本就合法落引擎）；
+    /// ② 搜索克隆（军师快照 / Worker 快照 / 敌方预测）敌方 Typed 非空（含速度阶固定值）；
+    /// ③ 重复注入幂等不叠层；④ belief 观测入口（observe_enemy_event）基线不受种子影响。
+    #[test]
+    fn enemy_stat_stages_seed_search_clone_only_not_session() {
+        use battle_core::models::buff::{BuffKey, BuffType};
+        let _guard = test_session_lock();
+        let _ = battle_session::end();
+        let (snap, _) = belief_test_snap();
+        battle_session::start(&snap, "Free", None).expect("开局成功");
+
+        let typed = |buff_type: BuffType| BuffKey::Typed {
+            buff_type,
+            halved: false,
+            source: Some("protocol".to_string()),
+            from_trait: false,
+        };
+        // 真实不变量：会话态敌方不得出现「source=protocol 的五维能力等级 Typed」
+        // （其它 Typed / Positive / trait_buffs 本就合法落引擎）。
+        let has_protocol_capability_typed =
+            |pet: &battle_core::models::pet_battle_state::PetBattleState| -> bool {
+                pet.buffs.keys().any(|k| {
+                    matches!(
+                        k,
+                        BuffKey::Typed { buff_type, source: Some(src), .. }
+                            if src == "protocol"
+                                && matches!(
+                                    buff_type,
+                                    BuffType::Attack
+                                        | BuffType::MagicAttack
+                                        | BuffType::Defense
+                                        | BuffType::MagicDefense
+                                        | BuffType::Speed
+                                )
+                    )
+                })
+            };
+        // 基线：敌方打我伤害（会话态无任何等级 buff）与敌方有效速度。
+        let base_pv: serde_json::Value =
+            serde_json::from_str(&battle_session::preview_skill_damages(1)).expect("预览 JSON");
+        let base_damage = base_pv[0]["damage"].as_i64().expect("敌方技伤害") as i32;
+        let base_speed = {
+            let guard = battle_session::session_lock();
+            let sess = guard.as_ref().expect("活跃会话");
+            sess.state.sides[1].pets[0].effective_stats(&|_| 0.0).speed
+        };
+
+        // 双侧 effects：我方物攻 +2 入引擎；敌方物防 -3 / 速度 +2 / 物攻 +2 只暂存账本。
+        let payload = r#"{"myIndex":0,"sides":{
+            "my":[{"name":"迪莫A","effects":[{"id":20010010,"stacks":2}]}],
+            "enemy":[{"name":"敌T","effects":[
+                {"id":20010070,"stacks":3},
+                {"id":20010100,"stacks":2},
+                {"id":20010010,"stacks":2}
+            ]}]
+        }}"#;
+        let out = battle_apply_protocol_truth(payload).expect("注入成功");
+        assert!(
+            out.contains("\"effectsApplied\":1"),
+            "仅我方能力等级计 applied: {out}"
+        );
+        // ① 会话态：我方入引擎 + 敌方无五维能力等级 Typed + 账本暂存 + 敌方有效速度未变
+        {
+            let guard = battle_session::session_lock();
+            let sess = guard.as_ref().expect("活跃会话");
+            let my_attack = sess.state.sides[0].pets[0]
+                .buffs
+                .get(&typed(BuffType::Attack))
+                .map(|e| e.stacks);
+            assert_eq!(my_attack, Some(2), "我方能力等级照旧入引擎");
+            assert!(
+                !has_protocol_capability_typed(&sess.state.sides[1].pets[0]),
+                "会话态敌方不得有五维能力等级 Typed（防双计红线）"
+            );
+            assert_eq!(
+                sess.state.sides[1].pets[0].effective_stats(&|_| 0.0).speed,
+                base_speed,
+                "会话态敌方不得带速度阶"
+            );
+            let stash = sess.enemy_stat_stages.get(1, 0).expect("敌方能力等级已暂存");
+            assert_eq!(
+                (stash.attack, stash.defense, stash.speed),
+                (2, -3, 2),
+                "账本净层数"
+            );
+        }
+
+        // ② 搜索克隆：Worker 快照（advice_snapshot_in 路径）与敌方预测克隆都种子非空。
+        let bytes = battle_session::advisor_session_snapshot_export().expect("可导出军师快照");
+        let snap = battle_ai::decode_snapshot(&bytes).expect("军师快照可解码");
+        let pred_state = {
+            let guard = battle_session::session_lock();
+            let sess = guard.as_ref().expect("活跃会话");
+            let pred_state = battle_session::enemy_prediction_summary_in(sess, "Free")
+                .expect("活跃会话可预测")
+                .0;
+            // 取克隆后会话态必须仍无五维能力等级 Typed（种子只动克隆）
+            assert!(
+                !has_protocol_capability_typed(&sess.state.sides[1].pets[0]),
+                "取搜索克隆不得回写会话态"
+            );
+            pred_state
+        };
+        for (label, state) in [("worker_snapshot", snap.state), ("prediction", pred_state)] {
+            let foe = &state.sides[1].pets[0];
+            assert!(
+                !foe.buffs.is_empty(),
+                "{label} 搜索克隆敌方 Typed 必须非空"
+            );
+            assert_eq!(
+                foe.buffs.get(&typed(BuffType::Attack)).map(|e| e.stacks),
+                Some(2),
+                "{label} 敌方物攻阶"
+            );
+            assert_eq!(
+                foe.buffs.get(&typed(BuffType::Defense)).map(|e| e.stacks),
+                Some(-3),
+                "{label} 敌方物防阶"
+            );
+            assert_eq!(
+                foe.buffs.get(&typed(BuffType::Speed)).map(|e| e.stacks),
+                Some(2),
+                "{label} 敌方速度阶"
+            );
+            assert_eq!(
+                foe.effective_stats(&|_| 0.0).speed,
+                base_speed + 20,
+                "{label} 速度阶走固定值通道（+10/层）"
+            );
+        }
+
+        // ③ 幂等：重复注入同一快照，账本与搜索克隆种子均不叠层。
+        let _ = battle_apply_protocol_truth(payload).expect("重复注入");
+        {
+            let guard = battle_session::session_lock();
+            let sess = guard.as_ref().expect("活跃会话");
+            let stash = sess.enemy_stat_stages.get(1, 0).expect("账本仍在");
+            assert_eq!(
+                (stash.attack, stash.defense, stash.speed),
+                (2, -3, 2),
+                "重复注入不叠层"
+            );
+            assert!(!has_protocol_capability_typed(&sess.state.sides[1].pets[0]));
+        }
+        let bytes2 = battle_session::advisor_session_snapshot_export().expect("可导出军师快照");
+        let snap2 = battle_ai::decode_snapshot(&bytes2).expect("军师快照可解码");
+        assert_eq!(
+            snap2.state.sides[1].pets[0]
+                .buffs
+                .get(&typed(BuffType::Speed))
+                .map(|e| e.stacks),
+            Some(2),
+            "重复种子不叠加"
+        );
+
+        // ④ belief 观测入口不受种子影响：会话态基线伤害不变，观测按原伤害 applied。
+        let after_pv: serde_json::Value =
+            serde_json::from_str(&battle_session::preview_skill_damages(1)).expect("预览 JSON");
+        assert_eq!(
+            after_pv[0]["damage"].as_i64().expect("敌方技伤害") as i32,
+            base_damage,
+            "敌方等级暂存不得污染会话态伤害预览/反解基线"
+        );
+        let ev = format!(
+            r#"{{"type":"damage","side":1,"pet_slot":0,"direction":"attacker","skill_name":"水刃","observed_damage":{base_damage}}}"#
+        );
+        let obs: serde_json::Value =
+            serde_json::from_str(&battle_session::observe_enemy_event(&ev)).expect("观测 JSON");
+        assert_eq!(obs["status"], "applied", "belief 观测应按基线伤害生效: {obs}");
+        {
+            let guard = battle_session::session_lock();
+            let sess = guard.as_ref().expect("活跃会话");
+            assert!(
+                !has_protocol_capability_typed(&sess.state.sides[1].pets[0]),
+                "belief 观测入口后会话态敌方仍无五维能力等级 Typed"
+            );
+        }
         let _ = battle_session::end();
     }
 

@@ -92,6 +92,27 @@ pub enum BuffType {
     HitCountDouble,
 }
 
+/// 速度能力等级每层固定值（±10/层）。
+///
+/// 与引擎 `effective_stats` 的速度能力等级固定值通道同单位，由
+/// [`speed_stage_flat_delta`] 单点消费（ADR-588：belief 先手反解与引擎同源，禁另写算术）。
+pub const SPEED_STAGE_FLAT_PER_LAYER: i32 = 10;
+
+/// 速度能力等级净层数 → 固定值增量（攻/防走百分比通道，速度走固定值通道）。
+///
+/// `stacks` = 带符号净层数（升为正、降为负）；`halved` = 棱镜球/绝缘球等减半通道
+/// （向零截断，与引擎既有 `~/` 语义一致）。单点复用方：
+/// - 引擎 `PetBattleState::effective_stat_parts_mode` 的 `speed_stage_flat`；
+/// - belief 先手反解 `belief_observation::observe_speed_candidates`（ADR-588 §3）。
+pub fn speed_stage_flat_delta(stacks: i32, halved: bool) -> i64 {
+    let delta = SPEED_STAGE_FLAT_PER_LAYER as i64 * stacks as i64;
+    if halved {
+        delta / 2
+    } else {
+        delta
+    }
+}
+
 /// 正向 Buff 子类型。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum PositiveBuffType {

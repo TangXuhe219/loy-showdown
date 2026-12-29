@@ -33,6 +33,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::calibration::StatStageStash;
 use crate::models::battle_state::{BattleSide, BattleState};
 use crate::models::battle_pet_spec::BattlePetSpec;
 use crate::models::battle_team_spec::BattleTeamSpec;
@@ -1070,6 +1071,11 @@ pub struct TruthWriteReceipt {
     pub effects_unmapped: usize,
     /// ADR-459 P2-1：技能回合态覆盖更新（side, pet_idx, 状态；会话侧收进覆盖表）。
     pub skill_runtime_updates: Vec<(usize, usize, SkillRuntimeTruth)>,
+    /// ADR-588：敌方能力等级净层数暂存更新（side, pet_idx, 净层数；`is_my_side=false` 的行）。
+    ///
+    /// 每行一条（净层数全 0 = 清本宠旧暂存），会话侧按序喂
+    /// [`crate::calibration::EnemyStatStageLedger::record_pet`]；**不写引擎**（防双计）。
+    pub enemy_stage_updates: Vec<(usize, usize, StatStageStash)>,
 }
 
 impl TruthWriteReceipt {
@@ -1459,6 +1465,7 @@ pub fn apply_truth_frame(state: &mut BattleState, frame: &TruthFrame) -> TruthWr
             }
             // ADR-429 批 2：行级效果账 → 引擎（单点 = protocol_effects；空账不动）。
             // 在场判定取**本帧出战位写入前**的引擎当前位（出战位在行处理之后才切）。
+            let mut row_enemy_stash = StatStageStash::default();
             if !row.effects.is_empty() {
                 let on_field = side_current_idx == pet_idx;
                 let eff_receipt = crate::protocol_effects::apply_effects_to_pet(
@@ -1473,10 +1480,17 @@ pub fn apply_truth_frame(state: &mut BattleState, frame: &TruthFrame) -> TruthWr
                 side_wet_touched = true;
                 side_poison_mark = side_poison_mark.max(eff_receipt.poison_mark_stacks);
                 side_poison_mark_touched = true;
+                // ADR-588：敌方能力等级净层数旁路暂存（不写引擎；我方侧恒空）。
+                row_enemy_stash =
+                    StatStageStash::from_entries(&eff_receipt.enemy_stat_stages);
             } else {
                 // 萌化层数快照重建（DBT-ENGINE-054）：本行无效果账 ⇒ 视同协议效果全量为空
                 // ⇒ 萌化目标 0（解除萌化 / 上次带层本帧消失 ⇒ 沿链回升）。
                 pet.sync_moe_stacks_from_protocol(0);
+            }
+            // ADR-588：敌方每行一条暂存更新（全 0 = 清旧，快照幂等语义同我方 Typed）。
+            if side_idx != my_idx {
+                receipt.enemy_stage_updates.push((side_idx, pet_idx, row_enemy_stash));
             }
             // ADR-459 P2-1：技能回合态（冷却/蓄力）真值重锚 + 覆盖标记。
             let runtime_truth = apply_skill_runtime_truth(pet, &row.skill_runtime);
@@ -2473,6 +2487,70 @@ mod tests {
         let v2 = serde_json::json!({"myIndex": 0, "weather": {"key": "dreamland"}});
         let _ = apply_truth_wire(&mut state, &v2);
         assert_eq!(state.weather, Weather::Rain, "未建模键拒写");
+    }
+
+    /// ADR-588：wire 行路径敌方能力等级不写引擎，只进回执 `enemy_stage_updates`
+    /// （会话侧同一账本单点落账；快照缺席清旧）。
+    #[test]
+    fn wire_enemy_stat_stages_staged_in_receipt_without_engine_write() {
+        use crate::calibration::EnemyStatStageLedger;
+        use crate::models::buff::{BuffKey, BuffType};
+        let mut state = wire_state();
+        let v = serde_json::json!({
+            "myIndex": 0,
+            "sides": {
+                "my": [{
+                    "slot": 1,
+                    "effects": [{"id": 20010010, "stacks": 2}]
+                }],
+                "enemy": [{
+                    "slot": 1,
+                    "effects": [
+                        {"id": 20010070, "stacks": 3},
+                        {"id": 20010100, "stacks": 2},
+                        {"id": 20010091, "stacks": 1}
+                    ]
+                }]
+            }
+        });
+        let r = apply_truth_wire(&mut state, &v);
+        assert_eq!(r.effects_applied, 1, "仅我方能力等级计 applied");
+        // 我方照旧入引擎
+        let my_typed = BuffKey::Typed {
+            buff_type: BuffType::Attack,
+            halved: false,
+            source: Some("protocol".to_string()),
+            from_trait: false,
+        };
+        assert_eq!(
+            state.sides[0].pets[0].buffs.get(&my_typed).map(|e| e.stacks),
+            Some(2)
+        );
+        // 敌方引擎态保持恒空；净层数只进回执暂存更新
+        assert!(state.sides[1].pets[0].buffs.is_empty(), "敌方引擎态 buffs 恒空");
+        assert_eq!(r.enemy_stage_updates.len(), 1, "敌方行一条暂存更新");
+        let (side, slot, stash) = r.enemy_stage_updates[0];
+        assert_eq!((side, slot), (1, 0));
+        assert_eq!((stash.defense, stash.speed), (-3, 1), "物防 -3、速度 +2−1=+1");
+
+        // 会话侧落账（快照清写）：下一帧该宠无 effects ⇒ 回执全 0 ⇒ 账本清旧
+        let mut ledger = EnemyStatStageLedger::default();
+        for (s, p, st) in &r.enemy_stage_updates {
+            ledger.record_pet(*s, *p, *st);
+        }
+        assert_eq!(
+            ledger.get(1, 0).map(|s| (s.defense, s.speed)),
+            Some((-3, 1))
+        );
+        let v2 = serde_json::json!({
+            "myIndex": 0,
+            "sides": {"enemy": [{"slot": 1, "hp": 50}]}
+        });
+        let r2 = apply_truth_wire(&mut state, &v2);
+        for (s, p, st) in &r2.enemy_stage_updates {
+            ledger.record_pet(*s, *p, *st);
+        }
+        assert!(ledger.get(1, 0).is_none(), "快照缺席清旧暂存");
     }
 
     /// 2026-12-25：协议中毒印记（20070011/12）→ 侧级 MarkType::Poison（队伍级），

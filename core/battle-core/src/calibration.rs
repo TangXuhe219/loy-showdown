@@ -34,6 +34,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::models::battle_state::BattleState;
+use crate::models::buff::BuffType;
 use crate::models::snapshot::weather_str;
 use crate::protocol_apply::TruthFrame;
 
@@ -151,6 +152,121 @@ pub struct PetTruthOverlay {
     /// 该槽最近一次观测的回合号（同载荷 round）。
     #[serde(default)]
     pub observed_round: Option<i32>,
+}
+
+/// 单只宠的净能力等级暂存（攻 / 魔攻 / 防 / 魔防 / 速，单位 = 引擎层数）。
+///
+/// ADR-588（军师敌方能力等级增益注入）：协议真值注入时敌方能力等级**不写**会话引擎态
+/// （ADR-170 P1 防双计——belief 反解链路的 `enemy_stages` 还会再乘一次），而是在丢弃点
+/// 旁路暂存到 [`EnemyStatStageLedger`]；仅军师搜索前在 state **克隆**上种子
+/// （[`crate::protocol_effects::seed_enemy_stat_stages`]）。
+///
+/// 单位与 [`crate::models::buff::BuffKey::Typed`] 一致（攻/防每层 ±10%，速度每层固定 ±10 点，见
+/// `pet_battle_state.rs` 的 `speed_stage_flat`）。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StatStageStash {
+    #[serde(default)]
+    pub attack: i32,
+    #[serde(default)]
+    pub magic_attack: i32,
+    #[serde(default)]
+    pub defense: i32,
+    #[serde(default)]
+    pub magic_defense: i32,
+    #[serde(default)]
+    pub speed: i32,
+}
+
+impl StatStageStash {
+    /// 把一条能力等级净增量计入对应维（非五维能力等级的 buff_type 忽略）。
+    pub fn add(&mut self, buff_type: BuffType, delta: i32) {
+        match buff_type {
+            BuffType::Attack => self.attack += delta,
+            BuffType::MagicAttack => self.magic_attack += delta,
+            BuffType::Defense => self.defense += delta,
+            BuffType::MagicDefense => self.magic_defense += delta,
+            BuffType::Speed => self.speed += delta,
+            _ => {}
+        }
+    }
+
+    /// 由回执的 `(BuffType, 净层数)` 明细构造（同维多条累加）。
+    pub fn from_entries(entries: &[(BuffType, i32)]) -> Self {
+        let mut s = Self::default();
+        for &(buff_type, delta) in entries {
+            s.add(buff_type, delta);
+        }
+        s
+    }
+
+    /// 是否五维全为 0（全 0 = 无需种子 / 清旧即可）。
+    pub fn is_zero(&self) -> bool {
+        self.attack == 0
+            && self.magic_attack == 0
+            && self.defense == 0
+            && self.magic_defense == 0
+            && self.speed == 0
+    }
+
+    /// 按引擎 BuffKey 五维展开（顺序固定，便于种子幂等写入）。
+    pub fn entries(&self) -> [(BuffType, i32); 5] {
+        [
+            (BuffType::Attack, self.attack),
+            (BuffType::MagicAttack, self.magic_attack),
+            (BuffType::Defense, self.defense),
+            (BuffType::MagicDefense, self.magic_defense),
+            (BuffType::Speed, self.speed),
+        ]
+    }
+}
+
+/// 会话侧敌方能力等级暂存账本（按引擎 side 下标 / 宠槽）。
+///
+/// ## 为什么不是 `PetTruthOverlay` 字段
+///
+/// `PetTruthOverlay` 属于逐字段观测来源层（[`TruthOverlay`] 在会话两端的真值注入里
+/// 目前并未实例化），而本账本只服务「敌方能力等级 → 军师搜索根克隆」一条链路：
+/// 快照重建语义与 `TruthOverlay::observe_pet` 的「None 保留旧值」不同，这里要求
+/// **同我方 Typed 能力等级**：每次处理到该宠的协议行先清本宠旧暂存、再写本帧净层数
+/// （防叠加、快照缺席即清）。故独立成等价会话字段（`SessionState` 持有）。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnemyStatStageLedger {
+    /// `sides[side][slot]`：`None` = 未观测或净层数全 0（清）。
+    #[serde(default)]
+    pub sides: [Vec<Option<StatStageStash>>; 2],
+}
+
+impl EnemyStatStageLedger {
+    /// 清本宠旧暂存（本帧该宠快照缺席 / 进入新行重建时调用）。
+    pub fn clear_pet(&mut self, side: usize, slot: usize) {
+        if let Some(cells) = self.sides.get_mut(side) {
+            if let Some(cell) = cells.get_mut(slot) {
+                *cell = None;
+            }
+        }
+    }
+
+    /// 快照幂等写：先清本宠旧暂存，再写本帧净层数（全 0 ⇒ 只清不写）。
+    pub fn record_pet(&mut self, side: usize, slot: usize, stages: StatStageStash) {
+        let Some(cells) = self.sides.get_mut(side) else {
+            return;
+        };
+        if stages.is_zero() {
+            if let Some(cell) = cells.get_mut(slot) {
+                *cell = None;
+            }
+            return;
+        }
+        if cells.len() <= slot {
+            cells.resize(slot + 1, None);
+        }
+        cells[slot] = Some(stages);
+    }
+
+    /// 本宠暂存（`None` = 未观测 / 已清）。
+    pub fn get(&self, side: usize, slot: usize) -> Option<StatStageStash> {
+        self.sides.get(side).and_then(|cells| cells.get(slot)).copied().flatten()
+    }
 }
 
 impl TruthOverlay {
