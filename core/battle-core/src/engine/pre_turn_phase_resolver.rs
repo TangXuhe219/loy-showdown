@@ -593,7 +593,7 @@ pub fn predict_skill_damage(
     // trait_power_delta（ADR-561 第一乘区成员），漏入参会误走 flat 截尾。
     let skill_mult = attacker.skill_power_multiplier(skill);
     let (rain_pct, rain_flat) = state.weather.water_power_bonus(
-        skill, trait_fixed_power_delta, power_percent_delta + trait_power_delta, skill_mult,
+        engine.rules(), skill, trait_fixed_power_delta, power_percent_delta + trait_power_delta, skill_mult,
     );
     let single_damage = engine.calculate_skill_damage(
         attacker,

@@ -37,10 +37,27 @@ fn rain_keeps_mixed_power_channels() {
     let skill = BattleSkillSpec { power: 125, r#type: "water".into(), ..Default::default() };
     for (flat, percent, scale) in [(5, 0.0, 1.0), (0, 0.25, 1.0), (0, 0.0, 2.0)] {
         assert_eq!(
-            Weather::Rain.water_power_bonus(&skill, flat, percent, scale),
+            Weather::Rain.water_power_bonus(&crate::balance::BattleRules::UPSTREAM, &skill, flat, percent, scale),
             (0.75, 0),
         );
     }
+}
+
+#[test]
+fn versioned_rain_truncates_only_the_standalone_power_bonus() {
+    use crate::parameters::{Parameters, SCHEMA};
+    let (ints, mut rates) = crate::parameters::tests::inputs();
+    rates[225].1 = 0.25;
+    let rules = crate::balance::sample("rain", 1, "", 0.0, 0)
+        .with_parameters(Parameters::load(SCHEMA, &ints, &rates).unwrap()).unwrap();
+    let mut skill = BattleSkillSpec { power: 125, r#type: "water".into(), ..Default::default() };
+    assert_eq!(Weather::Rain.water_power_bonus(&rules, &skill, 0, 0.0, 1.0), (0.0, 31));
+    for (flat, percent, scale) in [(5, 0.0, 1.0), (0, 0.25, 1.0), (0, 0.0, 2.0)] {
+        assert_eq!(Weather::Rain.water_power_bonus(&rules, &skill, flat, percent, scale), (0.25, 0));
+    }
+    assert_eq!(Weather::Snow.water_power_bonus(&rules, &skill, 0, 0.0, 1.0), (0.0, 0));
+    skill.r#type = "fire".into();
+    assert_eq!(Weather::Rain.water_power_bonus(&rules, &skill, 0, 0.0, 1.0), (0.0, 0));
 }
 
 impl Weather {
@@ -51,6 +68,7 @@ impl Weather {
     /// 返回 (百分比, 固定值)，供正算、威胁估算及反推共用。混合增幅沿用原通道。
     pub(crate) fn water_power_bonus(
         self,
+        rules: &crate::balance::BattleRules,
         skill: &BattleSkillSpec,
         fixed: i32,
         percent: f64,
@@ -59,13 +77,13 @@ impl Weather {
         if self != Self::Rain || skill.r#type != "water" {
             return (0.0, 0);
         }
-        const RAIN: f64 = 0.75;
-        let bonus = skill.power as f64 * RAIN;
+        let rate = rules.param_f64(225, 0.75);
+        let bonus = skill.power as f64 * rate;
         if fixed == 0 && percent == 0.0 && multiplier == 1.0 && bonus.fract() > 0.0 {
-            // 整数基础威力下 floor(P + P × 75%) = P + floor(P × 75%)。
+            // 整数基础威力下 floor(P + P × rate) = P + floor(P × rate)。
             (0.0, bonus.floor() as i32)
         } else {
-            (RAIN, 0)
+            (rate, 0)
         }
     }
 

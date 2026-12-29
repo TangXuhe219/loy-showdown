@@ -455,3 +455,10 @@ impl BattleRules {
         Ok(self)
     }
 }
+
+impl BattleRules {
+    #[inline]
+    pub(crate) fn param_f64(&self, slot: usize, legacy: f64) -> f64 {
+        self.parameters.as_ref().map_or(legacy, |p| p.rates[slot])
+    }
+}

@@ -4022,7 +4022,7 @@ impl SkillPhaseResolver {
         // 第一乘区成员）。漏入参会在「雨+特性威力%」时误走 flat 截尾（复核实证，
         // 较 percent 通道伤害偏高）。
         let (rain_pct, rain_flat) = state.weather.water_power_bonus(
-            skill, total_fixed_power, power_percent_delta + trait_power_delta, skill_power_mult,
+            engine.rules(), skill, total_fixed_power, power_percent_delta + trait_power_delta, skill_power_mult,
         );
         power_percent_delta += rain_pct;
         let total_fixed_power = total_fixed_power + rain_flat;
