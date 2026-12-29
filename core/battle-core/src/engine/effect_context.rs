@@ -171,8 +171,13 @@ fn weather_str(w: Weather) -> &'static str {
 
 /// 效果上下文 trait — 提供安全的间接状态修改方法。
 pub trait EffectContext {
+    fn battle_rules(&self) -> &crate::balance::BattleRules {
+        static LEGACY: crate::balance::BattleRules = crate::balance::BattleRules::UPSTREAM;
+        &LEGACY
+    }
+
     fn snow_freeze_stacks(&self) -> i32 {
-        Weather::SNOW_FREEZE_STACKS
+        self.battle_rules().snow_freeze_stacks()
     }
 
     /// 确定性伪随机种子（CORR-BATTLE-001：回合号 + 实例 ID + 盐，见
@@ -1228,7 +1233,7 @@ pub trait EffectContext {
 
 /// 引擎上下文 — EffectContext 的实现，包装 &mut BattleState。
 pub struct EngineContext<'a> {
-    snow_freeze_stacks: i32,
+    rules: &'a crate::balance::BattleRules,
     state: &'a mut BattleState,
     attacker_idx: usize,
     defender_idx: usize,
@@ -1242,14 +1247,14 @@ thread_local! {
 }
 
 impl<'a> EngineContext<'a> {
-    pub(crate) fn with_rules(mut self, rules: &crate::balance::BattleRules) -> Self {
-        self.snow_freeze_stacks = rules.snow_freeze_stacks();
+    pub(crate) fn with_rules(mut self, rules: &'a crate::balance::BattleRules) -> Self {
+        self.rules = rules;
         self
     }
 
     pub fn new(state: &'a mut BattleState, attacker_idx: usize, defender_idx: usize) -> Self {
         Self {
-            snow_freeze_stacks: Weather::SNOW_FREEZE_STACKS,
+            rules: { static LEGACY: crate::balance::BattleRules = crate::balance::BattleRules::UPSTREAM; &LEGACY },
             state,
             attacker_idx,
             defender_idx,
@@ -1275,8 +1280,8 @@ impl<'a> EngineContext<'a> {
 }
 
 impl<'a> EffectContext for EngineContext<'a> {
-    fn snow_freeze_stacks(&self) -> i32 {
-        self.snow_freeze_stacks
+    fn battle_rules(&self) -> &crate::balance::BattleRules {
+        self.rules
     }
 
     fn get_ball_type(&self, side: usize, pet_idx: usize) -> Option<crate::models::ball_type::BallType> {

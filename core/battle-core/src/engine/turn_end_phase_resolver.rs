@@ -12,13 +12,13 @@ use super::battle_engine::BattleEngine;
 /// `base = floor(maxHp × 3% × 层数)`；`damage = floor(base × 属性克制 × 受方减免)`。
 /// 毒印与中毒各自独立按本方层数调用（次数由 `1 + get_poison_tick_extra_count` 控制）。
 /// 状态结算预览（`crate::status_preview`）复用本函数，禁止另写一份公式。
-pub(crate) fn poison_tick_damage(
+pub(crate) fn poison_tick_damage(rules: &crate::balance::BattleRules,
     max_hp: i32,
     stacks: i32,
     type_modifier: f64,
     incoming_modifier: f64,
 ) -> i32 {
-    let base = (max_hp as f64 * 0.03 * stacks as f64).floor() as i32;
+    let base = (max_hp as f64 * rules.poison_tick_damage() * stacks as f64).floor() as i32;
     (base as f64 * type_modifier * incoming_modifier).floor() as i32
 }
 
@@ -437,7 +437,7 @@ impl TurnEndPhaseResolver {
         if mark_stacks > 0 {
             // 中毒印记伤害（'poison' 系克制 + 偏振减免）
             let extra_count = engine.ability_hooks.get_poison_tick_extra_count(state, side_idx);
-            let total_ticks = 1 + extra_count;
+            let total_ticks = engine.rules().poison_base_ticks() + extra_count;
             for _ in 0..total_ticks {
                 if state.sides[side_idx].current_pet().fainted {
                     break;
@@ -447,7 +447,7 @@ impl TurnEndPhaseResolver {
                     let type_modifier = (engine.type_resolver)("poison", &pet.spec.types);
                     let modifier = engine.ability_hooks.get_incoming_damage_modifier(
                         state, side_idx, "poison", DamageSource::StatusTick, 0);
-                    (poison_tick_damage(pet.max_hp, mark_stacks, type_modifier, modifier), type_modifier, modifier)
+                    (poison_tick_damage(engine.rules(), pet.max_hp, mark_stacks, type_modifier, modifier), type_modifier, modifier)
                 };
                 let actual = state.sides[side_idx].current_pet_mut().take_damage(damage);
                 let name = state.sides[side_idx].current_pet().spec.name.clone();
@@ -489,7 +489,7 @@ impl TurnEndPhaseResolver {
         if status_stacks > 0 && !state.sides[side_idx].current_pet().fainted {
             // 中毒状态伤害（'poison' 系克制 + 偏振减免，不衰减）
             let extra_count = engine.ability_hooks.get_poison_tick_extra_count(state, side_idx);
-            let total_ticks = 1 + extra_count;
+            let total_ticks = engine.rules().poison_base_ticks() + extra_count;
             for _ in 0..total_ticks {
                 if state.sides[side_idx].current_pet().fainted {
                     break;
@@ -499,7 +499,7 @@ impl TurnEndPhaseResolver {
                     let type_modifier = (engine.type_resolver)("poison", &pet.spec.types);
                     let modifier = engine.ability_hooks.get_incoming_damage_modifier(
                         state, side_idx, "poison", DamageSource::StatusTick, 0);
-                    (poison_tick_damage(pet.max_hp, status_stacks, type_modifier, modifier), type_modifier, modifier)
+                    (poison_tick_damage(engine.rules(), pet.max_hp, status_stacks, type_modifier, modifier), type_modifier, modifier)
                 };
                 let actual = state.sides[side_idx].current_pet_mut().take_damage(damage);
                 let name = state.sides[side_idx].current_pet().spec.name.clone();
@@ -1236,6 +1236,54 @@ mod tests {
     }
 
     #[test]
+    fn nested_contexts_keep_their_own_rules() {
+        use crate::abilities::{TraitAwareHooks, TraitRegistry};
+        use crate::engine::effect_context::EffectContext;
+        use crate::engine::skill_effect_handler::SkillEffectHandler;
+        use crate::models::battle_skill_spec::BattleSkillSpec;
+        use std::sync::Arc;
+
+        struct Probe;
+        impl crate::abilities::r#trait::Trait for Probe {
+            fn on_turn_end(&self, ctx: &mut dyn EffectContext, _: usize) {
+                assert_eq!(ctx.battle_rules().version(), Some("outer"));
+                let nested = engine_with_traits().with_rules(Arc::new(
+                    crate::balance::sample("inner", 4, "", 0.0, 0),
+                ));
+                assert_eq!(nested.rules().snow_freeze_stacks(), 4);
+                assert_eq!(ctx.snow_freeze_stacks(), 7);
+                ctx.add_log("outer-hook".into());
+            }
+        }
+        impl crate::abilities::skill_effect::SkillEffect for Probe {
+            fn apply_status_effect(&self, ctx: &mut dyn EffectContext, _: usize, _: &BattleSkillSpec) {
+                assert_eq!(ctx.battle_rules().version(), Some("outer"));
+                assert_eq!(ctx.snow_freeze_stacks(), 7);
+                ctx.add_log("outer-skill".into());
+            }
+        }
+        let hooks = || {
+            let mut registry = TraitRegistry::new();
+            registry.register("probe", Box::new(Probe));
+            Box::new(TraitAwareHooks::new(registry))
+        };
+        let mut engine = BattleEngine::new(
+            Some(hooks()),
+            Some(crate::engine::faint_handler::FaintHandler::new(hooks())),
+            |_, _| 1.0,
+        ).with_rules(Arc::new(crate::balance::sample("outer", 7, "", 0.0, 0)));
+        let mut state = create_test_state();
+        state.sides[0].current_pet_mut().spec.trait_name = Some("probe".into());
+        engine.ability_hooks.on_turn_end(&mut state, 0);
+        engine.faint_handler.ability_hooks.on_turn_end(&mut state, 0);
+        let skill = BattleSkillSpec::willpower_strike("probe".into(), "ice", 1, 1);
+        engine.skill_effect_registry.register(&skill.name, Box::new(Probe));
+        SkillEffectHandler::handle_status_effect(&mut state, &engine.skill_effect_registry, 0, &skill);
+        assert_eq!(state.log.iter().filter(|s| s.as_str() == "outer-hook").count(), 2);
+        assert!(state.log.iter().any(|s| s == "outer-skill"));
+    }
+
+    #[test]
     fn snow_preview_matches_weather_tick() {
         let engine = engine_with_traits();
         let mut base = create_test_state();
@@ -1320,6 +1368,23 @@ mod tests {
         assert_eq!(pet.current_hp, 100 - row.total);
         assert_eq!(preview.burn_decay_to, 1);
         assert_eq!(pet.status_stacks(StatusType::Burn), 1);
+    }
+
+
+    #[test]
+    fn versioned_poison_preview_matches_tick() {
+        let rules = crate::balance::sample("custom", 2, "status.poison_tick_damage", 0.05, 2);
+        let engine = engine_with_traits().with_rules(std::sync::Arc::new(rules));
+        let mut state = create_test_state();
+        state.sides[0].current_pet_mut().add_status(StatusType::Poison, 4);
+        let preview = crate::status_preview::preview_status_settlement(&state, &engine, 0, None);
+        let row = preview.statuses.iter().find(|row| row.kind == "poison").unwrap();
+        assert_eq!(row.per_layer, 5);
+        assert_eq!(row.per_tick, 20);
+        assert_eq!(row.total, 40);
+        TurnEndPhaseResolver::apply_poison_damage(&mut state, &engine, 0);
+        let pet = state.sides[0].current_pet();
+        assert_eq!(pet.current_hp, 100 - row.total);
     }
 
     #[test]

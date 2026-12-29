@@ -48,6 +48,9 @@ pub enum DamageSource {
 ///
 /// 所有方法默认空实现，子类按需覆写。
 pub trait AbilityHooks: Send + Sync {
+    /// Called once when attaching the hook to a versioned battle.
+    fn bind_battle_rules(&mut self, _rules: std::sync::Arc<crate::balance::BattleRules>) {}
+
     /// 回合开始特性（2.2）。
     fn on_turn_start(&self, _state: &mut BattleState, _side_idx: usize) {}
 
@@ -996,6 +999,10 @@ mod tests {
 /// 允许将 `Box<dyn AbilityHooks>` 直接传递给需要 `impl AbilityHooks` 的泛型参数，
 /// 或直接在其上调用 trait 方法（通过自动解引用转发）。
 impl<T: AbilityHooks + ?Sized> AbilityHooks for Box<T> {
+    fn bind_battle_rules(&mut self, rules: std::sync::Arc<crate::balance::BattleRules>) {
+        (**self).bind_battle_rules(rules);
+    }
+
     fn on_turn_start_with_rules(
         &self, state: &mut BattleState, side_idx: usize, rules: &crate::balance::BattleRules,
     ) {

@@ -1177,7 +1177,7 @@ impl SkillPhaseResolver {
                 Some(effect) => {
                     let mut ctx = crate::engine::effect_context::EngineContext::new(
                         state, attacker_idx, defender_idx,
-                    );
+                    ).with_rules(engine.rules());
                     effect.on_energy_shortfall(&mut ctx, attacker_idx, skill, energy_cost, shortfall)
                 }
                 None => false,
@@ -1301,7 +1301,7 @@ impl SkillPhaseResolver {
         // 冷却针对全部已释放技能，额外分支不重复计入冷却。
         if engine.ability_hooks.should_cooldown_skill(state, attacker_idx, skill) {
             use crate::engine::effect_context::EffectContext as _;
-            crate::engine::effect_context::EngineContext::new_status(state, attacker_idx)
+            crate::engine::effect_context::EngineContext::new_status(state, attacker_idx).with_rules(engine.rules())
                 .add_skill_cooldown(attacker_idx, &skill.name, 1);
         }
         let is_choice = is_inherent_choice || granted.is_some();
@@ -1348,7 +1348,7 @@ impl SkillPhaseResolver {
             if let Some(e) = effect_ref.filter(|_| is_inherent_choice) {
                 let target = state.opponent_index(attacker_idx);
                 let counter = state.phase_context.counter_success_side == Some(attacker_idx);
-                let mut ctx = crate::engine::effect_context::EngineContext::new(state, attacker_idx, target);
+                let mut ctx = crate::engine::effect_context::EngineContext::new(state, attacker_idx, target).with_rules(engine.rules());
                 e.on_after_skill_used(&mut ctx, attacker_idx, skill, skill);
                 if counter {
                     let result = crate::models::damage_result::DamageResult::new(0, 0, 0, 1.0, 1, 0);
@@ -1402,7 +1402,7 @@ impl SkillPhaseResolver {
                     let result = crate::models::damage_result::DamageResult::new(0, 0, 0, 1.0, 1, 0);
                     let mut c = crate::engine::effect_context::EngineContext::new(
                         state, attacker_idx, defender_now,
-                    );
+                    ).with_rules(engine.rules());
                     e.apply_after_damage_with_choice(
                         &mut c,
                         attacker_idx,
@@ -1421,7 +1421,7 @@ impl SkillPhaseResolver {
                 if let Some(e) = effect_ref {
                     let mut c = crate::engine::effect_context::EngineContext::new_status(
                         state, attacker_idx,
-                    );
+                    ).with_rules(engine.rules());
                     e.apply_status_effect_with_choice(&mut c, attacker_idx, &skill, extra_choice);
                 }
                 engine.ability_hooks.apply_granted_choice_status_effect(
@@ -1677,7 +1677,7 @@ impl SkillPhaseResolver {
     }
 
     /// ADR-571 D32：消费「应对！捧杀」延迟萌化标记（在目标本次行动伤害结算后）。
-    pub(crate) fn consume_pending_pengsha_moe(state: &mut BattleState, side: usize) {
+    pub(crate) fn consume_pending_pengsha_moe(state: &mut BattleState, side: usize, engine: &BattleEngine) {
         use crate::engine::effect_context::EffectContext;
         let stacks = state
             .sides
@@ -1685,7 +1685,7 @@ impl SkillPhaseResolver {
             .and_then(|sd| sd.current_pet_mut().trait_buffs.remove("_pengsha_pending_moe"))
             .unwrap_or(0);
         if stacks > 0 {
-            let mut ctx = crate::engine::effect_context::EngineContext::new_status(state, side);
+            let mut ctx = crate::engine::effect_context::EngineContext::new_status(state, side).with_rules(engine.rules());
             ctx.add_moe_stacks(side, stacks);
         }
     }
@@ -2040,7 +2040,7 @@ impl SkillPhaseResolver {
                 // 1. 永久/聚合效果
                 let mut ctx = crate::engine::effect_context::EngineContext::new(
                     state, attacker_idx, defender_idx,
-                );
+                ).with_rules(engine.rules());
                 effect.apply_burst_effect(&mut ctx, attacker_idx, &skill);
                 // 2. 本次能耗临时变化
                 burst_cost_delta = effect.get_burst_cost_delta(state, attacker_idx, &skill);
@@ -2115,7 +2115,7 @@ impl SkillPhaseResolver {
         };
         if cooldown_turns > 0 {
             let ctx_mut =
-                crate::engine::effect_context::EngineContext::new_status(state, attacker_idx);
+                crate::engine::effect_context::EngineContext::new_status(state, attacker_idx).with_rules(engine.rules());
             let mut adapter = ctx_mut;
             use crate::engine::effect_context::EffectContext as _;
             adapter.add_skill_cooldown(attacker_idx, &skill_name, cooldown_turns);
@@ -2180,7 +2180,7 @@ impl SkillPhaseResolver {
                 }
                 if skill.name == "聚盐" {
                     use crate::engine::effect_context::EffectContext as _;
-                    crate::engine::effect_context::EngineContext::new_status(state, attacker_idx)
+                    crate::engine::effect_context::EngineContext::new_status(state, attacker_idx).with_rules(engine.rules())
                         .add_skill_hit_count_delta(attacker_idx, &skill.name, 1);
                 }
             }
@@ -2290,7 +2290,7 @@ impl SkillPhaseResolver {
                     counter_success,
                 );
             }
-            Self::consume_pending_pengsha_moe(state, attacker_idx);
+            Self::consume_pending_pengsha_moe(state, attacker_idx, engine);
             // ── 3 耗技能使用计数（圣龙的心愿 ADR-304）：按基础能耗（直读口径，
             // [TODO·DBT-ENGINE-041]），聚能（0 耗）天然不计。
             if skill.energy_cost == 3 {
@@ -2918,7 +2918,7 @@ impl SkillPhaseResolver {
         }
 
         // ADR-571 D32：应对！捧杀 的萌化在本次攻击伤害结算之后生效。
-        Self::consume_pending_pengsha_moe(state, attacker_idx);
+        Self::consume_pending_pengsha_moe(state, attacker_idx, engine);
         // ── 6.6 应对成功后置效果（对齐 Dart 步骤6.6：攻击方存活即触发，不要求伤害>0）──
         // 不限定防守方存活：部分后置效果（如"翅刃偷取印记"）不依赖防守方存活。
         if state.phase_context.counter_success_side == Some(attacker_idx)

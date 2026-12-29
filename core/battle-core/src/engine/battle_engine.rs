@@ -89,6 +89,9 @@ impl BattleEngine {
 
     /// 在创建对局或批次时绑定，已有引擎和其他线程不受影响。
     pub fn with_rules(mut self, rules: Arc<BattleRules>) -> Self {
+        self.ability_hooks.bind_battle_rules(Arc::clone(&rules));
+        self.faint_handler.ability_hooks.bind_battle_rules(Arc::clone(&rules));
+        self.skill_effect_registry.rules = Arc::clone(&rules);
         self.rules = rules;
         self
     }

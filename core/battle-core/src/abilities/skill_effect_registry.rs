@@ -12,6 +12,7 @@ use super::skill_effect::SkillEffect;
 /// 按技能名注册 [SkillEffect] 实例，引擎通过 [resolve] 方法查询当前技能的效果。
 /// 未注册的技能名回退到 None（由调用方决定默认行为，如使用 NoSkillEffect）。
 pub struct SkillEffectRegistry {
+    pub(crate) rules: std::sync::Arc<crate::balance::BattleRules>,
     effects: HashMap<String, Box<dyn SkillEffect>>,
     /// 被动监听技能名集合（仅这些技能会被遍历调用被动钩子）。
     passive_watcher_names: HashSet<String>,
@@ -21,6 +22,7 @@ impl SkillEffectRegistry {
     /// 创建空的技能效果注册表。
     pub fn new() -> Self {
         Self {
+            rules: std::sync::Arc::new(crate::balance::BattleRules::UPSTREAM),
             effects: HashMap::new(),
             passive_watcher_names: HashSet::new(),
         }
@@ -117,7 +119,7 @@ impl SkillEffectRegistry {
         if skills.is_empty() {
             return;
         }
-        let mut ctx = EngineContext::new_status(state, side_idx);
+        let mut ctx = EngineContext::new_status(state, side_idx).with_rules(&self.rules);
         for skill in &skills {
             if let Some(effect) = self.resolve(&skill.name) {
                 effect.on_initial_entry(&mut ctx, side_idx, skill, turn);
@@ -141,7 +143,7 @@ impl SkillEffectRegistry {
         if skills.is_empty() {
             return;
         }
-        let mut ctx = EngineContext::new_status(state, side_idx);
+        let mut ctx = EngineContext::new_status(state, side_idx).with_rules(&self.rules);
         for skill in &skills {
             if let Some(effect) = self.resolve(&skill.name) {
                 effect.on_after_skill_used(&mut ctx, side_idx, skill, used_skill);
@@ -166,7 +168,7 @@ impl SkillEffectRegistry {
         if skills.is_empty() {
             return;
         }
-        let mut ctx = EngineContext::new_status(state, defender_idx);
+        let mut ctx = EngineContext::new_status(state, defender_idx).with_rules(&self.rules);
         for skill in &skills {
             if let Some(effect) = self.resolve(&skill.name) {
                 effect.on_after_taken_damage(
@@ -197,7 +199,7 @@ impl SkillEffectRegistry {
         if skills.is_empty() {
             return;
         }
-        let mut ctx = EngineContext::new_status(state, side_idx);
+        let mut ctx = EngineContext::new_status(state, side_idx).with_rules(&self.rules);
         for skill in &skills {
             if let Some(effect) = self.resolve(&skill.name) {
                 effect.on_any_counter_success(
@@ -221,7 +223,7 @@ impl SkillEffectRegistry {
         if skills.is_empty() {
             return;
         }
-        let mut ctx = EngineContext::new_status(state, side_idx);
+        let mut ctx = EngineContext::new_status(state, side_idx).with_rules(&self.rules);
         for skill in &skills {
             if let Some(effect) = self.resolve(&skill.name) {
                 effect.on_switch_out(&mut ctx, side_idx, skill);
@@ -242,7 +244,7 @@ impl SkillEffectRegistry {
         if skills.is_empty() {
             return;
         }
-        let mut ctx = EngineContext::new_status(state, side_idx);
+        let mut ctx = EngineContext::new_status(state, side_idx).with_rules(&self.rules);
         for skill in &skills {
             if let Some(effect) = self.resolve(&skill.name) {
                 effect.on_turn_start(&mut ctx, side_idx, skill, turn);
@@ -260,7 +262,7 @@ impl SkillEffectRegistry {
         if skills.is_empty() {
             return;
         }
-        let mut ctx = EngineContext::new_status(state, side_idx);
+        let mut ctx = EngineContext::new_status(state, side_idx).with_rules(&self.rules);
         for skill in &skills {
             if let Some(effect) = self.resolve(&skill.name) {
                 effect.on_turn_end(&mut ctx, side_idx, skill, turn);
@@ -286,7 +288,7 @@ impl SkillEffectRegistry {
         if skills.is_empty() {
             return;
         }
-        let mut ctx = EngineContext::new_status(state, side_idx);
+        let mut ctx = EngineContext::new_status(state, side_idx).with_rules(&self.rules);
         for skill in &skills {
             if let Some(effect) = self.resolve(&skill.name) {
                 effect.on_transmission_changed(&mut ctx, side_idx, skill, changed_skill_ids);
