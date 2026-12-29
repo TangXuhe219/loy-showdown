@@ -994,7 +994,7 @@ fn round_stat_f32(value: f32, mode: RoundingMode) -> i32 {
 /// 属性链已改走 [`round_stat_f32`]（f32 先除后乘，2026-10-27 实机定案）；本函数保留给
 /// `effective_power` / `display_power` 等伤害链取整点，口径待单独验证（ADR-190 待办）。
 ///
-/// 现行语义：恰为 N+0.5 → N（向下），其余 half-up。历史依据是 candymo
+/// 现行语义：恰为 N+0.5 → N（向下），其余 half-up。历史依据是外部采集的
 /// `stat-f32-round-down` 数据集——该数据集已被核实为**按"f32 结果向下"筛出的展柜**
 /// （metadata.filter 自述，且 `server_rounded` 系第三方模型输出），**不再作为属性链证据**；
 /// 伤害链是否同规则需另行对拍，见 ADR-190 修订十一。

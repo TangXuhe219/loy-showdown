@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """服务端/NAS 决策数据上传归档 → decision_samples.jsonl + overlays（B 轨数据回流 · 2026-12-25）。
 
-输入：`/app/data/decision_traces`（或 NAS 导出的 `decision_traces_*.tar.gz` 解包目录）下
+输入：`/app/data/decision_traces`（或 NAS 导出的 `decision_traces_*.tar.gz` 解压目录）下
 按账号/批次保存的 `*.jsonl`（每行 = `realtime_decision_sample/v1` 或
 `decision_trace_overlay/v1`；也兼容一行 `{schema:"decision_trace_upload/v1",rows:[...]}`）。
 
