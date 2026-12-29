@@ -91,7 +91,7 @@ const WRAPPER_FIELD_CREATURE: u32 = 2;
 const STATE_FIELD_DYNAMIC_SKILLS: [u32; 2] = [8, 73];
 /// state.f2 = **`pos`（场上位次，官方 proto 名）**。
 ///
-/// 2026-11-01 校正（来源：竞品 APK 内置官方 schema `BattleInsidePetInfo.f2 = "pos"`）：
+/// 2026-11-01 校正（来源：同类工具 APK 内置官方 schema `BattleInsidePetInfo.f2 = "pos"`）：
 /// 旧注释把它叫「在场标记」，语义可用（首发位 = 1、场下 = -1/u64::MAX）但**字段名错**。
 /// raw_0009 实测：出战魔力猫 pos=1、其余 5 只全 -1。
 const STATE_FIELD_POS: u32 = 2;
@@ -135,12 +135,12 @@ const SKILL_DATA_FIELD_ID: u32 = 1;
 const SKILL_DATA_FIELD_EQUIPPED: u32 = 4;
 /// `PetSkillData.pos`（槽位序）。
 const SKILL_DATA_FIELD_POS: u32 = 5;
-/// **creature `f47` = blood_id（血脉，逐只）**——ADR-313 P1 真实帧实测（2026-11-05 抓包
+/// **creature `f47` = blood_id（血脉，逐只）**——ADR-313 P1 真实帧实测（2026-11-05 实机协议采集
 /// 34 帧、双方每只 100% 命中；与 `pet_box::PET_BLOOD` / `wild_encounter::CREATURE_BLOOD`
 /// 同一个字段）。id → 系别走 `lineup_code::tables`，本模块不另存表。
 const CREATURE_FIELD_BLOOD: u32 = 47;
 /// **state（BattleInsidePetInfo）`f6` = `battle_attr`（repeated int32）** —— 战斗内有效六维/
-/// 血量来源（竞品「洛克PVP助手」用它出敌方六维与 HP）。索引口径按竞品实现为
+/// 血量来源（同类工具「洛克PVP助手」用它出敌方六维与 HP）。索引口径按同类工具实现为
 /// `[1..6]` 六维、`[1]` 最大 HP、`[25]` 当前 HP；**该口径未经我方实测确认**，故这里只做
 /// 原始数组透传（L1-019：不猜语义），消费端消费前须先取证。
 const STATE_FIELD_BATTLE_ATTR: u32 = 6;
@@ -1143,7 +1143,7 @@ pub fn round_creatures_json(result: &RoundCreatures) -> String {
 // ===========================================================================
 
 /// 种子表（离线采收：4 局实机 132c 帧——20261007 fixture + 20260921 三局 pcap，
-/// 生成器 `tools/protocol/gen_form_conf_seed.py`；重跑即随新抓包增长）。
+/// 生成器 `tools/protocol/gen_form_conf_seed.py`；重跑即随新的协议采集增长）。
 const FORM_CONF_SEED_JSON: &str = include_str!("../data/form_conf_seed.json");
 
 /// `form_conf`（f11 / creature `.2`）→ 图鉴页 `conf`（f12）+ 标签。
@@ -1152,7 +1152,7 @@ const FORM_CONF_SEED_JSON: &str = include_str!("../data/form_conf_seed.json");
 /// - f11 对**共享占位值**（实测 `1007`/`20000000`：多只不同种族宠物共用同一 f11）
 ///   不具形态区分度——生成器已将其归入 `ambiguous` 段**不入表**；本查询返回 `None`
 ///   ⇒ 消费端走名字回落（ADR-114 D3 口径）；
-/// - 种子只覆盖已抓包局出现过的形态（当前 32 条），未命中 ≠ 未知形态，同为名字回落；
+/// - 种子只覆盖已取流对局中出现过的形态（当前 32 条），未命中 ≠ 未知形态，同为名字回落；
 /// - 运行时增长：消费端可随每局 132c 的 f11↔f12 对自增缓存（P3 接线），种子表仅冷启动底座。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FormConfMeta {
@@ -1207,7 +1207,7 @@ pub fn form_conf_seed_json() -> String {
 /// `assets/seed_data/pets.json` 全量导出（`tools/protocol/gen_pet_conf_names.py`）。
 ///
 /// 用途（2026-11-02「爵士鹿首领化没记录」）：首领化/进化改的是 `conf_id`（`PetData.f15`），
-/// 而 `form_conf_seed` 由本仓抓包采收、只覆盖见过的形态 ⇒ 未抓到的形态（如波普鹿 5020）
+/// 而 `form_conf_seed` 由本仓协议采集采收、只覆盖见过的形态 ⇒ 未采集到的形态（如波普鹿 5020）
 /// 解析不到名字。本表按 `conf_id` 兜底，覆盖全部 575 个形态配置。
 const PET_CONF_NAMES_JSON: &str = include_str!("../data/pet_conf_names.json");
 
@@ -1584,7 +1584,7 @@ mod tests {
 
     #[test]
     fn form_conf_seed_lookup_and_ambiguous_excluded() {
-        // 种子装载：≥ 32 条（4 局实机采收；随抓包重跑增长——下限防种子文件意外清空）。
+        // 种子装载：≥ 32 条（4 局实机采收；随协议采集重跑增长——下限防种子文件意外清空）。
         assert!(form_conf_seed_len() >= 32, "种子条数 {}", form_conf_seed_len());
         // 定表命中（1400 局实测值）：卡瓦重 410286 → conf 3296。
         let meta = form_conf_meta(410_286).expect("410286 在种子内");

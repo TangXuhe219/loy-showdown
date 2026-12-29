@@ -280,7 +280,7 @@ function ensureStarted(): void {
   // 不落结算行、连打两局共用 sessionId 且跨局去重键吞样本。现先 await 再装监听。
   // ★ 2026-12-24 实机复验：监听回调收到 Tauri Event 包装 `{ event, id, payload }`，
   // 旧实现直接读入参 `payload.kind` 恒为 undefined（与 autoPoller 的 `event.payload` 不同），
-  // 同样导致结算行永不落盘；现统一解包 Event.payload（兼容测试注入的裸 payload）。
+  // 同样导致结算行永不落盘；现统一拆封 Event.payload（兼容测试注入的裸 payload）。
   void (async () => {
     if (!transport.eventListenImpl || !transport.eventConstImpl) await ensureRuntime();
     const eventListen = transport.eventListenImpl ?? runtime.eventListen;

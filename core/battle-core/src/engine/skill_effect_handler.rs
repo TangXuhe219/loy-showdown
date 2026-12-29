@@ -1836,7 +1836,7 @@ mod tests {
     }
 
     /// 测试不可接触（应对成功）：减伤 = 50% + 10% ×（中毒状态 + 中毒印记层数）。
-    /// 解包配置：order-40 源 buff 列表含 20070010/20070011/20070012，基础 5 层。
+    /// 资产解析配置：order-40 源 buff 列表含 20070010/20070011/20070012，基础 5 层。
     #[test]
     fn test_bu_ke_jie_chu_counter_success_counts_poison_and_marks() {
         let registry = make_registry();
