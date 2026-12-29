@@ -32,7 +32,7 @@ impl Trait for ZhengDianBaoShiTrait {
         if ctx.get_trait_buff_stacks(side_idx, Self::TRIGGERED_KEY) >= 1 {
             return;
         }
-        if ctx.get_cumulative_energy_spent(side_idx) != Self::TRIGGER_THRESHOLD {
+        if ctx.get_cumulative_energy_spent(side_idx) != ctx.battle_rules().param_i32(835, Self::TRIGGER_THRESHOLD) {
             return;
         }
 
@@ -40,7 +40,7 @@ impl Trait for ZhengDianBaoShiTrait {
         ctx.restore_full_hp_and_energy(side_idx);
         ctx.add_log(format!(
             "    [整点报时] 检测到累计消耗能量恰好为 {}，回满能量和生命",
-            Self::TRIGGER_THRESHOLD
+            ctx.battle_rules().param_i32(835, Self::TRIGGER_THRESHOLD)
         ));
     }
 }

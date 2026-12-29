@@ -44,15 +44,15 @@ impl Trait for GaoChuiXueTrait {
             return;
         }
         let opponent_idx = ctx.opponent_index(my_side_idx);
-        if ctx.get_freeze_stacks(opponent_idx) < Self::FREEZE_THRESHOLD {
+        if ctx.get_freeze_stacks(opponent_idx) < ctx.battle_rules().param_i32(520, Self::FREEZE_THRESHOLD) {
             return;
         }
         ctx.add_trait_buff(my_side_idx, Self::BUFF_KEY, 1);
-        ctx.set_weather(Weather::Snow, Self::WEATHER_TURNS);
+        ctx.set_weather(Weather::Snow, ctx.battle_rules().param_i32(521, Self::WEATHER_TURNS));
         ctx.add_log(format!(
             "  [高吹雪] 敌方冻结达{}层 → 天气变为暴风雪（雪天），持续{}回合",
-            Self::FREEZE_THRESHOLD,
-            Self::WEATHER_TURNS
+            ctx.battle_rules().param_i32(520, Self::FREEZE_THRESHOLD),
+            ctx.battle_rules().param_i32(521, Self::WEATHER_TURNS)
         ));
     }
 }

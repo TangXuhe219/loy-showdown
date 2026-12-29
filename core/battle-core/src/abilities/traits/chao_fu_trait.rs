@@ -36,11 +36,11 @@ impl Trait for ChaoFuTrait {
         ctx.add_trait_buff(
             enemy_idx,
             Self::COST_INCREASE_KEY,
-            current + Self::COST_INCREASE,
+            current + ctx.battle_rules().param_i32(478, Self::COST_INCREASE),
         );
         ctx.add_log(format!(
             "    [超负荷] 敌方全技能能耗 +{}",
-            Self::COST_INCREASE
+            ctx.battle_rules().param_i32(478, Self::COST_INCREASE)
         ));
     }
 }

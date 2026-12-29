@@ -5,7 +5,8 @@ use crate::models::battle_state::BattleState;
 /// 冰钻 — 敌方携带技能总能耗每有 1 点，自己攻击时威力 +10%（官方文本）。
 ///
 /// 走 `get_power_modifier`（实战伤害路径唯一消费的特性百分比通道）。
-pub struct BingZuanTrait;
+pub struct BingZuanTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub BingZuanTrait);
 
 impl BingZuanTrait {
     /// 每点敌方总能耗的威力增量。
@@ -13,6 +14,7 @@ impl BingZuanTrait {
 }
 
 impl Trait for BingZuanTrait {
+    crate::balance::bind_handler!();
     fn get_power_modifier(
         &self,
         state: &BattleState,
@@ -46,7 +48,7 @@ impl Trait for BingZuanTrait {
             .take(4)
             .map(|s| s.energy_cost.max(0))
             .sum();
-        Self::POWER_BONUS_PER_COST * total_cost.max(0) as f64
+        self.bound_rules().param_f64(129, Self::POWER_BONUS_PER_COST) * total_cost.max(0) as f64
     }
 }
 

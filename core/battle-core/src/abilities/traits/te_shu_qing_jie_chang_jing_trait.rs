@@ -30,13 +30,13 @@ impl Trait for TeShuQingJieChangJingTrait {
         // 确定性随机（CORR-BATTLE-001）：同回合多抽取须把变化量混入 salt → 侧别
         let seed = ctx.pseudo_seed(0x5154_5F53_5445_414C ^ side_idx as u64);
         let (mark_type, _) = enemy_marks[(seed as usize) % enemy_marks.len()];
-        ctx.reduce_mark(opp, mark_type, Self::STACKS_TO_STEAL);
-        ctx.add_mark(side_idx, mark_type, Self::STACKS_TO_STEAL);
+        ctx.reduce_mark(opp, mark_type, ctx.battle_rules().param_i32(815, Self::STACKS_TO_STEAL));
+        ctx.add_mark(side_idx, mark_type, ctx.battle_rules().param_i32(815, Self::STACKS_TO_STEAL));
         if let Some(name) = ctx.get_current_pet_name(side_idx) {
             ctx.add_log(format!(
                 "    [特殊清洁场景] {name} 偷取敌方 {}印记 {} 层",
                 mark_type_str(mark_type),
-                Self::STACKS_TO_STEAL
+                ctx.battle_rules().param_i32(815, Self::STACKS_TO_STEAL)
             ));
         }
     }

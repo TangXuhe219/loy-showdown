@@ -10,7 +10,8 @@ use crate::models::pet_battle_state::PetBattleState;
 /// 不依赖 traitBuffs，换人后按当前阵容重新判定）。
 /// 仅 `attack` 通道返回加成（to_pet_stats 中 attack 通道同时应用到物攻与魔攻）；
 /// 仅统计己方阵亡精灵（敌方阵亡不计，与"悼亡"的核心区别）。
-pub struct BeiMinTrait;
+pub struct BeiMinTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub BeiMinTrait);
 
 impl BeiMinTrait {
     /// 每只己方力竭精灵提供的双攻加成倍率（0.3 = +30%）。
@@ -18,10 +19,11 @@ impl BeiMinTrait {
 }
 
 impl Trait for BeiMinTrait {
+    crate::balance::bind_handler!();
     fn rule_capabilities(&self) -> Vec<RuleCapability> {
         vec![RuleCapability::StatScaling {
             resource: "ally_fainted".to_string(),
-            per_stack: Self::PER_FAINTED_BONUS_RATE,
+            per_stack: self.bound_rules().param_f64(128, Self::PER_FAINTED_BONUS_RATE),
             channels: vec!["attack".to_string()],
             at_start: "late_game".to_string(),
         }]
@@ -38,7 +40,7 @@ impl Trait for BeiMinTrait {
             return 0.0;
         }
         let fainted_count = state.sides[side_idx].pets.iter().filter(|p| p.fainted).count();
-        Self::PER_FAINTED_BONUS_RATE * fainted_count as f64
+        self.bound_rules().param_f64(128, Self::PER_FAINTED_BONUS_RATE) * fainted_count as f64
     }
 }
 

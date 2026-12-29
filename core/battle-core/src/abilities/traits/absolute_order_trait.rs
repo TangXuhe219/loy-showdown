@@ -6,7 +6,8 @@ use crate::models::battle_state::BattleState;
 ///
 /// 纯查询型特性，不依赖 traitBuffs。仅主技能通道生效。
 /// "敌方系别"指攻击方精灵自身的系别（[BattlePetSpec.types]）。
-pub struct AbsoluteOrderTrait;
+pub struct AbsoluteOrderTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub AbsoluteOrderTrait);
 
 impl AbsoluteOrderTrait {
     /// 独立减伤倍率：0.5（-50%）。
@@ -14,6 +15,7 @@ impl AbsoluteOrderTrait {
 }
 
 impl Trait for AbsoluteOrderTrait {
+    crate::balance::bind_handler!();
     fn get_incoming_damage_modifier(
         &self,
         state: &BattleState,
@@ -37,7 +39,7 @@ impl Trait for AbsoluteOrderTrait {
         }
 
         // 非本系攻击 → -50% 减伤
-        Self::DAMAGE_REDUCE_MODIFIER
+        self.bound_rules().param_f64(125, Self::DAMAGE_REDUCE_MODIFIER)
     }
 }
 

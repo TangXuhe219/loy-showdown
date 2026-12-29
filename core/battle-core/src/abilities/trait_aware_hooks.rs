@@ -543,7 +543,7 @@ impl AbilityHooks for TraitAwareHooks {
             .as_deref()
             .and_then(|name| self.registry.resolve(name))
             .map(|t| t.energy_cap())
-            .unwrap_or(10_i32)
+            .unwrap_or(self.registry.rules.param_i32(510, 10))
     }
 
     fn is_trait_buff_permanent(&self, trait_name: &str) -> bool {

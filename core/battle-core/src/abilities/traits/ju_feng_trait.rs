@@ -7,7 +7,8 @@ use crate::models::battle_state::BattleState;
 ///
 /// 复合型：on_switch_in（写入场标记）+ check_swift（同名技能迅捷）
 /// + get_life_loss_reduction_on_faint（阵亡额外损失 1 魔力）。
-pub struct JuFengTrait;
+pub struct JuFengTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub JuFengTrait);
 
 impl JuFengTrait {
     /// traitBuffs 中存储入场标记的 key。
@@ -20,6 +21,7 @@ impl JuFengTrait {
 }
 
 impl Trait for JuFengTrait {
+    crate::balance::bind_handler!();
     fn on_switch_in(
         &self,
         ctx: &mut dyn EffectContext,
@@ -104,6 +106,6 @@ impl Trait for JuFengTrait {
     fn get_life_loss_reduction_on_faint(&self, _state: &BattleState, _side_idx: usize) -> i32 {
         // 被击败时额外损失 1 点魔力（返回负值 = 额外损失，与"诈死"减免方向相反）。
         // 无条件生效：lives == 1（最后一命）时仍返回 -1。
-        -1
+        -self.bound_rules().param_i32(640, 1)
     }
 }

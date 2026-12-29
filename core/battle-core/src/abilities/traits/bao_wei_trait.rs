@@ -38,11 +38,11 @@ impl Trait for BaoWeiTrait {
         let count = ctx.get_trait_buff_stacks(side_idx, Self::COUNTER_KEY) + 1;
         ctx.add_trait_buff(side_idx, Self::COUNTER_KEY, count);
         // 4. 未达阈值：仅日志
-        if count < Self::TRIGGER_THRESHOLD {
+        if count < ctx.battle_rules().param_i32(470, Self::TRIGGER_THRESHOLD) {
             let name = ctx.get_current_pet_name(side_idx).unwrap_or_default();
             ctx.add_log(format!(
                 "  [保卫] {name} 防御应对成功（{count}/{threshold}）",
-                threshold = Self::TRIGGER_THRESHOLD
+                threshold = ctx.battle_rules().param_i32(470, Self::TRIGGER_THRESHOLD)
             ));
             return;
         }

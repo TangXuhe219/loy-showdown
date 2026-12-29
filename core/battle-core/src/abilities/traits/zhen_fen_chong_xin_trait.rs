@@ -31,6 +31,6 @@ impl Trait for ZhenFenChongXinTrait {
         _actual_damage: i32,
     ) {
         if !defender_defeated { return; }
-        ctx.grant_random_devotion(attacker_idx, Self::DEVOTION_COUNT);
+        ctx.grant_random_devotion(attacker_idx, ctx.battle_rules().param_i32(834, Self::DEVOTION_COUNT));
     }
 }

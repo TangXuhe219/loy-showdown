@@ -21,14 +21,14 @@ impl Trait for SaTuoYiTiTrait {
         let seed = ctx.pseudo_seed(0x5341_544F_4F_u64 ^ side_idx as u64);
         let (mark_type, _) = marks[(seed as usize) % marks.len()];
         let before = ctx.get_mark_stacks(enemy_idx, mark_type);
-        ctx.reduce_mark(enemy_idx, mark_type, 1);
+        ctx.reduce_mark(enemy_idx, mark_type, ctx.battle_rules().param_i32(266, 1));
         let after = ctx.get_mark_stacks(enemy_idx, mark_type);
         if after < before {
-            ctx.grant_random_devotion(side_idx, 1);
-            ctx.add_log(format!(
-                "    [扫拖一体] 驱散敌方 1 层{}，己方获得 1 次随机奉献",
-                crate::engine::effect_context::mark_type_str(mark_type)
-            ));
+            ctx.grant_random_devotion(side_idx, ctx.battle_rules().param_i32(265, 1));
+            ctx.add_log(format!("    [扫拖一体] 驱散敌方 {v0} 层{}，己方获得 {v1} 次随机奉献",
+                crate::engine::effect_context::mark_type_str(mark_type),
+                v0 = ctx.battle_rules().param_i32(266, 1),
+                v1 = ctx.battle_rules().param_i32(265, 1)));
         }
     }
 }

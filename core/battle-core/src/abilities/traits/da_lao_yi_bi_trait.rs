@@ -26,7 +26,7 @@ impl Trait for DaLaoYiBiTrait {
         let opponent_energy = ctx.get_energy(opponent_idx);
 
         // 1. 偷取敌方当前场上精灵能量（不低于 0）
-        let actual_stolen = opponent_energy.min(Self::STEAL_AMOUNT);
+        let actual_stolen = opponent_energy.min(ctx.battle_rules().param_i32(490, Self::STEAL_AMOUNT));
         if actual_stolen > 0 {
             ctx.lose_energy(opponent_idx, actual_stolen);
         }
@@ -34,7 +34,7 @@ impl Trait for DaLaoYiBiTrait {
         // 2. 自身能量 +actual_stolen（上限 energy_cap）
         let self_energy = ctx.get_energy(side_idx);
         let target = self_energy + actual_stolen;
-        let energy_cap = 10; // 默认能量上限
+        let energy_cap = ctx.battle_rules().param_i32(510, 10); // 默认能量上限
         let clamped = target.min(energy_cap);
         let gained = clamped - self_energy;
         if gained > 0 {

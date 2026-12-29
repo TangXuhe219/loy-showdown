@@ -212,20 +212,33 @@ pub fn status_effect_to_json(se: &StatusEffect) -> serde_json::Value {
 /// - 异常状态（中毒/灼烧/冻结/眩晕/寄生）→ `中毒3`（不带符号）
 /// - 特性/常驻复合 key → `特性·X` / `常驻·X`（与原 label 同口径）
 pub fn stat_buff_display_text(key: &BuffKey, entry: &BuffEntry) -> String {
+    stat_buff_display_text_with_rules(key, entry, &crate::balance::BattleRules::UPSTREAM)
+}
+
+pub fn stat_buff_display_text_with_rules(key: &BuffKey, entry: &BuffEntry, rules: &crate::balance::BattleRules) -> String {
     use super::buff::*;
     // 百分比类（每层 ±10%）：attributes、吸血
-    let pct = |name: &str, stacks: i32| format!("{name}{:+}%", stacks * 10);
+    let pct = |name: &str, stacks: i32| format!("{name}{:+}%", rules.stat_percent(stacks));
     // 固定值类（每层 ±10）：速度、威力
-    let flat = |name: &str, stacks: i32| format!("{name}{:+}", stacks * 10);
+    let flat = |name: &str, stacks: i32, unit: i32| {
+        let mut delta = i64::from(stacks) * i64::from(unit);
+        if matches!(key,
+            BuffKey::Typed { buff_type: BuffType::Speed, halved: true, .. }
+            | BuffKey::Positive { positive_type: PositiveBuffType::SpeedUp, halved: true, .. }
+        ) {
+            delta /= i64::from(rules.param_i32(856, 2));
+        }
+        format!("{name}{delta:+}")
+    };
     match key {
         BuffKey::Typed { buff_type, .. } => match buff_type {
             BuffType::Attack => pct("物攻", entry.stacks),
             BuffType::MagicAttack => pct("魔攻", entry.stacks),
             BuffType::Defense => pct("物防", entry.stacks),
             BuffType::MagicDefense => pct("魔防", entry.stacks),
-            BuffType::Speed => flat("速度", entry.stacks),
-            BuffType::Power => flat("威力", entry.stacks),
-            BuffType::Vampirism => pct("吸血", entry.stacks),
+            BuffType::Speed => flat("速度", entry.stacks, 10_i32),
+            BuffType::Power => flat("威力", entry.stacks, 10_i32),
+            BuffType::Vampirism => format!("吸血{:+}%", (rules.param_f64(254, 0.10) * f64::from(entry.stacks) * 100.0).round()),
             BuffType::CostReduction => format!("能耗-{}", entry.stacks.abs()),
             BuffType::CostIncrease => format!("能耗+{}", entry.stacks.abs()),
             BuffType::HitCount => format!("连击{:+}", entry.stacks),
@@ -236,12 +249,12 @@ pub fn stat_buff_display_text(key: &BuffKey, entry: &BuffEntry) -> String {
             PositiveBuffType::MagicAttackUp => pct("魔攻", entry.stacks),
             PositiveBuffType::DefenseUp => pct("物防", entry.stacks),
             PositiveBuffType::MagicDefenseUp => pct("魔防", entry.stacks),
-            PositiveBuffType::SpeedUp => flat("速度", entry.stacks),
-            PositiveBuffType::PowerUp => flat("威力", entry.stacks),
+            PositiveBuffType::SpeedUp => flat("速度", entry.stacks, 10_i32),
+            PositiveBuffType::PowerUp => flat("威力", entry.stacks, 10_i32),
             PositiveBuffType::PowerUpPercent => {
                 format!("威力{:+}%", entry.stacks * 100)
             }
-            PositiveBuffType::Vampirism => pct("吸血", entry.stacks),
+            PositiveBuffType::Vampirism => format!("吸血{:+}%", (rules.param_f64(254, 0.10) * f64::from(entry.stacks) * 100.0).round()),
             PositiveBuffType::CostDown => format!("能耗-{}", entry.stacks.abs()),
             PositiveBuffType::HitCountUp => format!("连击{:+}", entry.stacks),
             PositiveBuffType::HitCountDouble => format!("连击翻倍{}", entry.stacks),
@@ -251,8 +264,8 @@ pub fn stat_buff_display_text(key: &BuffKey, entry: &BuffEntry) -> String {
             NegativeBuffType::MagicAttackDown => pct("魔攻", entry.stacks),
             NegativeBuffType::DefenseDown => pct("物防", entry.stacks),
             NegativeBuffType::MagicDefenseDown => pct("魔防", entry.stacks),
-            NegativeBuffType::SpeedDown => flat("速度", entry.stacks),
-            NegativeBuffType::PowerDown => flat("威力", entry.stacks),
+            NegativeBuffType::SpeedDown => flat("速度", entry.stacks, 10_i32),
+            NegativeBuffType::PowerDown => flat("威力", entry.stacks, 10_i32),
             NegativeBuffType::CostUp => format!("能耗+{}", entry.stacks.abs()),
             NegativeBuffType::HitCountDown => format!("连击{:+}", entry.stacks),
             NegativeBuffType::Poison => format!("中毒{}", entry.stacks.abs()),
@@ -277,6 +290,10 @@ pub fn stat_buff_display_text(key: &BuffKey, entry: &BuffEntry) -> String {
 /// 参考端对应实现：`debug_battle_effects_summary.dart` 的 `TraitBuffsChip`
 /// （专注力/全神贯注 `stacks × 20%`），新架构统一收敛到本函数。
 pub fn trait_buff_display_text(name: &str, stacks: i32) -> Option<String> {
+    trait_buff_display_text_with_rules(name, stacks, &crate::balance::BattleRules::UPSTREAM)
+}
+
+pub fn trait_buff_display_text_with_rules(name: &str, stacks: i32, rules: &crate::balance::BattleRules) -> Option<String> {
     use crate::abilities::traits::*;
     if stacks <= 0 {
         // 0 层/负层无展示语义（正常路径上层数归零即删条目）
@@ -293,23 +310,23 @@ pub fn trait_buff_display_text(name: &str, stacks: i32) -> Option<String> {
         "permanentCostReduction" => Some(format!("全技能永久能耗-{n}")),
         // 变形活画速度部分：协议 20630080（`buff_type=3` 普通增益），每层 +5 速度
         //（用户 2026-11-10 口径；ADR-339 D2）。
-        "变形活画" => Some(format!("速度+{}", n.min(999) * 5)),
-        "化茧" => Some(format!("化茧已触发 {}/2", n.min(2))),
-        "专注力" => pct("物攻", ZhuanZhuLiTrait::BONUS_PER_STACK),
-        "全神贯注" => pct("物攻", QuanShenGuanZhuTrait::BONUS_PER_STACK),
-        "助燃" => pct("双攻", ZhuRanTrait::BONUS_PER_STACK),
-        "爆燃" => pct("双攻", BaoRanTrait::BONUS_PER_STACK),
-        "蓄电池" => pct("双攻", XuDianChiTrait::BONUS_PER_STACK),
-        "指挥家" => pct("双攻", ZhiHuiJiaTrait::BONUS_PER_STACK),
-        "超级电池" => pct("双攻", ChaoJiDianChiTrait::BONUS_PER_STACK),
-        "渗透" => pct("攻防", ShenTouTrait::BONUS_PER_STACK),
-        "恶魔的晚宴" => pct("双攻", EMoDeWanYanTrait::BONUS_PER_STACK),
-        "最好的伙伴" => pct("攻防速", ZuiHaoDeHuoBanTrait::BONUS_PER_STACK),
-        "鼓气" => pct("攻防", GuQiTrait::BONUS_PER_STACK),
-        "三鼓作气" => pct("攻防", SanGuZuoQiTrait::BONUS_PER_STACK),
-        "虫群鼓舞" => pct("攻防速", ChongQunGuWuTrait::BONUS_PER_STACK),
-        "先知" => pct("双攻", XianZhiTrait::BONUS_PER_STACK),
-        "图书守卫者" => pct("双攻", TuShuShouWeiZheTrait::BONUS_PER_STACK),
+        "变形活画" => Some(format!("速度+{}", n.min(999) * rules.param_i32(850, 5))),
+        "化茧" => Some(format!("化茧已触发 {}/{}", n.min(rules.param_i32(529, 2)), rules.param_i32(529, 2))),
+        "专注力" => pct("物攻", rules.param_f64(237, ZhuanZhuLiTrait::BONUS_PER_STACK)),
+        "全神贯注" => pct("物攻", rules.param_f64(200, QuanShenGuanZhuTrait::BONUS_PER_STACK)),
+        "助燃" => pct("双攻", rules.param_f64(236, ZhuRanTrait::BONUS_PER_STACK)),
+        "爆燃" => pct("双攻", rules.param_f64(126, BaoRanTrait::BONUS_PER_STACK)),
+        "蓄电池" => pct("双攻", rules.param_f64(228, XuDianChiTrait::BONUS_PER_STACK)),
+        "指挥家" => pct("双攻", rules.param_f64(235, ZhiHuiJiaTrait::BONUS_PER_STACK)),
+        "超级电池" => pct("双攻", rules.param_f64(132, ChaoJiDianChiTrait::BONUS_PER_STACK)),
+        "渗透" => pct("攻防", rules.param_f64(208, ShenTouTrait::BONUS_PER_STACK)),
+        "恶魔的晚宴" => pct("双攻", rules.param_f64(145, EMoDeWanYanTrait::BONUS_PER_STACK)),
+        "最好的伙伴" => pct("攻防速", rules.param_f64(240, ZuiHaoDeHuoBanTrait::BONUS_PER_STACK)),
+        "鼓气" => pct("攻防", rules.param_f64(149, GuQiTrait::BONUS_PER_STACK)),
+        "三鼓作气" => pct("攻防", rules.param_f64(205, SanGuZuoQiTrait::BONUS_PER_STACK)),
+        "虫群鼓舞" => pct("攻防速", rules.param_f64(134, ChongQunGuWuTrait::BONUS_PER_STACK)),
+        "先知" => pct("双攻", rules.param_f64(227, XianZhiTrait::BONUS_PER_STACK)),
+        "图书守卫者" => pct("双攻", rules.param_f64(222, TuShuShouWeiZheTrait::BONUS_PER_STACK)),
         _ => None,
     }
 }
@@ -387,6 +404,10 @@ pub fn stat_buff_label_and_kind(key: &BuffKey, entry: &BuffEntry) -> Option<(Str
 /// FFI 本地对战契约；Android 效果总览 DebugBattleEffectsSummary 按此区分
 /// 永久（加「（永久）」后缀）与正负极性，对齐 Flutter effects_summary）。
 pub fn stat_buff_to_json(key: &BuffKey, entry: &BuffEntry) -> Option<serde_json::Value> {
+    stat_buff_to_json_with_rules(key, entry, &crate::balance::BattleRules::UPSTREAM)
+}
+
+pub fn stat_buff_to_json_with_rules(key: &BuffKey, entry: &BuffEntry, rules: &crate::balance::BattleRules) -> Option<serde_json::Value> {
     stat_buff_label_and_kind(key, entry).map(|(label, kind)| {
         // 永久性：来源表 permanent_buffs/permanent_debuffs 的条目 polarity=Permanent，
         // 或 key 本身就是常驻效果（BuffKey::Permanent）。
@@ -398,7 +419,7 @@ pub fn stat_buff_to_json(key: &BuffKey, entry: &BuffEntry) -> Option<serde_json:
         let positive = !matches!(key, BuffKey::Negative { .. });
         serde_json::json!({
             "label": label,
-            "display": stat_buff_display_text(key, entry),
+            "display": stat_buff_display_text_with_rules(key, entry, rules),
             "stacks": entry.stacks,
             "kind": match kind {
                 StatBuffKind::Buff => "buff",

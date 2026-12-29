@@ -9,7 +9,8 @@ use crate::models::pet_battle_state::PetBattleState;
 ///
 /// 计数写入 trait_buffs["合拍"]；特性标记 `is_permanent`，换人时该键保留
 /// （`clear_trait_buffs` 按 trait 名判定），实现「永久」累积。
-pub struct HePaiTrait;
+pub struct HePaiTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub HePaiTrait);
 
 impl HePaiTrait {
     pub const KEY: &'static str = "合拍";
@@ -17,6 +18,7 @@ impl HePaiTrait {
 }
 
 impl Trait for HePaiTrait {
+    crate::balance::bind_handler!();
     fn is_permanent(&self) -> bool {
         true
     }
@@ -46,7 +48,7 @@ impl Trait for HePaiTrait {
         ctx.add_log(format!(
             "    [合拍] 与敌方技能 {} 项相同 → 物攻/物防永久 +{}%",
             matches,
-            matches * 10
+            matches * ctx.battle_rules().param_i32(622, 10)
         ));
     }
 
@@ -61,7 +63,7 @@ impl Trait for HePaiTrait {
             return 0.0;
         }
         let stacks = pet.trait_buffs.get(Self::KEY).copied().unwrap_or(0).max(0);
-        Self::STAT_BONUS_PER_MATCH * stacks as f64
+        self.bound_rules().param_f64(153, Self::STAT_BONUS_PER_MATCH) * stacks as f64
     }
 }
 

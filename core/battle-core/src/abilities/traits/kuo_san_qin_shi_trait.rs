@@ -13,7 +13,8 @@ use crate::models::team_mark::MarkType;
 /// - 数值口径：中毒层数 = **敌方当前中毒印记层数 × 2**（不是印记翻倍）；
 /// - 目标阵亡（`defender_defeated`）时不再施加——效果与所用技能同一时机生效，
 ///   阵亡后强制换上场的精灵不受影响（2026-10-23 用户裁定）。
-pub struct KuoSanQinShiTrait;
+pub struct KuoSanQinShiTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub KuoSanQinShiTrait);
 
 impl KuoSanQinShiTrait {
     /// 中毒层数相对中毒印记层数的倍率。
@@ -21,11 +22,12 @@ impl KuoSanQinShiTrait {
 }
 
 impl Trait for KuoSanQinShiTrait {
+    crate::balance::bind_handler!();
     fn rule_capabilities(&self) -> Vec<RuleCapability> {
         vec![RuleCapability::StatusConversion {
             from: "poison_mark".to_string(),
             to: "poison_status".to_string(),
-            ratio: Self::POISON_PER_MARK as f64,
+            ratio: self.bound_rules().param_i32(541, Self::POISON_PER_MARK) as f64,
         }]
     }
 
@@ -48,7 +50,7 @@ impl Trait for KuoSanQinShiTrait {
             return;
         }
         let mark_stacks = ctx.get_mark_stacks(defender_idx, MarkType::Poison);
-        let stacks = mark_stacks * Self::POISON_PER_MARK;
+        let stacks = mark_stacks * ctx.battle_rules().param_i32(541, Self::POISON_PER_MARK);
         if stacks <= 0 {
             return;
         }
@@ -60,7 +62,7 @@ impl Trait for KuoSanQinShiTrait {
                 "    [扩散侵蚀] 敌方获得中毒 {} 层（中毒印记 {} 层×{}）",
                 applied,
                 mark_stacks,
-                Self::POISON_PER_MARK
+                ctx.battle_rules().param_i32(541, Self::POISON_PER_MARK)
             ));
         }
     }

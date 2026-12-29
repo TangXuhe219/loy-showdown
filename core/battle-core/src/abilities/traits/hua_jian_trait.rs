@@ -8,7 +8,8 @@ use crate::models::battle_state::BattleState;
 /// 通过 [onBeforeFatalDamage] hook 在 [PetBattleState.takeDamage] 之前
 /// 截获致命伤害并执行副作用（施加萌化 + 更新计数器）。
 /// 本钩子为查询型：返回 true 表示拦截伤害，引擎负责执行萌化施加和计数器更新。
-pub struct HuaJianTrait;
+pub struct HuaJianTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub HuaJianTrait);
 
 impl HuaJianTrait {
     /// traitBuffs 中的计数 key。
@@ -19,6 +20,7 @@ impl HuaJianTrait {
 }
 
 impl Trait for HuaJianTrait {
+    crate::balance::bind_handler!();
     fn on_before_fatal_damage(&self, state: &BattleState,
         _attacker_idx: usize,
         defender_idx: usize,
@@ -29,7 +31,7 @@ impl Trait for HuaJianTrait {
 
         // 检查触发次数是否已用完
         let used = pet.trait_buffs.get(Self::BUFF_KEY).copied().unwrap_or(0);
-        if used >= Self::MAX_TRIGGERS {
+        if used >= self.bound_rules().param_i32(529, Self::MAX_TRIGGERS) {
             return false;
         }
 
@@ -67,13 +69,12 @@ impl Trait for HuaJianTrait {
         _attacker_idx: usize,
     ) {
         let used = ctx.get_trait_buff_stacks(defender_idx, Self::BUFF_KEY);
-        ctx.add_trait_buff(defender_idx, Self::BUFF_KEY, used + 1);
-        ctx.add_moe_stacks(defender_idx, 1);
-        ctx.add_log(format!(
-            "  [化茧] 免疫致命伤害，获得1层萌化（{}/{}）",
-            used + 1,
-            Self::MAX_TRIGGERS
-        ));
+        ctx.add_trait_buff(defender_idx, Self::BUFF_KEY, used + ctx.battle_rules().param_i32(623, 1));
+        ctx.add_moe_stacks(defender_idx, ctx.battle_rules().param_i32(117, 1));
+        ctx.add_log(format!("  [化茧] 免疫致命伤害，获得{v0}层萌化（{}/{}）",
+            used + ctx.battle_rules().param_i32(623, 1),
+            ctx.battle_rules().param_i32(529, Self::MAX_TRIGGERS),
+                v0 = ctx.battle_rules().param_i32(117, 1)));
     }
 }
 

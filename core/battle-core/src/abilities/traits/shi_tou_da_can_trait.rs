@@ -28,7 +28,7 @@ impl Trait for ShiTouDaCanTrait {
         shortfall: i32,
     ) -> bool {
         let max_hp = ctx.get_max_hp(side_idx);
-        let hp_cost = (max_hp as f64 * Self::HP_COST_PER_ENERGY * shortfall as f64).floor() as i32;
+        let hp_cost = (max_hp as f64 * ctx.battle_rules().param_f64(214, Self::HP_COST_PER_ENERGY) * shortfall as f64).floor() as i32;
         let hp_before = ctx.get_current_hp(side_idx);
         // 仅扣 HP 替代缺口能量，不修改 energy——
         // 引擎后续将 effective_cost 调整为当前能量正常扣除

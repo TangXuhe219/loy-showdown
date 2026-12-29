@@ -9,9 +9,11 @@ use crate::models::battle_state::BattleState;
 /// `if (!skill.isCombo) return null` 判定 + 60 局语料实证（389142 T6 地刺 /
 /// 129706 T1 应对！羽刃：持有者「无差别过滤」在场时观测仍是 1 段，旧实现把
 /// 非连击技也翻成 2 段导致对比伤害恰为 2 倍）。
-pub struct WuChaBieGuoLvTrait;
+pub struct WuChaBieGuoLvTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub WuChaBieGuoLvTrait);
 
 impl Trait for WuChaBieGuoLvTrait {
+    crate::balance::bind_handler!();
     fn get_hit_count_override(
         &self,
         _state: &BattleState,
@@ -21,7 +23,7 @@ impl Trait for WuChaBieGuoLvTrait {
         if !skill.is_combo {
             return None;
         }
-        Some(2)
+        Some(self.bound_rules().param_i32(358, 2))
     }
 }
 

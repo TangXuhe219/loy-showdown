@@ -11,7 +11,8 @@ use crate::models::battle_state::BattleState;
 ///   * 仅主动换人入场（EntryType::Active）时写入入场标记
 ///   * check_swift 检查标记存在、burst_entry_turn 匹配、当前1号位技能能量足够
 ///   * 返回 SwiftResult(skill_index: 0) 或 None
-pub struct YiZhouTrait;
+pub struct YiZhouTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub YiZhouTrait);
 
 impl YiZhouTrait {
     /// traitBuffs 中存储入场标记的 key。
@@ -19,6 +20,7 @@ impl YiZhouTrait {
 }
 
 impl Trait for YiZhouTrait {
+    crate::balance::bind_handler!();
     fn on_switch_in(
         &self,
         ctx: &mut dyn EffectContext,
@@ -50,12 +52,12 @@ impl Trait for YiZhouTrait {
 
         // ADR-560：1 号位 = `skill_slot_order[0]`（协议 skillState 槽位重锚后
         // 的实际 1 号位）；旧实现固定取 spec.skills[0]，技能面序≠号位序时选错。
-        let skill_index = pet
-            .skill_slot_order
-            .first()
-            .copied()
-            .unwrap_or(0)
-            .max(0) as usize;
+        let slot = (self.bound_rules().param_i32(879, 1) - 1) as usize;
+        let skill_index = if self.bound_rules().has_parameters() {
+            usize::try_from(*pet.skill_slot_order.get(slot)?).ok()?
+        } else {
+            pet.skill_slot_order.first().copied().unwrap_or(0).max(0) as usize
+        };
         let Some(skill) = pet.action_skill_ref(skill_index) else {
             return None;
         };
@@ -75,7 +77,7 @@ impl Trait for YiZhouTrait {
     ) -> Option<std::collections::HashMap<i32, i32>> {
         // 1号位技能获得传动1。
         let mut map = std::collections::HashMap::new();
-        map.insert(0, 1);
+        map.insert(self.bound_rules().param_i32(879, 1) - 1, 1_i32);
         Some(map)
     }
 }

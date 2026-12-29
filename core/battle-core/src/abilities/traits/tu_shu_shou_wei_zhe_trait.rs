@@ -8,7 +8,8 @@ use crate::models::pet_battle_state::PetBattleState;
 /// 入场快照型：`on_switch_in` 时判定并写入 `trait_buffs['图书守卫者'] = 1`，
 /// 换人经 [PetBattleState::clear_trait_buffs] 清空（非永久，重新入场重新判定）。
 /// 属性落点：[Trait::get_conditional_stat_bonus] 的 `attack` 通道（双攻）。
-pub struct TuShuShouWeiZheTrait;
+pub struct TuShuShouWeiZheTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub TuShuShouWeiZheTrait);
 
 impl TuShuShouWeiZheTrait {
     /// traitBuffs 中存储层数的 key。
@@ -18,8 +19,9 @@ impl TuShuShouWeiZheTrait {
 }
 
 impl Trait for TuShuShouWeiZheTrait {
+    crate::balance::bind_handler!();
     fn on_switch_in(&self, ctx: &mut dyn EffectContext, side_idx: usize, _pet_idx: usize, _entry_type: EntryType) {
-        if ctx.get_lives(side_idx) != 1 {
+        if ctx.get_lives(side_idx) != ctx.battle_rules().param_i32(704, 1) {
             return;
         }
         ctx.add_trait_buff(side_idx, Self::BUFF_KEY, 1);
@@ -36,6 +38,6 @@ impl Trait for TuShuShouWeiZheTrait {
             .copied()
             .unwrap_or(0)
             .max(0);
-        stacks as f64 * Self::BONUS_PER_STACK
+        stacks as f64 * self.bound_rules().param_f64(222, Self::BONUS_PER_STACK)
     }
 }

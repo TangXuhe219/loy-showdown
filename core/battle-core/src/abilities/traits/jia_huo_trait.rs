@@ -7,7 +7,8 @@ use crate::models::battle_state::BattleState;
 /// 独立于增益状态连击数，纯 HP 比例动态判定。
 /// 基础连击数取自技能自身（`skill.max_hits`，与默认特性钩子同口径），
 /// 本特性在此基础上按丢失 HP 区间累加；**仅连击技能**享受加成。
-pub struct JiaHuoTrait;
+pub struct JiaHuoTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub JiaHuoTrait);
 
 impl JiaHuoTrait {
     /// 每完整丢失一个 25% HP 区间所增加的连击数。
@@ -15,6 +16,7 @@ impl JiaHuoTrait {
 }
 
 impl Trait for JiaHuoTrait {
+    crate::balance::bind_handler!();
     fn get_hit_count(
         &self,
         state: &BattleState,
@@ -46,13 +48,13 @@ impl Trait for JiaHuoTrait {
 
         // 纯整数运算：lostHp * 4 / maxHp → floor → 完整 25% 区间数
         let lost_hp = max_hp - current_hp;
-        let num_intervals = (lost_hp * 4) / max_hp;
+        let num_intervals = (lost_hp * self.bound_rules().param_i32(140, 4)) / max_hp;
 
         if num_intervals <= 0 {
             return base_hit_count;
         }
 
-        base_hit_count + num_intervals * Self::EXTRA_HITS_PER_INTERVAL
+        base_hit_count + num_intervals * self.bound_rules().param_i32(535, Self::EXTRA_HITS_PER_INTERVAL)
     }
 }
 

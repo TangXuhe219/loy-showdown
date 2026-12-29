@@ -16,7 +16,8 @@ use crate::engine::effect_context::EffectContext;
 use crate::models::battle_skill_spec::BattleSkillSpec;
 use crate::models::battle_state::BattleState;
 
-pub struct JianYingTrait;
+pub struct JianYingTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub JianYingTrait);
 
 impl JianYingTrait {
     /// traitBuffs 累积层数 key。
@@ -41,6 +42,7 @@ impl JianYingTrait {
 }
 
 impl Trait for JianYingTrait {
+    crate::balance::bind_handler!();
     fn is_permanent(&self) -> bool {
         true
     }
@@ -54,14 +56,14 @@ impl Trait for JianYingTrait {
     ) {
         let my_side_idx = ctx.opponent_index(opponent_side_idx);
         let current = ctx.get_trait_buff_stacks(my_side_idx, Self::BUFF_KEY);
-        if current >= Self::MAX_STACKS {
+        if current >= ctx.battle_rules().param_i32(536, Self::MAX_STACKS) {
             return;
         }
-        ctx.add_trait_buff(my_side_idx, Self::BUFF_KEY, current + 1);
+        ctx.add_trait_buff(my_side_idx, Self::BUFF_KEY, current + ctx.battle_rules().param_i32(634, 1));
         ctx.add_log(format!(
             "  [剪影] 敌方精灵离场 → 技能威力+{}（累计+{}）",
-            Self::POWER_PER_STACK,
-            (current + 1) * Self::POWER_PER_STACK
+            ctx.battle_rules().param_i32(537, Self::POWER_PER_STACK),
+            (current + ctx.battle_rules().param_i32(635, 1)) * ctx.battle_rules().param_i32(537, Self::POWER_PER_STACK)
         ));
     }
 
@@ -72,7 +74,7 @@ impl Trait for JianYingTrait {
         side_idx: usize,
         _skill: &BattleSkillSpec,
     ) -> i32 {
-        JianYingTrait::stacks_of(state, side_idx) * Self::POWER_PER_STACK
+        JianYingTrait::stacks_of(state, side_idx) * self.bound_rules().param_i32(537, Self::POWER_PER_STACK)
     }
 }
 

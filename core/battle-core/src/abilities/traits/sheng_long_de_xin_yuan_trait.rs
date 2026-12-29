@@ -23,7 +23,8 @@ use crate::abilities::r#trait::Trait;
 use crate::abilities::ability_hooks::DamageSource;
 use crate::models::battle_state::BattleState;
 
-pub struct ShengLongDeXinYuanTrait;
+pub struct ShengLongDeXinYuanTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub ShengLongDeXinYuanTrait);
 
 impl ShengLongDeXinYuanTrait {
     /// 特性展示名。
@@ -50,19 +51,21 @@ impl ShengLongDeXinYuanTrait {
         let name = holder.spec.name.clone();
         let before = holder.battle_level();
         let pet = state.sides[side_idx].current_pet_mut();
-        pet.level_override = Some(before + Self::LEVEL_PER_COUNT * count);
+        let after = before.saturating_add(pet.parameter_rules().param_i32(889, Self::LEVEL_PER_COUNT).saturating_mul(count));
+        pet.level_override = Some(after);
         state.cost3_skill_use_count[side_idx] = 0;
         state.add_log(format!(
             "  [{}] {} 入场：消耗 {} 次 3 耗技能计数，等级 {before} → {}",
             Self::TRAIT_NAME,
             name,
             count,
-            before + Self::LEVEL_PER_COUNT * count
+            after
         ));
     }
 }
 
 impl Trait for ShengLongDeXinYuanTrait {
+    crate::balance::bind_handler!();
     fn get_incoming_damage_modifier(
         &self,
         state: &BattleState,
@@ -72,10 +75,10 @@ impl Trait for ShengLongDeXinYuanTrait {
         _effective_cost: i32,
     ) -> f64 {
         let pet = state.sides[defender_idx].current_pet();
-        if pet.battle_level() < Self::FRAGILE_LEVEL_THRESHOLD {
-            Self::FRAGILE_MULTIPLIER
+        if pet.battle_level() < self.bound_rules().param_i32(806, Self::FRAGILE_LEVEL_THRESHOLD) {
+            self.bound_rules().param_f64(211, Self::FRAGILE_MULTIPLIER)
         } else {
-            1.0
+            self.bound_rules().param_f64(181, 1.0)
         }
     }
 }

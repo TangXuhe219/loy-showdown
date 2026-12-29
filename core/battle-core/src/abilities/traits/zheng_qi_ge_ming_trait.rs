@@ -14,7 +14,8 @@ use crate::models::pet_battle_state::PetBattleState;
 ///   离场清空、再入场重写）；
 /// - 「全技能威力 +10」= `get_fixed_power_modifier` 固定威力通道每层 +10；
 /// - 「物防 +5%」= `physicalDefense`（仅物防）通道每层 +0.05。
-pub struct ZhengQiGeMingTrait;
+pub struct ZhengQiGeMingTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub ZhengQiGeMingTrait);
 
 impl ZhengQiGeMingTrait {
     /// 每次火系技能提供的固定威力加成。
@@ -28,6 +29,7 @@ impl ZhengQiGeMingTrait {
 }
 
 impl Trait for ZhengQiGeMingTrait {
+    crate::balance::bind_handler!();
     fn on_switch_in(
         &self,
         ctx: &mut dyn EffectContext,
@@ -43,8 +45,8 @@ impl Trait for ZhengQiGeMingTrait {
                     "    [蒸汽革命] {} 入场，按己方 {} 次火系技能获得威力+{}、物防+{}%",
                     name,
                     fire_count,
-                    fire_count * Self::POWER_BONUS_PER_STACK,
-                    fire_count * 5
+                    fire_count * ctx.battle_rules().param_i32(836, Self::POWER_BONUS_PER_STACK),
+                    fire_count * ctx.battle_rules().param_i32(813, 5)
                 ));
             }
         }
@@ -62,7 +64,7 @@ impl Trait for ZhengQiGeMingTrait {
             .get(Self::STACKS_KEY)
             .copied()
             .unwrap_or(0);
-        stacks * Self::POWER_BONUS_PER_STACK
+        stacks * self.bound_rules().param_i32(836, Self::POWER_BONUS_PER_STACK)
     }
 
     fn get_conditional_stat_bonus_with_state(
@@ -76,7 +78,7 @@ impl Trait for ZhengQiGeMingTrait {
             return 0.0;
         }
         let stacks = pet.trait_buffs.get(Self::STACKS_KEY).copied().unwrap_or(0);
-        stacks as f64 * Self::DEFENSE_BONUS_PER_STACK
+        stacks as f64 * self.bound_rules().param_f64(234, Self::DEFENSE_BONUS_PER_STACK)
     }
 
     fn get_passive_bonus_label(
@@ -94,8 +96,8 @@ impl Trait for ZhengQiGeMingTrait {
         if stacks > 0 {
             Some(format!(
                 "威力+{}、物防+{}%",
-                stacks * Self::POWER_BONUS_PER_STACK,
-                stacks * 5
+                stacks * self.bound_rules().param_i32(836, Self::POWER_BONUS_PER_STACK),
+                stacks * self.bound_rules().param_i32(813, 5)
             ))
         } else {
             None

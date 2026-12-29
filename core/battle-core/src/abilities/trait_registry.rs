@@ -462,7 +462,7 @@ crate::balance::bound_handler!(HappyChime);
     ///
     /// 典型示例："多人宿舍" 精灵的能量上限为 999。
     pub fn energy_cap_for(&self, name: Option<&str>) -> i32 {
-        name.and_then(|n| self.resolve(n)).map(|t| t.energy_cap()).unwrap_or(10_i32)
+        name.and_then(|n| self.resolve(n)).map(|t| t.energy_cap()).unwrap_or(self.rules.param_i32(510, 10))
     }
 
     /// 查询持有指定特性精灵的初始生命百分比。

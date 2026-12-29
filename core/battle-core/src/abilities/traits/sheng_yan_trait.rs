@@ -25,7 +25,7 @@ impl Trait for ShengYanTrait {
         shortfall: i32,
     ) -> bool {
         let max_hp = ctx.get_max_hp(side_idx);
-        let hp_cost = (max_hp as f64 * Self::HP_COST_PER_ENERGY * shortfall as f64).floor() as i32;
+        let hp_cost = (max_hp as f64 * ctx.battle_rules().param_f64(212, Self::HP_COST_PER_ENERGY) * shortfall as f64).floor() as i32;
         if hp_cost <= 0 {
             return false;
         }

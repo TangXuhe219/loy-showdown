@@ -16,7 +16,8 @@ use crate::engine::effect_context::EffectContext;
 use crate::models::battle_state::BattleState;
 use crate::models::pet_battle_state::PetBattleState;
 
-pub struct YinTouCunTrait;
+pub struct YinTouCunTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub YinTouCunTrait);
 
 impl YinTouCunTrait {
     const LOST: &'static str = "银头寸_被动失能";
@@ -33,6 +34,7 @@ impl YinTouCunTrait {
 }
 
 impl Trait for YinTouCunTrait {
+    crate::balance::bind_handler!();
     // 不覆写 is_permanent（默认 false）：用户 2026-11-10 裁定「换人不保留」
     // ⇒ 换人时 trait_buffs 全清（含已累积魔攻层数与回合内快照/累计键）。
 
@@ -66,12 +68,12 @@ impl Trait for YinTouCunTrait {
             return;
         }
         let stacks = (ctx.get_trait_buff_stacks(side_idx, Self::BUFF_KEY) + consumed)
-            .min(Self::MAX_STACKS);
+            .min(ctx.battle_rules().param_i32(830, Self::MAX_STACKS));
         ctx.add_trait_buff(side_idx, Self::BUFF_KEY, stacks);
         ctx.add_log(format!(
             "  [银头寸] 本回合消耗{consumed}点能量 → 魔攻+{}%（累计+{}%）",
-            consumed * 10,
-            stacks * 10
+            consumed * ctx.battle_rules().param_i32(533, 10),
+            stacks * ctx.battle_rules().param_i32(533, 10)
         ));
     }
 
@@ -81,7 +83,7 @@ impl Trait for YinTouCunTrait {
             return 0.0;
         }
         let stacks = pet.trait_buffs.get(Self::BUFF_KEY).copied().unwrap_or(0).max(0);
-        stacks as f64 * Self::BONUS_PER_STACK
+        stacks as f64 * self.bound_rules().param_f64(230, Self::BONUS_PER_STACK)
     }
 
     fn get_passive_bonus_label(
@@ -94,7 +96,7 @@ impl Trait for YinTouCunTrait {
         if stacks <= 0 {
             return None;
         }
-        Some(format!("魔攻+{}%（耗能×{stacks}）", stacks * 10))
+        Some(format!("魔攻+{}%（耗能×{stacks}）", stacks * self.bound_rules().param_i32(533, 10)))
     }
 }
 

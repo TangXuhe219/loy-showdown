@@ -24,12 +24,12 @@ impl Trait for HuiSeXiaoXiangTrait {
         if defender_defeated {
             return;
         }
-        let count = ctx.amplify_negative_buffs(defender_idx, Self::AMPLIFY_AMOUNT);
+        let count = ctx.amplify_negative_buffs(defender_idx, ctx.battle_rules().param_i32(531, Self::AMPLIFY_AMOUNT));
         if count > 0 {
             ctx.add_log(format!(
                 "    [灰色肖像] 敌方 {} 条减益各 +{} 层",
                 count,
-                Self::AMPLIFY_AMOUNT
+                ctx.battle_rules().param_i32(531, Self::AMPLIFY_AMOUNT)
             ));
         }
     }

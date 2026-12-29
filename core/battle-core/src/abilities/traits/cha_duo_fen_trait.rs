@@ -16,7 +16,7 @@ impl Trait for ChaDuoFenTrait {
         ctx.set_inherited_switch_in_buff(
             side_idx,
             InheritedSwitchInBuff {
-                heal_ratio: 0.2,
+                heal_ratio: ctx.battle_rules().param_f64(14, 0.2),
                 buff_key: None,
                 buff_stacks: 0,
                 default_buff_entries: None,
@@ -25,8 +25,7 @@ impl Trait for ChaDuoFenTrait {
             },
         );
         let old_name = ctx.get_pet_name(side_idx, old_idx).unwrap_or_default();
-        ctx.add_log(format!(
-            "  [茶多酚] {old_name} 离场，新入场精灵将回复 20% 生命且免疫寄生"
-        ));
+        ctx.add_log(format!("  [茶多酚] {old_name} 离场，新入场精灵将回复 {v0}% 生命且免疫寄生",
+                v0 = ((ctx.battle_rules().param_f64(14, 0.2)) * 100.0).round() as i64));
     }
 }

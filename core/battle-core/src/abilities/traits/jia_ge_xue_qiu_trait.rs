@@ -28,10 +28,10 @@ impl Trait for JiaGeXueQiuTrait {
         if ctx.get_current_hp(opponent_idx) <= 0 {
             return;
         }
-        ctx.add_status(opponent_idx, StatusType::Freeze, Self::EXTRA_FREEZE);
+        ctx.add_status(opponent_idx, StatusType::Freeze, ctx.battle_rules().param_i32(534, Self::EXTRA_FREEZE));
         ctx.add_log(format!(
             "    [加个雪球] 敌方获得冻结，额外追加 {} 层冻结",
-            Self::EXTRA_FREEZE
+            ctx.battle_rules().param_i32(534, Self::EXTRA_FREEZE)
         ));
     }
 }

@@ -8,7 +8,8 @@ use crate::models::pet_battle_state::PetBattleState;
 /// 数值真源 = 官方描述文本「造成克制伤害后，获得攻防速+20%，并回复2能量」。
 /// 属性落点：[Trait::get_conditional_stat_bonus] 的 `attack`（双攻）/
 /// `defense`（双防）/ `speed`（速度百分比）三通道；换人清空（非永久）。
-pub struct ZuiHaoDeHuoBanTrait;
+pub struct ZuiHaoDeHuoBanTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub ZuiHaoDeHuoBanTrait);
 
 impl ZuiHaoDeHuoBanTrait {
     pub const MAX_STACKS: i32 = 99;
@@ -21,6 +22,7 @@ impl ZuiHaoDeHuoBanTrait {
 }
 
 impl Trait for ZuiHaoDeHuoBanTrait {
+    crate::balance::bind_handler!();
     fn on_after_skill_damage(&self, ctx: &mut dyn EffectContext, attacker_idx: usize, _defender_idx: usize, _skill: &BattleSkillSpec, type_modifier: f64, _effective_cost: i32, _defender_defeated: bool, _actual_damage: i32) {
         if type_modifier <= 1.0 { return; }
         // ADR-571 D32：克制伤害后**立即**获得 1 层（攻防速 +20%）并回 2 能量。
@@ -32,9 +34,9 @@ impl Trait for ZuiHaoDeHuoBanTrait {
         ctx.add_trait_buff(
             attacker_idx,
             Self::BUFF_KEY,
-            (current + 1).min(Self::MAX_STACKS),
+            (current + ctx.battle_rules().param_i32(886, 1)).min(ctx.battle_rules().param_i32(887, Self::MAX_STACKS)),
         );
-        ctx.gain_energy(attacker_idx, 2);
+        ctx.gain_energy(attacker_idx, ctx.battle_rules().param_i32(459, 2));
     }
 
     fn on_turn_end(&self, ctx: &mut dyn EffectContext, side_idx: usize) {
@@ -45,7 +47,7 @@ impl Trait for ZuiHaoDeHuoBanTrait {
             ctx.add_trait_buff(
                 side_idx,
                 Self::BUFF_KEY,
-                (current + pending).min(Self::MAX_STACKS),
+                (current + pending).min(ctx.battle_rules().param_i32(887, Self::MAX_STACKS)),
             );
             ctx.remove_trait_buff(side_idx, Self::PENDING_KEY);
         }
@@ -62,6 +64,6 @@ impl Trait for ZuiHaoDeHuoBanTrait {
             .copied()
             .unwrap_or(0)
             .max(0);
-        stacks as f64 * Self::BONUS_PER_STACK
+        stacks as f64 * self.bound_rules().param_f64(240, Self::BONUS_PER_STACK)
     }
 }

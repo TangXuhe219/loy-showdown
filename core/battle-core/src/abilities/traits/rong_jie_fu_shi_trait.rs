@@ -19,7 +19,7 @@ impl RongJieFuShiTrait {
     fn stored_poison_layers(ctx: &dyn EffectContext, attacker_idx: usize) -> i32 {
         let skills = ctx.get_trait_buff_stacks(attacker_idx, Self::BUFF_KEY);
         if skills <= 0 { return 0; }
-        skills * Self::POISON_STACKS_PER_SKILL
+        skills * ctx.battle_rules().param_i32(790, Self::POISON_STACKS_PER_SKILL)
     }
 }
 

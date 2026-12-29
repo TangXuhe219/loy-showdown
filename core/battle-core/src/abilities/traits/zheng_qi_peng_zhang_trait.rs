@@ -9,7 +9,8 @@ use crate::models::battle_state::BattleState;
 /// - is_permanent = true，计数器跨换人保留
 /// - on_ally_after_skill_damage：队友使用火系技能时，场下计数器 +1（上限 99）
 /// - get_fixed_power_modifier：入场后每层计数器提供全技能威力 +10
-pub struct ZhengQiPengZhangTrait;
+pub struct ZhengQiPengZhangTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub ZhengQiPengZhangTrait);
 
 impl ZhengQiPengZhangTrait {
     /// 计数器存储 key。
@@ -21,6 +22,7 @@ impl ZhengQiPengZhangTrait {
 }
 
 impl Trait for ZhengQiPengZhangTrait {
+    crate::balance::bind_handler!();
     fn is_permanent(&self) -> bool {
         true
     }
@@ -37,9 +39,9 @@ impl Trait for ZhengQiPengZhangTrait {
 
         // my_idx 为持有此特性的场下精灵在 side.pets 中的索引
         let current = ctx.get_trait_buff_stacks_by_pet_idx(ally_idx, my_idx, Self::BUFF_KEY);
-        if current >= Self::MAX_STACKS { return; }
+        if current >= ctx.battle_rules().param_i32(837, Self::MAX_STACKS) { return; }
 
-        ctx.set_trait_buff_by_pet_idx(ally_idx, my_idx, Self::BUFF_KEY, current + 1);
+        ctx.set_trait_buff_by_pet_idx(ally_idx, my_idx, Self::BUFF_KEY, current + ctx.battle_rules().param_i32(738, 1));
     }
 
     fn get_fixed_power_modifier(
@@ -51,6 +53,6 @@ impl Trait for ZhengQiPengZhangTrait {
         let pet = state.sides[side_idx].current_pet();
         let stacks = pet.trait_buffs.get(Self::BUFF_KEY).copied().unwrap_or(0);
         if stacks <= 0 { return 0; }
-        stacks * Self::POWER_PER_STACK
+        stacks * self.bound_rules().param_i32(838, Self::POWER_PER_STACK)
     }
 }

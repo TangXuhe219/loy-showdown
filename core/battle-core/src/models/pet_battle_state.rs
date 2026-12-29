@@ -774,7 +774,7 @@ impl PetBattleState {
                 BuffKey::Typed { buff_type: BuffType::Speed, halved, .. }
                 | BuffKey::Positive { positive_type: PositiveBuffType::SpeedUp, halved, .. } => {
                     let delta = (10_i32 as i64) * stacks as i64;
-                    speed_stage_flat += if *halved { delta / (2_i32 as i64) } else { delta };
+                    speed_stage_flat += if *halved { delta / (self.parameter_rules().param_i32(856, 2) as i64) } else { delta };
                 }
                 BuffKey::Negative {
                     negative_type: NegativeBuffType::AttackDown,
@@ -864,9 +864,9 @@ impl PetBattleState {
             .trait_buffs
             .iter()
             .map(|(k, &v)| match k.as_str() {
-                "预警" | "先知" | "哨兵" => (50_i32 as i64) * v as i64,
-                "变形活画" => (5_i32 as i64) * v as i64,
-                "烈冰钻_速度" => (75_i32 as i64) * v as i64,
+                "预警" | "先知" | "哨兵" => (self.parameter_rules().param_i32(460, 50) as i64) * v as i64,
+                "变形活画" => (self.parameter_rules().param_i32(850, 5) as i64) * v as i64,
+                "烈冰钻_速度" => (self.parameter_rules().param_i32(847, 75) as i64) * v as i64,
                 _ => 0,
             })
             .sum();
@@ -1025,7 +1025,7 @@ impl PetBattleState {
                 BuffKey::Typed { buff_type: BuffType::Vampirism, .. }
                     | BuffKey::Positive { positive_type: PositiveBuffType::Vampirism, .. }
             ) {
-                rate += 0.10_f64 * entry.stacks as f64;
+                rate += self.parameter_rules().param_f64(254, 0.10) * entry.stacks as f64;
             }
         }
         rate
@@ -1074,10 +1074,10 @@ impl PetBattleState {
             let per_stack = 10_i32 * entry.stacks;
             total += match key {
                 BuffKey::Typed { buff_type: BuffType::Power, halved, .. } => {
-                    if *halved { per_stack / 2_i32 } else { per_stack }
+                    if *halved { per_stack / self.parameter_rules().param_i32(856, 2) } else { per_stack }
                 }
                 BuffKey::Positive { positive_type: PositiveBuffType::PowerUp, halved, .. } => {
-                    if *halved { per_stack / 2_i32 } else { per_stack }
+                    if *halved { per_stack / self.parameter_rules().param_i32(856, 2) } else { per_stack }
                 }
                 BuffKey::Negative { negative_type: super::buff::NegativeBuffType::PowerDown, .. } => {
                     // 减益条目的 stacks 本身为负（apply_buff 有符号叠加），

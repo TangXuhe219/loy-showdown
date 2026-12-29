@@ -6,7 +6,8 @@ use crate::models::battle_state::BattleState;
 ///
 /// 描述来源：seed.db `traits` 表（Bwiki 实页核验 2026-09-15，ADR-042 批次 1）。
 /// 与"热成像"同构（条件系别=翼系，受益系别=冰系），共用 ADR-042 系别历史基建。
-pub struct LengGuangYuanTrait;
+pub struct LengGuangYuanTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub LengGuangYuanTrait);
 
 impl LengGuangYuanTrait {
     /// 威力提升比例（+100% = 1.0）。
@@ -18,6 +19,7 @@ impl LengGuangYuanTrait {
 }
 
 impl Trait for LengGuangYuanTrait {
+    crate::balance::bind_handler!();
     fn get_power_modifier(
         &self,
         state: &BattleState,
@@ -27,7 +29,7 @@ impl Trait for LengGuangYuanTrait {
         if skill.r#type == Self::BENEFIT_ELEMENT
             && state.last_turn_used_skill_types.contains(Self::TRIGGER_ELEMENT)
         {
-            Self::POWER_BONUS
+            self.bound_rules().param_f64(157, Self::POWER_BONUS)
         } else {
             0.0
         }
