@@ -615,6 +615,99 @@ const stageAssumptionLines = (
 };
 
 /**
+ * RM-TRUTH-003 关联（2026-12-30）：damageCore wasm 一次性懒初始化。
+ *
+ * 薄预估的特性威力查询走 `queryTraitPower`（`@web/wasm/damageCore`）：其 wasmReady 由
+ * damageCore 自己的 `initWasm()` 置位（与 battleCore 共用同一 wasm 实例，loader 别名归一；
+ * desktop-app 启动链只调过 `initBattleWasm`，不会置位 damageCore 的 wasmReady）。
+ * 首拍可能缺特性乘区（初始化未完成 ⇒ queryTraitPower 返回 null ⇒ 该拍不喂 final_modifier，
+ * 假设行保持「未计特性与天气」），初始化后随面板刷新自然带上（cache key 含 traitReady）。
+ */
+let damageWasmInitStarted = false;
+function ensureDamageWasmInit(): void {
+  if (damageWasmInitStarted) return;
+  damageWasmInitStarted = true;
+  void (async () => {
+    try {
+      await initDamageWasm();
+    } catch (e) {
+      diagLog(
+        'panel',
+        `[薄预估] damageCore wasm 初始化失败（特性威力乘区不启用）：${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
+  })();
+}
+
+/**
+ * RM-TRUTH-003 关联：薄预估攻/守方形态解析（特性威力乘区需要特性注册名与守方形态上下文）。
+ * 口径与 usageFacesForDto 同一条身份链：① confId（结构键）→ ② 名|协议形态 → ③ 物种主形态；
+ * 解析不到返回 null ⇒ 调用方不喂 final_modifier（不猜，L1-019）。
+ */
+function quickFormForPet(
+  side: 'my' | 'enemy',
+  idx: number,
+  name: string | undefined,
+): PetFormEntry | null {
+  if (!name || !usageFormByKey || !usageFormByPet) return null;
+  const forms = getProtocolLineupForms(side);
+  const formName = idx >= 0 ? forms[idx] ?? '' : '';
+  const species = resolveSpeciesName(name);
+  const conf =
+    (idx >= 0 ? getProtocolConfForSlot(side, idx) : null) ??
+    getConfIdForPetName(name) ??
+    (species !== name ? getConfIdForPetName(species) : null);
+  const byConf = conf != null ? usageFormByConf?.get(conf) ?? null : null;
+  return (
+    byConf ??
+    usageFormByKey.get(`${bareName(name)}|${bareName(formName)}`) ??
+    usageFormByPet.get(bareName(name)) ??
+    (species !== name
+      ? usageFormByKey.get(`${bareName(species)}|${bareName(formName)}`) ??
+        usageFormByPet.get(bareName(species))
+      : null) ??
+    null
+  );
+}
+
+/**
+ * RM-TRUTH-003 关联：薄预估特性威力查询（攻击技行专用、每行一次）。
+ * - 仅 `determinate === true` 才返回 powerPercent（小数比例，1.0 = +100%；引擎单点 L1-018）；
+ * - determinate=false / 查询失败 / 无特性 / 攻方特性或守方形态未解析 ⇒ 返回 null（不喂，L1-019）；
+ * - 守方形态用于 `enemyHasLeaderForm` 上下文；未解析时跳过不喂（不猜）。
+ */
+function quickTraitPower(
+  attackerForm: PetFormEntry | null,
+  defenderForm: PetFormEntry | null,
+  skillName: string | undefined,
+  skillType: string | undefined,
+  selfTypes: string[],
+  carriedSkillTypes: string[],
+): { traitName: string; powerPercent: number } | null {
+  const traitName = attackerForm?.trait?.name;
+  const nm = (skillName ?? '').trim();
+  const tp = (skillType ?? '').trim();
+  if (!traitName || !defenderForm || !nm || !tp) return null;
+  const query: TraitPowerQuery = {
+    traitName,
+    skillName: nm,
+    skillType: tp,
+    skillIsAttack: true,
+    selfTypes,
+    ...(carriedSkillTypes.length > 0 ? { selfCarriedSkillTypes: carriedSkillTypes } : {}),
+    enemyHasLeaderForm: defenderForm.formType === 'leader',
+  };
+  const res = queryTraitPower(query);
+  if (!res || res.determinate !== true) return null;
+  return { traitName, powerPercent: res.powerPercent };
+}
+
+/** 特性乘区假设行（有/无都必须可见：没喂时仍保留「未计特性与天气」原行）。 */
+function quickTraitAssumption(feed: { traitName: string; powerPercent: number }): string {
+  return `已计特性威力 +${Math.round(feed.powerPercent * 100)}%（${feed.traitName}）`;
+}
+
+/**
  * 薄预估的段数：图鉴 `maxHits` 是唯一来源（号位板行不带段数）。
  *
  * - 命中（id 或规范名任一）且 `maxHits > 1` ⇒ 按上限段数估算，并**标为假设**
@@ -717,6 +810,7 @@ const QUICK_KEY_LABELS = [
   'enemyCommon',
   'myBoard',
   'enemyBoard',
+  'traitReady',
 ] as const;
 function quickKeyHash(s: string): string {
   let h = 2166136261;
@@ -755,6 +849,9 @@ function quickDamageKeyParts(
     focus.enemy.idx >= 0 ? commonBuildForEngineIdx('enemy', focus.enemy.idx, getEngineSlotMap().enemy)?.stats ?? null : null,
     focus.my.idx >= 0 ? battleSkillBoard('my', focus.my.idx) : null,
     focus.enemy.idx >= 0 ? battleSkillBoard('enemy', focus.enemy.idx) : null,
+    // RM-TRUTH-003 关联：特性前缀（图鉴形态表 + damageCore wasm）就绪状态入键，
+    // 就绪翻转 ⇒ 重算，避免首拍（未就绪）结果被缓存钉死。
+    `${usageFormByKey ? 1 : 0}:${isDamageWasmReady() ? 1 : 0}`,
   ];
   const parts = values.map(
     (v, i) => [QUICK_KEY_LABELS[i], JSON.stringify(v)] as [string, string],
@@ -767,6 +864,8 @@ function buildQuickDamage(
   focus: { my: { idx: number }; enemy: { idx: number } },
 ): QuickDamageMap | null {
   if (!derivationsAllowed()) return null;
+  // 特性威力查询依赖 damageCore wasm（首拍可能未就绪 ⇒ 该拍不喂，初始化后随刷新补上）。
+  ensureDamageWasmInit();
   const homeIdx = typeof snap.home_side_idx === 'number' ? snap.home_side_idx : 0;
   const __tKeyStart = mirrorNowMs();
   const { key: __cacheKey, parts: __keyParts } = quickDamageKeyParts(snap, focus, homeIdx);
@@ -892,6 +991,16 @@ function buildQuickDamage(
       continue;
     }
     const perSlot: QuickDamageSlot = { byId: {}, byName: {} };
+    // RM-TRUTH-003 关联：攻守形态按身份链解析（解析不到 ⇒ 不喂 final_modifier，不猜）。
+    const attackerForm = quickFormForPet(side, attackerIdx, attacker.name);
+    const defenderForm = quickFormForPet(other, defenderIdx, defender.name);
+    const carriedTypes = rows
+      .map((r) => (typeof r.type === 'string' ? r.type.trim() : ''))
+      .filter((t) => !!t);
+    const attackerSelfTypes = attacker.types ?? [];
+    /** 攻击技行特性查询（每行一次；determinate 才出结果）。 */
+    const feedTrait = (name: string | undefined, type: string | undefined) =>
+      quickTraitPower(attackerForm, defenderForm, name, type, attackerSelfTypes, carriedTypes);
     for (const row of rows) {
       const skillId = String(row.skillId ?? '');
       const category = String(row.category ?? '');
@@ -911,18 +1020,22 @@ function buildQuickDamage(
         defense: protocolStageOf(other, defender.name, '物防'),
         magic_defense: protocolStageOf(other, defender.name, '魔防'),
       };
+      const traitFeed = feedTrait(rowName, element);
       const payload = {
         attacker: { ...attackerStats, types: attacker.types ?? [] },
         defender: { ...defenderStats, types: defender.types ?? [] },
         skill: { power, category, ...(element ? { element } : {}), hits: h.hits },
         attacker_level: attacker.battleLevel ?? attacker.level ?? 60,
+        // RM-TRUTH-003 关联：特性威力%（小数比例）与伤害线性同乘 ⇒ final_modifier = 1 + powerPercent
+        // （仅 determinate 时喂；未喂时字段缺省，不猜）。
+        ...(traitFeed ? { final_modifier: 1 + traitFeed.powerPercent } : {}),
         // 统一口径：用 spec 六维（pet.stats）+ **协议能力等级**重建，双方对称；
         // 引擎 stats_effective 含仿真增量，用它会把引擎漂移混进估算。
         attacker_stages: { ...atkStages, defense: 0, magic_defense: 0 },
         defender_stages: { attack: 0, magic_attack: 0, ...defStages },
         assumptions: [
           configNote,
-          '未计特性与天气',
+          traitFeed ? quickTraitAssumption(traitFeed) : '未计特性与天气',
           ...stageAssumptionLines(atkStages, defStages),
           ...(h.assumed ? [`连击按图鉴上限 ${h.hits} 段（实际可能更少）`] : []),
         ],
@@ -970,6 +1083,7 @@ function buildQuickDamage(
           defense: protocolStageOf(other, defender.name, '物防'),
           magic_defense: protocolStageOf(other, defender.name, '魔防'),
         };
+        const traitFeed = feedTrait(face?.name ?? nm, face?.type);
         const payload = {
           attacker: { ...attackerStats, types: attacker.types ?? [] },
           defender: { ...defenderStats, types: defender.types ?? [] },
@@ -980,11 +1094,12 @@ function buildQuickDamage(
             hits: h.hits,
           },
           attacker_level: attacker.battleLevel ?? attacker.level ?? 60,
+          ...(traitFeed ? { final_modifier: 1 + traitFeed.powerPercent } : {}),
           attacker_stages: { ...usageAtkStages, defense: 0, magic_defense: 0 },
           defender_stages: { attack: 0, magic_attack: 0, ...usageDefStages },
           assumptions: [
             '估算：技能面来自使用率（未观测携带）',
-            '未计特性与天气',
+            traitFeed ? quickTraitAssumption(traitFeed) : '未计特性与天气',
             ...stageAssumptionLines(usageAtkStages, usageDefStages),
             ...(h.assumed ? [`连击按图鉴上限 ${h.hits} 段（实际可能更少）`] : []),
           ],
@@ -1032,6 +1147,7 @@ function buildQuickDamage(
           defense: protocolStageOf(other, defender.name, '物防'),
           magic_defense: protocolStageOf(other, defender.name, '魔防'),
         };
+        const traitFeed = feedTrait(face.name, face.type);
         const payload = {
           attacker: { ...attackerStats, types: attacker.types ?? [] },
           defender: { ...defenderStats, types: defender.types ?? [] },
@@ -1042,11 +1158,12 @@ function buildQuickDamage(
             hits: h.hits,
           },
           attacker_level: attacker.battleLevel ?? attacker.level ?? 60,
+          ...(traitFeed ? { final_modifier: 1 + traitFeed.powerPercent } : {}),
           attacker_stages: { ...commonAtkStages, defense: 0, magic_defense: 0 },
           defender_stages: { attack: 0, magic_attack: 0, ...commonDefStages },
           assumptions: [
             '估算：技能面来自常见配装（未观测携带）',
-            '未计特性与天气',
+            traitFeed ? quickTraitAssumption(traitFeed) : '未计特性与天气',
             ...stageAssumptionLines(commonAtkStages, commonDefStages),
             ...(h.assumed ? [`连击按图鉴上限 ${h.hits} 段（实际可能更少）`] : []),
           ],
@@ -1170,6 +1287,15 @@ import {
   battleDevotionRelatedNames,
 } from '@web/wasm/battleCore';
 import type { BattlePetView, BattleSideView, BattleSnapshot } from '@web/wasm/battleCore';
+// RM-TRUTH-003 关联（2026-12-30）：特性威力查询在 damageCore（非 battleCore）。
+// 与 battleCore 共用同一 wasm 产物/实例（loader 别名归一），但 damageCore 的 wasmReady
+// 由它自己的 initWasm() 置位 —— 故本模块首次做薄预估前懒初始化一次（见 ensureDamageWasmInit）。
+import {
+  initWasm as initDamageWasm,
+  isWasmReady as isDamageWasmReady,
+  queryTraitPower,
+  type TraitPowerQuery,
+} from '@web/wasm/damageCore';
 import type { BenchEntryPreviews } from '../overlay/pageModel';
 // ADR-404 D：奉献相关性匹配（零依赖纯函数，单测见 tests/devotion_relevance.test.ts）
 import {
