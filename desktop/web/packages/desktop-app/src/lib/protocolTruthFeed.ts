@@ -6081,6 +6081,12 @@ export interface ProtocolDamageObs {
   comboFollowup: boolean;
   /** 2026-12-25：采集时刻冻结的我方出战名（引擎按名定位，防引擎槽位旋转/换人滞后错宠）。 */
   ourPetName: string | null;
+  /** RM-TRUTH-003 D1（2026-12-29 #104/#109 定因）：**受击宠名**（协议 target 簇解，采集时刻冻结）。
+   *  敌攻我时防守方 = 受击宠本身——换入首回合被击（R13 卡瓦重：换人 → 同回合俯冲猛击 1035）
+   *  时旧 `ourPetName` = 换人前出战宠（恶魔狼，恶系）⇒ 引擎按旧宠属性算克制（翼→恶 ×1），
+   *  而真受击宠卡瓦重（草）翼克草应 ×2 ⇒ 观测 1035 落模型区间外判假矛盾。
+   *  2026-12-25 的 ourPetName 机制保留（defender 方向我方是攻方仍用出战名；target 名缺席回落）。 */
+  targetPetName: string | null;
   /** 2026-12-25：采集时刻冻结的敌方能力等级（key=attack/magic_attack/defense/magic_defense；
    *  消费端可能已过回合/阶段变化 ⇒ 必须以采集时刻为准）。 */
   enemyStages?: Record<string, number>;
@@ -7081,6 +7087,8 @@ function applyPerformSync(e: PerformEventRow): boolean {
               side === 'unknown' || !name ? null : (lastDefenseCastByPet.get(sideNameKey(side, name)) ?? null),
             comboFollowup,
             ourPetName: myNameAtCast || null,
+            // RM-TRUTH-003 D1：受击宠名随采集冻结（消费端敌攻我时按它定位防守方）。
+            targetPetName: name || null,
             ...(enemyStages ? { enemyStages } : {}),
             ...(attackerEffects && attackerEffects.length > 0 ? { attackerEffects } : {}),
           });
