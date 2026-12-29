@@ -231,12 +231,12 @@ pub fn preview_status_settlement(
     // ADR-470 批3：无条件发射（perLayer 恒有 ⇒ 状态技投影任意目标可算；
     // stacks/total 仍反映当前层数，TS 结算条按 stacks>0 过滤显示）。
     {
-        let per_tick = parasite_tick_damage(max_hp, parasite, grass_incoming);
+        let per_tick = parasite_tick_damage(engine.rules(), max_hp, parasite, grass_incoming);
         statuses.push(StatusTickPreview {
             kind: "parasite",
             stacks: parasite,
             per_tick,
-            per_layer: parasite_tick_damage(max_hp, 1, grass_incoming),
+            per_layer: parasite_tick_damage(engine.rules(), max_hp, 1, grass_incoming),
             ticks: 1,
             total: per_tick,
         });
