@@ -81,6 +81,8 @@ pub mod multi_turn_solver;
 pub mod endgame;
 /// 对手原型层 · 偏移预算（规划_对手原型层：安全底 + 有界偏移；三原型参数化）。
 pub mod offset_policy;
+/// 均衡安全底产品化展示块 `equity_floor/v1`（ADR-584 P1 后段切片；展示数据、无决策权）。
+pub mod equity_floor;
 /// 习惯型对手（原型层 P-c 实验件：有习惯可读的构造对手，仅训练/评测域）。
 pub mod habitual_agent;
 pub mod starter_selector;
@@ -129,6 +131,10 @@ pub use game_theory_layer::GameTheoryLayer;
 pub use mixed_strategy_sampler::MixedStrategySampler;
 pub use nash_solver::{GeneralPayoffMatrix, NashEquilibrium, NashSolver, PayoffMatrix, ZeroSumSolution};
 pub use payoff_matrix::{CellValuation, NashMixAgent, PayoffMatrixBuilder, PayoffMatrixResult};
+pub use equity_floor::{
+    compute_equity_floor, EquityClassProb, EquityFloorConfig, EquityFloorCtx, EquityFloorGate,
+    EquityFloorGateStatus, EquityFloorOut, EQUITY_FLOOR_SCHEMA,
+};
 pub use starter_selector::StarterSelector;
 pub use starter_heuristic::{StarterScoreWeights, StarterScorer};
 pub use value_network::ValueNetClient;

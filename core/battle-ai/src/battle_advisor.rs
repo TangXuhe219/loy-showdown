@@ -59,6 +59,7 @@ use crate::advisor_search::{
     AdvisorBeliefProgress, AdvisorBeliefSetup, AdvisorProgress, AdvisorSearchJob, AdvisorSide,
 };
 use crate::enemy_model::{EnemyModel, TendencySummary};
+use crate::equity_floor::{EquityFloorCtx, EquityFloorOut};
 use crate::mcts_agent::{ActionStats, MctsAgent};
 use crate::team_plan::PlanPriorHint;
 use crate::nash_solver::NashSolver;
@@ -341,6 +342,10 @@ pub struct BattleAdviceOut {
     /// ADR-487：信念多世界可观测块（additive；未启用时省略，保持旧 JSON 形状）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub belief: Option<AdvisorBeliefProgress>,
+    /// ADR-584 P1 后段切片的均衡安全底展示块（additive；默认关，未启用时省略键）。
+    /// **展示数据、无决策权**：不参与建议排序 / 搜索 / 推荐输出（见 `equity_floor` 模块）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub equity_floor: Option<EquityFloorOut>,
 }
 
 /// E4（ADR-206 D4 · B5 前置）：敌方单个动作的**我方视角**价值。
@@ -398,6 +403,9 @@ pub struct BattleAdvisor<'a> {
     leaf_evaluator: Option<StateValueEvaluator>,
     /// 根层计划先验配置（S2 首片：权重/启用/来源标记；缺省 0.2 启用来源 Plan）。
     plan_prior_config: crate::mcts_agent::PlanPriorConfig,
+    /// ADR-584 P1 后段切片：均衡安全底展示块上下文（`None` = 关闭，缺省；启用时限
+    /// 跨回合观测累积并随当前状态重算；只输出展示数据，无决策权）。
+    equity_floor_ctx: Option<EquityFloorCtx>,
 }
 
 impl<'a> BattleAdvisor<'a> {
@@ -419,6 +427,7 @@ impl<'a> BattleAdvisor<'a> {
             value_evaluator: None,
             leaf_evaluator: None,
             plan_prior_config: crate::mcts_agent::PlanPriorConfig::default(),
+            equity_floor_ctx: None,
         }
     }
 
@@ -429,6 +438,14 @@ impl<'a> BattleAdvisor<'a> {
         config: crate::mcts_agent::PlanPriorConfig,
     ) -> Self {
         self.plan_prior_config = config;
+        self
+    }
+
+    /// 挂载均衡安全底展示上下文（`None` = 关闭；缺省关闭 ⇒ 输出省略 `equity_floor` 键，
+    /// 既有行为逐值不变）。挂载后每个决策点按「当前状态 + 上下文累积观测」重算展示块，
+    /// 不改变建议排序 / 搜索 / 推荐（模块红线）。
+    pub fn with_equity_floor(mut self, ctx: Option<EquityFloorCtx>) -> Self {
+        self.equity_floor_ctx = ctx;
         self
     }
 
@@ -583,6 +600,11 @@ impl<'a> BattleAdvisor<'a> {
         let tendency = self.tendency_out();
         let risk_alert = self.build_risk_alert(state, &enemy_prediction);
         let situation_summary = build_situation_summary(state, &my_recommendation);
+        // 均衡安全底展示块：默认关 ⇒ None（序列化省略键）；启用 ⇒ 只读展示、无决策权。
+        let equity_floor = self
+            .equity_floor_ctx
+            .as_ref()
+            .and_then(|ctx| ctx.evaluate(state, self.my_side, self.enemy_side));
 
         BattleAdviceOut {
             turn: state.turn,
@@ -592,6 +614,7 @@ impl<'a> BattleAdvisor<'a> {
             enemy_prediction,
             tendency,
             belief: progress.belief.clone(),
+            equity_floor,
         }
     }
 
@@ -3251,5 +3274,81 @@ mod tests {
                 "胜率表也不应保留浪费聚能：{rates:?}"
             );
         }
+    }
+
+    /// ADR-584 P1 后段切片：`equity_floor` 默认关（输出无键、行为逐值不变）；
+    /// 启用后为 additive 展示块，**不影响既有推荐/预测字段**（无决策权）。
+    #[test]
+    fn equity_floor_is_opt_in_additive_and_has_no_decision_authority() {
+        let state = state_with(
+            80,
+            100,
+            vec![
+                skill("撞击", 40, "normal", "physical", 5),
+                skill("强化", 0, "normal", "status", 2),
+            ],
+            vec![
+                skill("水枪", 30, "water", "magical", 7),
+                skill("敌强化", 0, "normal", "status", 2),
+            ],
+            150,
+        );
+        let model = EnemyModel::new();
+        let cfg = AdvisorTimeConfig {
+            my_time_ms: 0,
+            enemy_time_ms: 0,
+            max_turns: 10,
+            use_heuristic_rollout: false,
+        };
+        let empty_progress = || AdvisorProgress {
+            my_stats: Vec::new(),
+            my_baseline: None,
+            my_simulations: 0,
+            my_root_visits: 0,
+            enemy_stats: Vec::new(),
+            enemy_simulations: 0,
+            stopped: false,
+            rebuilds: 0,
+            belief: None,
+        };
+
+        // 默认关：字段 None + JSON 省略键。
+        let plain_advisor = BattleAdvisor::new(cfg, mock_resolver, &model, 0, 1);
+        let plain = plain_advisor.assemble_with(
+            &state,
+            &empty_progress(),
+            SearchStatus::Finished,
+        );
+        assert!(plain.equity_floor.is_none(), "缺省必须关闭");
+        let plain_json = json_value(&plain);
+        assert!(
+            plain_json.get("equity_floor").is_none(),
+            "默认关不得输出 equity_floor 键: {plain_json}"
+        );
+
+        // 启用：additive 输出，且既有建议/预测字段逐值不变（无决策权）。
+        let ctx = EquityFloorCtx::new(0.02, 2);
+        let advisor = BattleAdvisor::new(cfg, mock_resolver, &model, 0, 1)
+            .with_equity_floor(Some(ctx));
+        let out = advisor.assemble_with(&state, &empty_progress(), SearchStatus::Finished);
+        let floor = out.equity_floor.as_ref().expect("启用后应输出展示块");
+        assert_eq!(floor.schema, "equity_floor/v1");
+        let enabled_json = json_value(&out);
+        assert_eq!(
+            enabled_json["equity_floor"]["schema"], "equity_floor/v1",
+            "启用后应输出 additive 块: {enabled_json}"
+        );
+        assert_eq!(
+            enabled_json["my_recommendation"], plain_json["my_recommendation"],
+            "展示块不得影响建议输出"
+        );
+        assert_eq!(
+            enabled_json["enemy_prediction"], plain_json["enemy_prediction"],
+            "展示块不得影响敌方预测"
+        );
+        assert_eq!(
+            enabled_json["tendency"], plain_json["tendency"],
+            "展示块不得影响博弈倾向"
+        );
     }
 }
