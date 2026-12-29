@@ -32,13 +32,13 @@ pub(crate) fn poison_tick_damage(
 /// 再 round）给 142/70/28，两处差 1 ⇒ 旧「先 floor 基数再四舍五入」被协议判别推翻。
 /// 层数重施语义同局实锚：引燃重施=刷新到 10 层（非叠加：5+10 后 tick 仍 143）。
 /// 毒/寄生维持各自既有公式不动（本判别只覆盖灼烧）。
-pub(crate) fn burn_tick_damage(
+pub(crate) fn burn_tick_damage(rules: &crate::balance::BattleRules,
     max_hp: i32,
     stacks: i32,
     type_modifier: f64,
     incoming_modifier: f64,
 ) -> i32 {
-    (max_hp as f64 * 0.02 * stacks as f64 * type_modifier * incoming_modifier).floor() as i32
+    (max_hp as f64 * rules.burn_tick_damage() * stacks as f64 * type_modifier * incoming_modifier).floor() as i32
 }
 
 /// 寄生单次 tick 伤害（**公式单点**，ADR-456 P0）。
@@ -649,7 +649,7 @@ impl TurnEndPhaseResolver {
             let type_modifier = (engine.type_resolver)("fire", &pet.spec.types);
             let modifier = engine.ability_hooks.get_incoming_damage_modifier(
                 state, side_idx, "fire", DamageSource::StatusTick, 0);
-            (burn_tick_damage(pet.max_hp, burn_stacks, type_modifier, modifier), type_modifier, modifier)
+            (burn_tick_damage(engine.rules(), pet.max_hp, burn_stacks, type_modifier, modifier), type_modifier, modifier)
         };
         let actual = state.sides[side_idx].current_pet_mut().take_damage(damage);
         let name = state.sides[side_idx].current_pet().spec.name.clone();
@@ -686,7 +686,7 @@ impl TurnEndPhaseResolver {
         let opponent_idx = state.opponent_index(side_idx);
 
         // 层数减半（向下取整），onBurnTick 钩子可修改衰减结果
-        let default_decayed = burn_stacks / 2;
+        let default_decayed = burn_stacks / engine.rules().burn_decay_divisor();
         let mut new_stacks = engine.ability_hooks.on_burn_tick(state, side_idx, burn_stacks, default_decayed);
         let active = |name: &str| state.sides.iter().any(|side| !side.current_pet().fainted
             && side.current_pet().spec.trait_name.as_deref() == Some(name));
@@ -1303,6 +1303,25 @@ mod tests {
         assert_eq!(pet.current_hp, 100 - row.total);
     }
 
+
+    #[test]
+    fn versioned_burn_preview_matches_tick() {
+        let rules = crate::balance::sample("custom", 2, "status.burn_tick_damage", 0.05, 3);
+        let engine = engine_with_traits().with_rules(std::sync::Arc::new(rules));
+        let mut state = create_test_state();
+        state.sides[0].current_pet_mut().add_status(StatusType::Burn, 4);
+        let preview = crate::status_preview::preview_status_settlement(&state, &engine, 0, None);
+        let row = preview.statuses.iter().find(|row| row.kind == "burn").unwrap();
+        assert_eq!(row.per_layer, 5);
+        assert_eq!(row.per_tick, 20);
+        assert_eq!(row.total, 20);
+        TurnEndPhaseResolver::apply_burn_tick(&mut state, &engine, 0);
+        let pet = state.sides[0].current_pet();
+        assert_eq!(pet.current_hp, 100 - row.total);
+        assert_eq!(preview.burn_decay_to, 1);
+        assert_eq!(pet.status_stacks(StatusType::Burn), 1);
+    }
+
     #[test]
     fn snow_versions_isolate_preview_tick_and_sentinel() {
         use crate::balance::BattleRules;
@@ -1616,13 +1635,13 @@ mod tests {
     #[test]
     fn test_burn_tick_end_floor_matches_protocol_samples() {
         // 判别样本①：S=10 → 143（floor(359×0.02×10×2.0)=143.6→143；旧公式 142）
-        assert_eq!(burn_tick_damage(359, 10, 2.0, 1.0), 143);
+        assert_eq!(burn_tick_damage(&crate::balance::BattleRules::UPSTREAM, 359, 10, 2.0, 1.0), 143);
         // 判别样本②：衰减 S=5 → 71（floor(71.8)=71；旧公式 70）
-        assert_eq!(burn_tick_damage(359, 5, 2.0, 1.0), 71);
+        assert_eq!(burn_tick_damage(&crate::balance::BattleRules::UPSTREAM, 359, 5, 2.0, 1.0), 71);
         // 判别样本③：衰减 S=2 → 28（floor(28.72)=28；两公式巧合同值）
-        assert_eq!(burn_tick_damage(359, 2, 2.0, 1.0), 28);
+        assert_eq!(burn_tick_damage(&crate::balance::BattleRules::UPSTREAM, 359, 2, 2.0, 1.0), 28);
         // 中性克制回归：floor(475×0.02×1×1.0)=floor(9.5)=9（与旧公式同值）
-        assert_eq!(burn_tick_damage(475, 1, 1.0, 1.0), 9);
+        assert_eq!(burn_tick_damage(&crate::balance::BattleRules::UPSTREAM, 475, 1, 1.0, 1.0), 9);
     }
 
     /// W48：眩晕（具备回合末清除资格）→ StatusCleared。

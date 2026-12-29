@@ -244,12 +244,12 @@ pub fn preview_status_settlement(
     // ADR-470 批3：无条件发射（perLayer 恒有 ⇒ 状态技投影任意目标可算；
     // stacks/total 仍反映当前层数，TS 结算条按 stacks>0 过滤显示）。
     {
-        let per_tick = burn_tick_damage(max_hp, burn, fire_type_modifier, fire_incoming);
+        let per_tick = burn_tick_damage(engine.rules(), max_hp, burn, fire_type_modifier, fire_incoming);
         statuses.push(StatusTickPreview {
             kind: "burn",
             stacks: burn,
             per_tick,
-            per_layer: burn_tick_damage(max_hp, 1, fire_type_modifier, fire_incoming),
+            per_layer: burn_tick_damage(engine.rules(), max_hp, 1, fire_type_modifier, fire_incoming),
             ticks: 1,
             total: per_tick,
         });
@@ -321,7 +321,7 @@ pub fn preview_status_settlement(
         fainted: pet.fainted,
         statuses,
         tick_total,
-        burn_decay_to: burn / 2,
+        burn_decay_to: burn / engine.rules().burn_decay_divisor(),
         freeze: FreezePreview {
             stacks: freeze_stacks,
             line_now,
