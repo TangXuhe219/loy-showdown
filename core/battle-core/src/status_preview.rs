@@ -288,7 +288,7 @@ pub fn preview_status_settlement(
         } else if immune {
             (0, 0)
         } else {
-            (2, 0)
+            (engine.rules().snow_freeze_stacks(), 0)
         }
     } else {
         (0, 0)
@@ -297,7 +297,7 @@ pub fn preview_status_settlement(
 
     let mut assumptions = vec![
         "按当前状态结算（假设本回合不下场）".to_string(),
-        "雪天+2在回合末冻毙检查前".to_string(),
+        format!("雪天+{}在回合末冻毙检查前", engine.rules().snow_freeze_stacks()),
         "免疫只拦新施加，不清除已有层数".to_string(),
     ];
     if pet.fainted {

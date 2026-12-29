@@ -1,4 +1,5 @@
 //! Versioned status parameters. Each layout requires a complete set of named rows.
+use crate::models::battle_state::Weather;
 
 use sha2::{Digest, Sha256};
 
@@ -73,7 +74,7 @@ impl BattleRules {
     // Used only by the original, unversioned constructor.
     pub(crate) const UPSTREAM: Self = Self {
         version: None, parameters: None,
-        ints: [2, 2, 1],
+        ints: [Weather::SNOW_FREEZE_STACKS, 2, 1],
         rates: [0.02, 0.02, 0.03],
     };
 

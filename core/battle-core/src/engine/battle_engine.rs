@@ -1,4 +1,6 @@
 use crate::abilities::ability_hooks::AbilityHooks;
+use crate::balance::BattleRules;
+use std::sync::Arc;
 use crate::abilities::skill_effect_registry::SkillEffectRegistry;
 use crate::abilities::trait_aware_hooks::TraitAwareHooks;
 use crate::abilities::trait_registry::TraitRegistry;
@@ -35,6 +37,7 @@ pub type TypeEffectivenessResolverFn = fn(&str, &[String]) -> f64;
 ///   2.5 回合末效果判定
 ///   2.6 回合+1，循环直到一方 4 点生命格扣至 0
 pub struct BattleEngine {
+    rules: Arc<BattleRules>,
     /// 特性触发框架（MVP 默认空实现）。
     pub ability_hooks: Box<dyn AbilityHooks>,
     /// 阵亡公共流程处理器。
@@ -75,12 +78,27 @@ impl BattleEngine {
         });
 
         Self {
+            rules: Arc::new(BattleRules::UPSTREAM),
             ability_hooks: hooks,
             faint_handler: handler,
             type_resolver,
             skill_effect_registry: SkillEffectRegistry::default_registry(),
             transmission_calculator: TransmissionCalculator::default(),
         }
+    }
+
+    /// 在创建对局或批次时绑定，已有引擎和其他线程不受影响。
+    pub fn with_rules(mut self, rules: Arc<BattleRules>) -> Self {
+        self.rules = rules;
+        self
+    }
+
+    pub fn rules(&self) -> &BattleRules {
+        &self.rules
+    }
+
+    pub(crate) fn dispatch_turn_start(&self, state: &mut BattleState, side: usize) {
+        self.ability_hooks.on_turn_start_with_rules(state, side, self.rules());
     }
 
     /// 计算精灵的实时有效速度（含能力等级 buff + 减速印记 + 条件被动）。

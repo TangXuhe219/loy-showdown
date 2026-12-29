@@ -44,6 +44,9 @@ fn rain_keeps_mixed_power_channels() {
 }
 
 impl Weather {
+    /// 雪天基础冻结层数。实际施加、状态预览和致死预判共用，免疫及替代由各路径判定。
+    pub(crate) const SNOW_FREEZE_STACKS: i32 = 2;
+
     /// #562 雨天是唯一威力加成时，先截尾再算本系、克制与等级。
     /// 返回 (百分比, 固定值)，供正算、威胁估算及反推共用。混合增幅沿用原通道。
     pub(crate) fn water_power_bonus(

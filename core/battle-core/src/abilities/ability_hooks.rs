@@ -51,6 +51,13 @@ pub trait AbilityHooks: Send + Sync {
     /// 回合开始特性（2.2）。
     fn on_turn_start(&self, _state: &mut BattleState, _side_idx: usize) {}
 
+    /// 自定义旧钩子保持原行为。需要参数的实现应使用当前引擎传入的规则。
+    fn on_turn_start_with_rules(
+        &self, state: &mut BattleState, side_idx: usize, _rules: &crate::balance::BattleRules,
+    ) {
+        self.on_turn_start(state, side_idx);
+    }
+
     /// 入场效果特性（2.3）。
     fn on_switch_in(
         &self,
@@ -989,6 +996,11 @@ mod tests {
 /// 允许将 `Box<dyn AbilityHooks>` 直接传递给需要 `impl AbilityHooks` 的泛型参数，
 /// 或直接在其上调用 trait 方法（通过自动解引用转发）。
 impl<T: AbilityHooks + ?Sized> AbilityHooks for Box<T> {
+    fn on_turn_start_with_rules(
+        &self, state: &mut BattleState, side_idx: usize, rules: &crate::balance::BattleRules,
+    ) {
+        (**self).on_turn_start_with_rules(state, side_idx, rules)
+    }
     fn on_turn_start(&self, state: &mut BattleState, side_idx: usize) {
         (**self).on_turn_start(state, side_idx)
     }

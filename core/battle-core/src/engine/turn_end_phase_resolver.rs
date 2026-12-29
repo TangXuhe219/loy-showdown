@@ -759,14 +759,15 @@ impl TurnEndPhaseResolver {
                     }
                     // 统一施加漏斗（CORR-BATTLE-012）：冰系精灵免疫冻结
                     // （官方 desc_3007「冰系精灵免疫此效果」），免疫时漏斗记日志。
+                    let added = engine.rules().snow_freeze_stacks();
                     let applied = crate::engine::effect_context::apply_status_checked(
-                        state, side_idx, StatusType::Freeze, 2,
+                        state, side_idx, StatusType::Freeze, added,
                     );
                     if applied {
                         let stacks = state.sides[side_idx].current_pet().status_stacks(StatusType::Freeze);
                         state.add_log(format!(
-                            "  {} 受雪天影响，冻结+2 (层数:{})",
-                            pet_name, stacks
+                            "  {} 受雪天影响，冻结+{} (层数:{})",
+                            pet_name, added, stacks
                         ));
                         state.add_event(BattleEvent::StatusApplied {
                             pet_id: state.sides[side_idx].current_pet().spec.id.clone(),
@@ -1232,6 +1233,126 @@ mod tests {
             None,
             |_attack_type, _defender_types| 1.0,
         )
+    }
+
+    #[test]
+    fn snow_preview_matches_weather_tick() {
+        let engine = engine_with_traits();
+        let mut base = create_test_state();
+        base.weather = Weather::Snow;
+        base.weather_turns = 1;
+        base.sides[0].current_pet_mut().add_status(StatusType::Freeze, 1);
+
+        let check = |state: &mut BattleState| {
+            let preview = crate::status_preview::preview_status_settlement(state, &engine, 0, None);
+            assert!(preview.ok);
+            let before = state.sides[0].current_pet().status_stacks(StatusType::Freeze);
+            let marks = state.sides[0].stacks_of(MarkType::Meteor);
+            TurnEndPhaseResolver::apply_side_weather(state, &engine, 0);
+            let side = &state.sides[0];
+            let pet = side.current_pet();
+            assert_eq!(
+                preview.freeze.weather_add,
+                pet.status_stacks(StatusType::Freeze) - before
+            );
+            assert_eq!(
+                preview.freeze.weather_replaced_by_meteor,
+                side.stacks_of(MarkType::Meteor) - marks
+            );
+            assert_eq!(preview.freeze.line_after_weather, pet.freeze_death_floor());
+        };
+
+        check(&mut base.clone());
+        let mut ice = base.clone();
+        ice.sides[0].current_pet_mut().spec.types = vec!["ice".to_string()];
+        check(&mut ice);
+        let mut meteor = base.clone();
+        meteor.sides[1].current_pet_mut().spec.trait_name = Some("环天顶弧".to_string());
+        check(&mut meteor);
+        let mut expired = base.clone();
+        expired.weather_turns = 0;
+        check(&mut expired);
+        let mut clear = base.clone();
+        clear.weather = Weather::None;
+        check(&mut clear);
+        let mut absent = base.clone();
+        absent.sides[0].current_pet_mut().is_off_field = true;
+        check(&mut absent);
+        let mut fainted = base.clone();
+        fainted.sides[0].current_pet_mut().fainted = true;
+        fainted.sides[0].current_pet_mut().current_hp = 0;
+        check(&mut fainted);
+        base.sides[0].skip_to_end = true;
+        check(&mut base);
+    }
+
+    #[test]
+    fn snow_versions_isolate_preview_tick_and_sentinel() {
+        use crate::balance::BattleRules;
+        use std::sync::Arc;
+
+        fn rules(version: &str, stacks: i32) -> Arc<BattleRules> {
+            Arc::new(crate::balance::sample(version, stacks, "", 0.0, 0))
+        }
+
+        fn run(engine: &BattleEngine) -> (i32, i32, i32, bool) {
+            let mut state = create_test_state();
+            state.weather = Weather::Snow;
+            state.weather_turns = 1;
+            let pet = state.sides[0].current_pet_mut();
+            pet.spec.trait_name = Some("哨兵".to_string());
+            pet.add_status(StatusType::Freeze, 1);
+            // 100 HP 受 85 伤害后剩 15。三层冻结刚好存活，四层则进入冻毙线。
+            state.phase_context.predicted_max_incoming_damage[0] = 85;
+            engine.dispatch_turn_start(&mut state, 0);
+            let triggered = state.sides[0].current_pet().trait_buffs.contains_key("哨兵");
+            let preview = crate::status_preview::preview_status_settlement(&state, engine, 0, None);
+            assert!(preview.ok);
+            TurnEndPhaseResolver::apply_side_weather(&mut state, engine, 0);
+            let pet = state.sides[0].current_pet();
+            assert_eq!(preview.freeze.line_after_weather, pet.freeze_death_floor());
+            (
+                preview.freeze.weather_add,
+                pet.status_stacks(StatusType::Freeze),
+                preview.freeze.line_after_weather,
+                triggered,
+            )
+        }
+
+        let a = rules("A", 2);
+        let b = rules("B", 3);
+        let first = engine_with_traits().with_rules(Arc::clone(&a));
+        let second = engine_with_traits().with_rules(Arc::clone(&b));
+        assert_eq!(first.rules().version(), Some("A"));
+        assert_eq!(second.rules().version(), Some("B"));
+        let baseline = run(&engine_with_traits());
+        assert_eq!(baseline, (2, 3, 15, false));
+        assert_eq!(run(&first), baseline);
+        assert_eq!(run(&second), (3, 4, 20, true));
+        assert_eq!(run(&first), baseline);
+        std::thread::scope(|scope| {
+            let worker = scope.spawn(move || run(&engine_with_traits().with_rules(a)));
+            assert_eq!(run(&engine_with_traits().with_rules(b)), (3, 4, 20, true));
+            assert_eq!(worker.join().unwrap(), baseline);
+        });
+    }
+
+    #[test]
+    fn snow_threat_matches_preview_at_freeze_boundary() {
+        use crate::engine::effect_context::{EffectContext, EngineContext};
+        let engine = engine_with_traits();
+        let mut state = create_test_state();
+        state.weather = Weather::Snow;
+        state.weather_turns = 1;
+        state.sides[0].current_pet_mut().add_status(StatusType::Freeze, 1);
+        let preview = crate::status_preview::preview_status_settlement(&state, &engine, 0, None);
+        let boundary = state.sides[0].current_pet().current_hp - preview.freeze.line_after_weather;
+        // 剩余生命恰好等于冻毙线时存活，再多受一点伤害才触发致死预判。
+        for (damage, lethal) in [(boundary, false), (boundary + 1, true)] {
+            state.phase_context.predicted_max_incoming_damage[0] = damage;
+            let ctx = EngineContext::new(&mut state, 0, 1);
+            assert_eq!(ctx.would_incoming_damage_defeat(0), lethal);
+        }
     }
 
     /// 环天顶弧（ADR-202 B3）：雪天回合末，持有者的**对侧**不获冻结，改为

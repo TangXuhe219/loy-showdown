@@ -171,6 +171,10 @@ fn weather_str(w: Weather) -> &'static str {
 
 /// 效果上下文 trait — 提供安全的间接状态修改方法。
 pub trait EffectContext {
+    fn snow_freeze_stacks(&self) -> i32 {
+        Weather::SNOW_FREEZE_STACKS
+    }
+
     /// 确定性伪随机种子（CORR-BATTLE-001：回合号 + 实例 ID + 盐，见
     /// [crate::engine::pseudo_random]）。取点 = `seed % len`；概率判定 =
     /// `seed % n == 0`；同回合多次抽取须把变化量（循环序号/技能槽位）混入 salt。
@@ -690,7 +694,11 @@ pub trait EffectContext {
         }
         let freeze = self.get_freeze_stacks(side);
         if freeze > 0 {
-            let projected = freeze + if self.get_weather() == Weather::Snow { 2 } else { 0 };
+            let projected = freeze + if self.get_weather() == Weather::Snow {
+                self.snow_freeze_stacks()
+            } else {
+                0
+            };
             let floor = (self.get_max_hp(side) as i64) * (projected as i64) * 5 / 100;
             return (predicted as i64) + floor > hp as i64;
         }
@@ -1220,6 +1228,7 @@ pub trait EffectContext {
 
 /// 引擎上下文 — EffectContext 的实现，包装 &mut BattleState。
 pub struct EngineContext<'a> {
+    snow_freeze_stacks: i32,
     state: &'a mut BattleState,
     attacker_idx: usize,
     defender_idx: usize,
@@ -1233,8 +1242,14 @@ thread_local! {
 }
 
 impl<'a> EngineContext<'a> {
+    pub(crate) fn with_rules(mut self, rules: &crate::balance::BattleRules) -> Self {
+        self.snow_freeze_stacks = rules.snow_freeze_stacks();
+        self
+    }
+
     pub fn new(state: &'a mut BattleState, attacker_idx: usize, defender_idx: usize) -> Self {
         Self {
+            snow_freeze_stacks: Weather::SNOW_FREEZE_STACKS,
             state,
             attacker_idx,
             defender_idx,
@@ -1244,12 +1259,7 @@ impl<'a> EngineContext<'a> {
     
     pub fn new_status(state: &'a mut BattleState, attacker_idx: usize) -> Self {
         let defender_idx = state.opponent_index(attacker_idx);
-        Self {
-            state,
-            attacker_idx,
-            defender_idx,
-            actual_damage: 0,
-        }
+        Self::new(state, attacker_idx, defender_idx)
     }
 
     fn notify_forced_loss(&mut self, side: usize, actual: i32) {
@@ -1265,6 +1275,10 @@ impl<'a> EngineContext<'a> {
 }
 
 impl<'a> EffectContext for EngineContext<'a> {
+    fn snow_freeze_stacks(&self) -> i32 {
+        self.snow_freeze_stacks
+    }
+
     fn get_ball_type(&self, side: usize, pet_idx: usize) -> Option<crate::models::ball_type::BallType> {
         self.state.sides.get(side)?.pets.get(pet_idx)?.spec.ball_type
     }
@@ -3744,4 +3758,3 @@ impl EngineContext<'_> {
         true
     }
 }
-
