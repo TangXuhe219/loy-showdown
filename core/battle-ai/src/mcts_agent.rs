@@ -71,6 +71,83 @@ impl ActionStats {
 /// 权重是产品软偏置常量（非实验调参）；与 `PolicyPrior` 的 `prior_weight` 不同通道。
 pub const ROOT_PLAN_PRIOR_WEIGHT: f64 = 0.2;
 
+/// 根层计划先验来源标记（S2 剧本先验首片 · 实践指标分流用）。
+///
+/// 只作诊断/分流标记，不改变先验语义（两个来源共用同一根层 PUCT 通道）：
+/// - `Plan` = 用户队卡 `team_gamescript/v1` 计划线当前步（`plan_prior_hint`）；
+/// - `Gamescript` = gamescript 骨架（`AuthoredSkeletonEntry`）派生先验。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum PlanPriorSource {
+    /// 队卡计划线当前步（既有产品路径，缺省）。
+    #[default]
+    Plan,
+    /// gamescript 骨架派生先验（S2 评估臂）。
+    Gamescript,
+}
+
+impl PlanPriorSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Plan => "plan",
+            Self::Gamescript => "gamescript",
+        }
+    }
+}
+
+/// 根层计划先验配置（S2 首片：权重/开关/来源标记可配）。
+///
+/// 缺省 `weight = ROOT_PLAN_PRIOR_WEIGHT (0.2)`、`enabled = true`、`source = Plan`
+/// ⇒ 不显式配置时与历史硬编码 0.2 行为逐值一致（无计划提示时完全不进入该通道）。
+/// `enabled = false` 时即使有提示也不写入根层先验槽位（等价无先验，用于产品侧
+/// 默认关/实验分流）；`weight` 只进根层 PUCT 选择公式，不写 visits/total_reward。
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct PlanPriorConfig {
+    /// PUCT 计划先验权重 w（缺省 0.2；0 等价无探索项贡献）。
+    pub weight: f64,
+    /// 是否启用根层计划先验（缺省 true）。
+    pub enabled: bool,
+    /// 来源标记（缺省 `Plan`）。
+    pub source: PlanPriorSource,
+}
+
+impl Default for PlanPriorConfig {
+    fn default() -> Self {
+        Self {
+            weight: ROOT_PLAN_PRIOR_WEIGHT,
+            enabled: true,
+            source: PlanPriorSource::Plan,
+        }
+    }
+}
+
+impl PlanPriorConfig {
+    /// 指定权重构造（启用、来源缺省 `Plan`）。
+    pub fn new(weight: f64) -> Self {
+        Self {
+            weight,
+            ..Self::default()
+        }
+    }
+
+    /// 显式关闭（权重保留缺省 0.2，不参与选择）。
+    pub fn disabled() -> Self {
+        Self {
+            enabled: false,
+            ..Self::default()
+        }
+    }
+
+    pub fn with_enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    pub fn with_source(mut self, source: PlanPriorSource) -> Self {
+        self.source = source;
+        self
+    }
+}
+
 pub struct SearchTree {
     arena: Vec<MctsNode>,
     rng: SimpleRng,
@@ -88,6 +165,10 @@ pub struct SearchTree {
     /// 与 `root_policy_prior` 一样只进根层选择公式，不写 visits / total_reward。
     /// `None` = 无计划偏置（历史行为逐字节一致）。
     root_plan_prior: Option<HashMap<u16, f64>>,
+    /// 本次根层计划先验生效权重（缺省 `ROOT_PLAN_PRIOR_WEIGHT`；只读诊断用）。
+    root_plan_prior_weight: f64,
+    /// 本次根层计划先验来源标记（`None` = 未施加）。
+    root_plan_prior_source: Option<PlanPriorSource>,
 }
 
 impl SearchTree {
@@ -105,6 +186,8 @@ impl SearchTree {
             rebuilds: 0,
             root_policy_prior: None,
             root_plan_prior: None,
+            root_plan_prior_weight: ROOT_PLAN_PRIOR_WEIGHT,
+            root_plan_prior_source: None,
         }
     }
 
@@ -131,6 +214,16 @@ impl SearchTree {
     /// 根层计划先验偏置槽位表（只读诊断/测试；`None` = 未施加）。
     pub fn root_plan_prior_slots(&self) -> Option<&HashMap<u16, f64>> {
         self.root_plan_prior.as_ref()
+    }
+
+    /// 本次根层计划先验生效权重（缺省 0.2；只读诊断/测试）。
+    pub fn root_plan_prior_weight(&self) -> f64 {
+        self.root_plan_prior_weight
+    }
+
+    /// 本次根层计划先验来源标记（`None` = 未施加；只读诊断/测试）。
+    pub fn root_plan_prior_source(&self) -> Option<PlanPriorSource> {
+        self.root_plan_prior_source
     }
 
     /// 根节点访问数（= 已回传的模拟次数）。
@@ -343,6 +436,9 @@ pub struct MctsAgent {
     ///   只影响 `search_stats_impl`（显示/oracle 统计入口），不影响 `search`
     ///   选动作与自博弈路径（它们不读该字段）。
     pub root_min_visits: u32,
+    /// 根层计划先验配置（S2 首片：权重/开关/来源标记可配）。
+    /// 缺省 = 权重 0.2 + 启用 + 来源 Plan ⇒ 历史行为逐值不变。
+    pub plan_prior_config: PlanPriorConfig,
 }
 
 impl MctsAgent {
@@ -376,6 +472,7 @@ impl MctsAgent {
             frontier_heuristics: true,
             trait_blind_rollouts: false,
             root_min_visits: 0,
+            plan_prior_config: PlanPriorConfig::default(),
         }
     }
 
@@ -398,6 +495,13 @@ impl MctsAgent {
     /// 生效，选动作/自博弈路径不受影响。
     pub fn with_root_min_visits(mut self, min_visits: u32) -> Self {
         self.root_min_visits = min_visits;
+        self
+    }
+
+    /// 根层计划先验配置（S2 首片）：权重 / 启用开关 / 来源标记。
+    /// 缺省（不调用）保持 `PlanPriorConfig::default()` = 权重 0.2 + 启用 + 来源 Plan。
+    pub fn with_plan_prior_config(mut self, config: PlanPriorConfig) -> Self {
+        self.plan_prior_config = config;
         self
     }
 
@@ -625,7 +729,7 @@ impl MctsAgent {
         } {
             // 1. Selection
             let selected_idx =
-                self.select(root_idx, &arena, &mut rng, root_policy_prior.as_ref(), None);
+                self.select(root_idx, &arena, &mut rng, root_policy_prior.as_ref(), None, ROOT_PLAN_PRIOR_WEIGHT);
             // 2. Expansion
             let expanded_idx =
                 self.expand_with_root_prior(selected_idx, &mut arena, &mut rng, root_policy_prior.as_ref());
@@ -676,7 +780,7 @@ impl MctsAgent {
         self.last_simulation_count.set(0);
 
         loop {
-            let selected_idx = self.select(root_idx, &arena, &mut rng, None, None);
+            let selected_idx = self.select(root_idx, &arena, &mut rng, None, None, ROOT_PLAN_PRIOR_WEIGHT);
             let expanded_idx = self.expand(selected_idx, &mut arena, &mut rng);
             let reward = self.simulate(expanded_idx, &arena, &mut rng);
             self.backpropagate(expanded_idx, reward, &mut arena);
@@ -732,7 +836,7 @@ impl MctsAgent {
         state: &BattleState,
         side_idx: usize,
     ) -> Option<(HashMap<BattleAction, ActionStats>, Option<f64>)> {
-        self.search_stats_impl(state, side_idx, true, None)
+        self.search_stats_impl(state, side_idx, true, None, None)
     }
 
     /// **显示用**变体：单合法动作不做占位短路，根层一次铺满，照常搜索并返回各动作的真实统计。
@@ -756,7 +860,7 @@ impl MctsAgent {
         state: &BattleState,
         side_idx: usize,
     ) -> Option<(HashMap<BattleAction, ActionStats>, Option<f64>)> {
-        self.search_stats_impl(state, side_idx, false, None)
+        self.search_stats_impl(state, side_idx, false, None, None)
     }
 
     /// 显示用统计入口的「根节点暂停恢复」变体（ADR-486 冻结集评估用）：
@@ -770,7 +874,22 @@ impl MctsAgent {
         side_idx: usize,
         resume_actions: Option<(BattleAction, BattleAction)>,
     ) -> Option<(HashMap<BattleAction, ActionStats>, Option<f64>)> {
-        self.search_stats_impl(state, side_idx, false, resume_actions)
+        self.search_stats_impl(state, side_idx, false, resume_actions, None)
+    }
+
+    /// S2 剧本先验评估用入口：显示用统计 + 可续跑恢复 + 可选根层计划/剧本先验提示。
+    ///
+    /// `plan_hint = None` 时与 [`Self::search_with_stats_for_display_with_resume`] 完全等价；
+    /// `Some(hint)` 时按 `self.plan_prior_config`（权重/启用/来源标记）把提示映射到根层
+    /// 槽位，只进根层 PUCT 选择公式（不写 visits/Q、不限制合法动作）。
+    pub fn search_with_stats_for_display_with_resume_and_plan(
+        &self,
+        state: &BattleState,
+        side_idx: usize,
+        resume_actions: Option<(BattleAction, BattleAction)>,
+        plan_hint: Option<&PlanPriorHint>,
+    ) -> Option<(HashMap<BattleAction, ActionStats>, Option<f64>)> {
+        self.search_stats_impl(state, side_idx, false, resume_actions, plan_hint)
     }
 
     /// [Self::search_with_stats_with_baseline] / [Self::search_with_stats_for_display] 的
@@ -781,6 +900,7 @@ impl MctsAgent {
         side_idx: usize,
         short_circuit_single_action: bool,
         resume_actions: Option<(BattleAction, BattleAction)>,
+        plan_hint: Option<&PlanPriorHint>,
     ) -> Option<(HashMap<BattleAction, ActionStats>, Option<f64>)> {
         let root_actions = self.generate_legal_actions(state, side_idx);
         if root_actions.is_empty() {
@@ -822,11 +942,27 @@ impl MctsAgent {
 
         // 搜索 RNG 与终止条件（无种子 = 熵源 + 墙钟 deadline；有种子 = 迭代预算）
         let (deadline, rng) = self.derive_rng(state, side_idx);
+        // S2 首片：可选根层计划/剧本先验提示（在树外算好一次，不消耗 RNG）。
+        // 无提示 / 配置禁用 ⇒ 不写槽位，行为与历史逐值一致。
+        let root_plan_prior = if self.plan_prior_config.enabled {
+            plan_hint.map(|hint| {
+                crate::team_plan::plan_prior_slots(state, side_idx, &root_actions, hint)
+            })
+        } else {
+            None
+        };
         // 创建竞技场并初始化根节点（ADR-460 D3：树与 RNG 提到显式的 SearchTree，
         // 循环体经 iterate_tree 驱动；随机数消耗顺序与旧内联实现逐字节一致）
         let mut tree = SearchTree::new(state.clone(), side_idx, root_actions, rng);
         tree.arena[0].resume_actions = resume_actions;
         tree.root_policy_prior = root_policy_prior;
+        tree.root_plan_prior_weight = self.plan_prior_config.weight;
+        if let Some(slots) = root_plan_prior {
+            if !slots.is_empty() {
+                tree.root_plan_prior = Some(slots);
+                tree.root_plan_prior_source = Some(self.plan_prior_config.source);
+            }
+        }
         self.last_simulation_count.set(0);
 
         // 根层全量展开（2026-11-06）：先铺满根层再加深。旧口径直接进 `expand`
@@ -894,10 +1030,14 @@ impl MctsAgent {
         // ADR-242 根层策略先验：open_tree 不消耗搜索 RNG，先验表在树外算好一次
         //（无 policy_prior = None，历史行为逐字节一致）。
         tree.root_policy_prior = self.compute_root_policy_prior(state, side_idx);
-        if let Some(hint) = plan_hint {
-            let slots = crate::team_plan::plan_prior_slots(state, side_idx, &root_actions, hint);
-            if !slots.is_empty() {
-                tree.root_plan_prior = Some(slots);
+        tree.root_plan_prior_weight = self.plan_prior_config.weight;
+        if self.plan_prior_config.enabled {
+            if let Some(hint) = plan_hint {
+                let slots = crate::team_plan::plan_prior_slots(state, side_idx, &root_actions, hint);
+                if !slots.is_empty() {
+                    tree.root_plan_prior = Some(slots);
+                    tree.root_plan_prior_source = Some(self.plan_prior_config.source);
+                }
             }
         }
         Some(tree)
@@ -979,6 +1119,7 @@ impl MctsAgent {
             &mut tree.rng,
             prior.as_ref(),
             plan_prior.as_ref(),
+            tree.root_plan_prior_weight,
         );
         let expanded_idx = self.expand(selected_idx, &mut tree.arena, &mut tree.rng);
         let reward = self.simulate(expanded_idx, &tree.arena, &mut tree.rng);
@@ -1014,6 +1155,7 @@ impl MctsAgent {
                 &mut tree.rng,
                 prior.as_ref(),
                 plan_prior.as_ref(),
+                tree.root_plan_prior_weight,
             ),
             None => self.select(
                 0,
@@ -1021,6 +1163,7 @@ impl MctsAgent {
                 &mut tree.rng,
                 prior.as_ref(),
                 plan_prior.as_ref(),
+                tree.root_plan_prior_weight,
             ),
         };
         let expanded_idx = self.expand(selected_idx, &mut tree.arena, &mut tree.rng);
@@ -1096,8 +1239,9 @@ impl MctsAgent {
         rng: &mut SimpleRng,
         root_prior: Option<&HashMap<u16, f64>>,
         plan_prior: Option<&HashMap<u16, f64>>,
+        plan_prior_weight: f64,
     ) -> usize {
-        self.select_from(root_idx, arena, rng, root_prior, plan_prior)
+        self.select_from(root_idx, arena, rng, root_prior, plan_prior, plan_prior_weight)
     }
 
     /// 从指定节点（根或某根层子节点）开始按正常 UCB 向下选择；供
@@ -1113,6 +1257,7 @@ impl MctsAgent {
         rng: &mut SimpleRng,
         root_prior: Option<&HashMap<u16, f64>>,
         plan_prior: Option<&HashMap<u16, f64>>,
+        plan_prior_weight: f64,
     ) -> usize {
         let mut node_idx = start_idx;
         loop {
@@ -1132,7 +1277,7 @@ impl MctsAgent {
                     root_prior,
                     policy_weight,
                     plan_prior,
-                    ROOT_PLAN_PRIOR_WEIGHT,
+                    plan_prior_weight,
                 );
             } else if self.use_smooth_uct {
                 // 从搜索主 RNG 派生（审计 P1-确定性：此前每节点 from_entropy
@@ -2547,7 +2692,7 @@ mod tests {
 
         let mut arena = vec![MctsNode::new(state.clone(), 0, None, None, None)];
         let mut rng = SimpleRng::from_seed(7);
-        let idx = agent.select(0, &arena, &mut rng, None, None);
+        let idx = agent.select(0, &arena, &mut rng, None, None, ROOT_PLAN_PRIOR_WEIGHT);
         assert_eq!(idx, 0);
     }
 
@@ -3271,5 +3416,165 @@ mod tests {
             stats.contains_key(&acts[0]),
             "补位候选动作必须带统计"
         );
+    }
+
+    fn plan_prior_test_state() -> BattleState {
+        let mut state = multi_action_state();
+        state.sides[0].pets[0].spec.skills[0].id = "7160430".to_string();
+        state
+    }
+
+    fn plan_prior_test_hint() -> crate::team_plan::PlanPriorHint {
+        crate::team_plan::PlanPriorHint {
+            step_index: 1,
+            goal: "setup_weather".to_string(),
+            actions: vec![crate::team_plan::PlanPriorAction {
+                kind: "skill".to_string(),
+                ref_id: Some("7160430".to_string()),
+                label: "技能「撞击」".to_string(),
+            }],
+            warnings: vec![],
+        }
+    }
+
+    fn canon_stats(
+        stats: &HashMap<BattleAction, ActionStats>,
+        baseline: Option<f64>,
+    ) -> (Vec<(String, u32, u64)>, Option<u64>) {
+        let mut rows: Vec<(String, u32, u64)> = stats
+            .iter()
+            .map(|(a, s)| (format!("{a:?}"), s.visits, s.total_reward.to_bits()))
+            .collect();
+        rows.sort();
+        (rows, baseline.map(f64::to_bits))
+    }
+
+    /// S2 首片：PlanPriorConfig 缺省 = 权重 0.2 + 启用 + 来源 Plan；显式写默认值
+    /// 与不配置（旧硬编码路径）的搜索结果逐值（含浮点位模式）一致。
+    #[test]
+    fn plan_prior_config_default_is_legacy_equivalent() {
+        assert_eq!(PlanPriorConfig::default().weight, ROOT_PLAN_PRIOR_WEIGHT);
+        assert_eq!(PlanPriorConfig::default().weight, 0.2);
+        assert!(PlanPriorConfig::default().enabled);
+        assert_eq!(PlanPriorConfig::default().source, PlanPriorSource::Plan);
+
+        let state = plan_prior_test_state();
+        let hint = plan_prior_test_hint();
+        let mk = |config: Option<PlanPriorConfig>| {
+            let mut agent = MctsAgent::new(
+                Box::new(RandomOpponentSampler::new()),
+                None,
+                0,
+                10,
+                |_a, _t| 1.0,
+            )
+            .with_seed(2026_1230)
+            .without_frontier_heuristics();
+            if let Some(config) = config {
+                agent = agent.with_plan_prior_config(config);
+            }
+            agent.seeded_iteration_budget = 60;
+            agent
+        };
+        // legacy 臂 = 不调用 with_plan_prior_config（走旧硬编码 0.2 路径）；
+        // explicit 臂 = 显式写入 PlanPriorConfig::default()。
+        let legacy = mk(None);
+        let explicit = mk(Some(PlanPriorConfig::default()));
+        assert_eq!(legacy.plan_prior_config, PlanPriorConfig::default());
+        assert_eq!(explicit.plan_prior_config, PlanPriorConfig::default());
+        let (s1, b1) = legacy
+            .search_with_stats_for_display_with_resume_and_plan(&state, 0, None, Some(&hint))
+            .expect("有合法动作");
+        let (s2, b2) = explicit
+            .search_with_stats_for_display_with_resume_and_plan(&state, 0, None, Some(&hint))
+            .expect("有合法动作");
+        assert_eq!(
+            canon_stats(&s1, b1),
+            canon_stats(&s2, b2),
+            "不配置路径与显式默认配置必须逐值一致（含 f64 位模式）"
+        );
+    }
+
+    /// S2 首片：权重可配生效（高权重给目标动作更多真实模拟预算，不写 Q 账不强制）；
+    /// 启用开关关闭时不写根层先验槽位；来源标记可区分 Plan / Gamescript。
+    #[test]
+    fn plan_prior_config_weight_enabled_and_source_marker() {
+        let state = plan_prior_test_state();
+        let hint = plan_prior_test_hint();
+
+        // 树状态：缺省 0.2 / Plan；高权重 + Gamescript 来源。
+        let mk_agent = |cfg: PlanPriorConfig| {
+            MctsAgent::new(
+                Box::new(RandomOpponentSampler::new()),
+                None,
+                0,
+                10,
+                |_a, _t| 1.0,
+            )
+            .without_frontier_heuristics()
+            .with_plan_prior_config(cfg)
+        };
+        let default_tree = mk_agent(PlanPriorConfig::default())
+            .open_tree_with_plan_prior(&state, 0, SimpleRng::from_seed(1), Some(&hint))
+            .expect("有合法动作");
+        assert!(default_tree.root_plan_prior_slots().is_some());
+        assert_eq!(default_tree.root_plan_prior_weight(), 0.2);
+        assert_eq!(
+            default_tree.root_plan_prior_source(),
+            Some(PlanPriorSource::Plan)
+        );
+
+        let script_tree = mk_agent(
+            PlanPriorConfig::new(0.5).with_source(PlanPriorSource::Gamescript),
+        )
+        .open_tree_with_plan_prior(&state, 0, SimpleRng::from_seed(1), Some(&hint))
+        .expect("有合法动作");
+        assert_eq!(script_tree.root_plan_prior_weight(), 0.5);
+        assert_eq!(
+            script_tree.root_plan_prior_source(),
+            Some(PlanPriorSource::Gamescript)
+        );
+
+        let off_tree = mk_agent(PlanPriorConfig::disabled())
+            .open_tree_with_plan_prior(&state, 0, SimpleRng::from_seed(1), Some(&hint))
+            .expect("有合法动作");
+        assert!(off_tree.root_plan_prior_slots().is_none(), "禁用时不得写先验槽位");
+        assert_eq!(off_tree.root_plan_prior_source(), None);
+
+        // 权重生效：同种子、同提示，w=2.0 相对 w=0.0 让目标技能拿到更多访问
+        // （只进根层 PUCT 选择公式，根层仍全部展开、访问总和 = 模拟数）。
+        let target = BattleAction::UseSkill {
+            skill_index: 0,
+            use_resonance: false,
+            skill_choice: None,
+        };
+        let run = |weight: f64| -> (HashMap<BattleAction, ActionStats>, u32) {
+            let mut agent = mk_agent(
+                PlanPriorConfig::new(weight).with_source(PlanPriorSource::Gamescript),
+            )
+            .with_seed(99);
+            agent.seeded_iteration_budget = 200;
+            let (stats, _) = agent
+                .search_with_stats_for_display_with_resume_and_plan(
+                    &state,
+                    0,
+                    None,
+                    Some(&hint),
+                )
+                .expect("有合法动作");
+            let sum: u32 = stats.values().map(|s| s.visits).sum();
+            (stats, sum)
+        };
+        let (low, low_sum) = run(0.0);
+        let (high, high_sum) = run(2.0);
+        let low_visits = low.get(&target).map(|s| s.visits).unwrap_or(0);
+        let high_visits = high.get(&target).map(|s| s.visits).unwrap_or(0);
+        assert!(
+            high_visits > low_visits,
+            "w=2.0 应让目标动作拿到更多真实模拟（low={low_visits}, high={high_visits}）"
+        );
+        assert!(high.len() >= 3, "根层动作表必须完整（软偏置不是硬决策）");
+        assert_eq!(high_sum, 200, "根层访问总和 = 模拟数（无虚拟访问写入 Q/visits）");
+        assert_eq!(low_sum, 200, "根层访问总和 = 模拟数（无虚拟访问写入 Q/visits）");
     }
 }

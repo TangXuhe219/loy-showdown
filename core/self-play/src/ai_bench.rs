@@ -159,6 +159,13 @@ pub struct TeamDef {
     pub note: Option<String>,
     #[serde(default)]
     pub resonance_magic: Option<String>,
+    /// S2 剧本先验（advisor_eval `script_prior` 臂）：该队伍绑定的 gamescript 骨架引用。
+    /// 取值形态：authored 骨架 id（如 `authored_snow_v1`）/ `mined_e<idx>_v<var>` /
+    /// `card:<队卡 JSON 路径>`（`team_gamescript/v1`，走 `skeleton_from_team_card`）/
+    /// 直接以 `.json` 结尾的队卡路径。缺省 None = 该队伍无剧本（`script_prior` 臂对
+    /// 属于该队伍的决策点回退无先验并显式计数）。v2 字段（v1 池拒绝）。
+    #[serde(default)]
+    pub script_skeleton: Option<String>,
     pub pets: Vec<PetDef>,
 }
 
@@ -312,6 +319,22 @@ impl PoolConfig {
         }
         if self.self_agents.is_empty() {
             bail!("池配置 self 为空：至少需要 1 个受测方");
+        }
+        for t in &self.teams {
+            if self.version == 1 && t.script_skeleton.is_some() {
+                bail!(
+                    "队伍 {} 使用了 v2 字段 script_skeleton（剧本先验），但池配置 version=1",
+                    t.id
+                );
+            }
+            if let Some(s) = &t.script_skeleton {
+                if s.trim().is_empty() {
+                    bail!(
+                        "队伍 {} 的 script_skeleton 不得为空串（无剧本请省略该字段）",
+                        t.id
+                    );
+                }
+            }
         }
         if self.opponents.len() < 6 {
             bail!(
@@ -2492,6 +2515,7 @@ mod tests {
             source: Some("corpus".into()),
             note: None,
             resonance_magic: None,
+            script_skeleton: None,
             pets: vec![pet],
         }
     }

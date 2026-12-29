@@ -34,10 +34,11 @@
 //! 由调用方从 seed 数据解析）；缺映射的 ref 记 `skill_ref_unresolved` 跳过，
 //! **禁猜**（L1-019）。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::team_plan::{PlanPriorAction, PlanPriorHint};
 use crate::perception::intent::{
     action_bucket, ActionBucket, LibraryEntry, MinedLibrary, ObservedAction, SkillBucketTable,
     StepActionRef, BUCKET_COUNT,
@@ -1493,6 +1494,136 @@ impl GamescriptAgent {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// S2 首片：gamescript 骨架 → 根层计划先验提示（只作搜索软偏置，不写真值/不限制合法动作）
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// 解析 seed 技能表 JSON（`skills.json`）为「协议 id → 技能名」映射（L1-019 单源）。
+///
+/// 引擎内技能身份 `BattleSkillSpec.id` 取技能名（seed 构建路径），而骨架 `skill.ref`
+/// 是协议 id；先验匹配前必须经本映射归一，未命中映射保留原始 id 并在 warnings 留痕。
+pub fn skill_name_map_from_json(bytes: &[u8]) -> Result<HashMap<u64, String>, String> {
+    let v: serde_json::Value =
+        serde_json::from_slice(bytes).map_err(|e| format!("skills.json 解析失败: {e}"))?;
+    let arr = v
+        .get("skills")
+        .and_then(|x| x.as_array())
+        .ok_or_else(|| "skills.json 缺 skills 数组".to_string())?;
+    let mut out = HashMap::new();
+    for s in arr {
+        let (Some(id), Some(name)) = (
+            s.get("id").and_then(|x| x.as_u64()),
+            s.get("name").and_then(|x| x.as_str()),
+        ) else {
+            continue;
+        };
+        out.insert(id, name.to_string());
+    }
+    Ok(out)
+}
+
+/// 把 gamescript 骨架投影为根层计划先验提示（S2 剧本先验首片）。
+///
+/// 当前实现口径（静态骨架动作词表）：
+/// - 遍历骨架全部步骤（含 `routes` 并列做法），收集 `skill` / `switch_in` 可映射动作并去重；
+/// - `skill.ref` 经 `skill_names`（协议 id → 引擎技能名）归一为 `ref_id`，未命中保留原始
+///   协议 id 并记 `skill_ref_unmapped:<id>`（显式，不静默猜测）；
+/// - `item`（进化之力族）无根层动作映射，记 `item_action_unmapped:<step>:<branch>:<item>`；
+/// - 无任何可映射动作 ⇒ 返回空 actions + `no_prior_actions`（调用方按无先验继续）。
+///
+/// 只用于根层软偏置（`MctsAgent` 计划先验通道，不写 Q/visits、不限制合法动作）；
+/// 当前不做步推进（不依赖对局事件流），后续批次再按观测动作推进到当前步。
+pub fn skeleton_plan_prior_hint(
+    skeleton: &AuthoredSkeletonEntry,
+    skill_names: &HashMap<u64, String>,
+) -> PlanPriorHint {
+    let mut actions: Vec<PlanPriorAction> = Vec::new();
+    let mut seen: HashSet<(String, String)> = HashSet::new();
+    let mut warnings: Vec<String> = Vec::new();
+    for (step_idx, step) in skeleton.steps.iter().enumerate() {
+        collect_skeleton_prior_actions(
+            &step.actions,
+            step_idx,
+            "main",
+            skill_names,
+            &mut actions,
+            &mut seen,
+            &mut warnings,
+        );
+        for (ridx, route) in step.routes.iter().enumerate() {
+            collect_skeleton_prior_actions(
+                &route.actions,
+                step_idx,
+                &format!("r{ridx}"),
+                skill_names,
+                &mut actions,
+                &mut seen,
+                &mut warnings,
+            );
+        }
+    }
+    if actions.is_empty() {
+        warnings.push("no_prior_actions".to_string());
+    }
+    PlanPriorHint {
+        step_index: 1,
+        goal: skeleton.id.clone(),
+        actions,
+        warnings,
+    }
+}
+
+fn collect_skeleton_prior_actions(
+    actions: &[AuthoredAction],
+    step_idx: usize,
+    branch: &str,
+    skill_names: &HashMap<u64, String>,
+    out: &mut Vec<PlanPriorAction>,
+    seen: &mut HashSet<(String, String)>,
+    warnings: &mut Vec<String>,
+) {
+    for action in actions {
+        match action {
+            AuthoredAction::Skill { skill_ref } => {
+                let mapped = skill_names.get(skill_ref).cloned();
+                let ref_id = mapped
+                    .clone()
+                    .unwrap_or_else(|| skill_ref.to_string());
+                if mapped.is_none() {
+                    let w = format!("skill_ref_unmapped:{skill_ref}");
+                    if !warnings.contains(&w) {
+                        warnings.push(w);
+                    }
+                }
+                let key = ("skill".to_string(), ref_id.clone());
+                if seen.insert(key) {
+                    out.push(PlanPriorAction {
+                        kind: "skill".to_string(),
+                        ref_id: Some(ref_id.clone()),
+                        label: format!("技能「{}」", mapped.unwrap_or(ref_id)),
+                    });
+                }
+            }
+            AuthoredAction::SwitchIn => {
+                let key = ("switch_in".to_string(), String::new());
+                if seen.insert(key) {
+                    out.push(PlanPriorAction {
+                        kind: "switch_in".to_string(),
+                        ref_id: None,
+                        label: "换上".to_string(),
+                    });
+                }
+            }
+            AuthoredAction::Item { item } => {
+                let w = format!("item_action_unmapped:{}:{branch}:{item}", step_idx + 1);
+                if !warnings.contains(&w) {
+                    warnings.push(w);
+                }
+            }
+        }
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // 测试（合成事件源；parser 判定覆盖在 battle-core gamescript.rs）
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -2549,5 +2680,92 @@ mod tests {
         assert!(skeleton_from_mined_entry(&lib.entries[0], 0, 9).is_err());
     }
 
+    /// S2 剧本先验首片：骨架全步可映射动作去重投影为 PlanPriorHint；skill ref 经
+    /// 协议 id→技能名归一；item / 未映射 ref 显式 warning，不静默猜测。
+    #[test]
+    fn skeleton_plan_prior_hint_maps_actions_and_warns_explicitly() {
+        let skeleton: AuthoredSkeletonEntry = serde_json::from_value(json!({
+            "id": "test_snow_v1",
+            "name": "测试骨架",
+            "provenance": "authored",
+            "vocab_version": "v",
+            "fingerprint": [],
+            "steps": [
+                {
+                    "goal": "setup",
+                    "actions": [
+                        {"type": "item", "ref": "进化之力"},
+                        {"type": "skill", "ref": 7090370}
+                    ]
+                },
+                {
+                    "goal": "pivot",
+                    "actions": [{"type": "switch_in"}]
+                },
+                {
+                    "goal": "sweep",
+                    "actions": [
+                        {"type": "skill", "ref": 7090110},
+                        {"type": "skill", "ref": 7090370}
+                    ],
+                    "routes": [
+                        {"actions": [{"type": "skill", "ref": 9999999}]}
+                    ]
+                }
+            ]
+        }))
+        .expect("骨架 JSON 反序列化");
+        let mut names = HashMap::new();
+        names.insert(7090370u64, "冬至".to_string());
+        names.insert(7090110u64, "暴风雪".to_string());
+        let hint = skeleton_plan_prior_hint(&skeleton, &names);
+        assert_eq!(hint.step_index, 1);
+        assert_eq!(hint.goal, "test_snow_v1");
+        let skills: Vec<String> = hint
+            .actions
+            .iter()
+            .filter(|a| a.kind == "skill")
+            .filter_map(|a| a.ref_id.clone())
+            .collect();
+        assert_eq!(skills, vec!["冬至", "暴风雪", "9999999"]);
+        assert_eq!(
+            hint.actions.iter().filter(|a| a.kind == "switch_in").count(),
+            1,
+            "switch_in 去重为一条"
+        );
+        assert!(
+            hint.warnings.iter().any(|w| w.contains("item_action_unmapped")),
+            "item 无根层映射须显式留痕: {:?}",
+            hint.warnings
+        );
+        assert!(
+            hint.warnings.iter().any(|w| w == "skill_ref_unmapped:9999999"),
+            "未映射协议 id 须显式留痕: {:?}",
+            hint.warnings
+        );
+
+        // 空骨架 ⇒ 空 actions + no_prior_actions（调用方按无先验继续）
+        let empty: AuthoredSkeletonEntry = serde_json::from_value(json!({
+            "id": "empty",
+            "name": "空",
+            "provenance": "authored",
+            "vocab_version": "v",
+            "fingerprint": [],
+            "steps": []
+        }))
+        .unwrap();
+        let empty_hint = skeleton_plan_prior_hint(&empty, &names);
+        assert!(empty_hint.actions.is_empty());
+        assert!(empty_hint.warnings.iter().any(|w| w == "no_prior_actions"));
+
+        // skills.json 解析（协议 id → 技能名）
+        let map = skill_name_map_from_json(
+            r#"{"skills":[{"id":7090370,"name":"冬至"},{"bad":1}]}"#.as_bytes(),
+        )
+        .expect("合法 skills.json");
+        assert_eq!(map.get(&7090370).map(String::as_str), Some("冬至"));
+        assert_eq!(map.len(), 1);
+        assert!(skill_name_map_from_json(r#"{"nope":[]}"#.as_bytes()).is_err());
+    }
 }
 

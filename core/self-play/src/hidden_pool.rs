@@ -2811,6 +2811,7 @@ mod tests {
             source: Some("hand".into()),
             note: None,
             resonance_magic: None,
+            script_skeleton: None,
             pets,
         };
         let mk = |id: &str, kind: &str, extra: Option<(&str, &str)>| AgentDef {
