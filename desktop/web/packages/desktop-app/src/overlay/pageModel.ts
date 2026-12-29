@@ -632,6 +632,13 @@ export interface SpeedRow {
    */
   myFainted?: boolean;
   enemyFainted?: boolean;
+  /**
+   * RM-UI-030：协议形态名（我方/敌方各自随行；速度线页头像先走
+   * `petHeadUrlByPetNameForm(物种名, 形态名)` 精确解析，缺省回落名字链）。
+   * 配对行同时含我/敌两侧 ⇒ 分侧字段，避免一侧形态串到另一侧。
+   */
+  myForm?: string;
+  enemyForm?: string;
 }
 
 export interface SpeedPageModel {

@@ -451,6 +451,26 @@ function protocolLineupFor(side: 'my' | 'enemy'): { names: string[]; forms: stri
   return { names: getProtocolLineupNames(side), forms: getProtocolLineupForms(side) };
 }
 
+/**
+ * RM-UI-030：宠的协议形态名（名单形态按身份匹配；唯一命中才返回，不猜）。
+ *
+ * 多形态家族（如乌拉塔 极昼/极夜）按名字串查头像会落进索引字典序 tie-break 选错形态；
+ * 协议形态名随速度点/推断页 DTO 透传，渲染端走 `petHeadUrlByPetNameForm(物种名, 形态名)`。
+ * 名单同侧重名（同名多形态）时身份命中不唯一 ⇒ 返回空串，由消费端回落既有名字链。
+ */
+function protocolFormForPetName(side: 'my' | 'enemy', petName: string): string {
+  const names = getProtocolLineupNames(side);
+  const forms = getProtocolLineupForms(side);
+  let hit = -1;
+  for (let i = 0; i < names.length && i < forms.length; i += 1) {
+    if (names[i] && samePetIdentity(names[i], petName)) {
+      if (hit >= 0) return '';
+      hit = i;
+    }
+  }
+  return hit >= 0 ? forms[hit] ?? '' : '';
+}
+
 /** 名字归一（去空白/形态括号后缀；引擎名 ↔ 协议名单名互校用）。 */
 function bareName(n: string): string {
   return n.replace(/[（(].*?[)）]$/, '').replace(/\s+/g, '').trim();
@@ -1196,6 +1216,13 @@ export interface OverlaySpeedRow {
   enemyTheoryMaxEffective?: number;
   enemyObsMinEffective?: number;
   enemyObsMaxEffective?: number;
+  /**
+   * RM-UI-030：协议形态名（我方/敌方各自随行透传；速度线页头像先走
+   * `petHeadUrlByPetNameForm(物种名, 形态名)` 精确解析，缺省回落名字链）。
+   * 配对行同时含我/敌两侧，单字段无法区分 ⇒ 分侧字段。
+   */
+  myForm?: string;
+  enemyForm?: string;
 }
 
 export interface OverlaySpeedPage {
@@ -1561,6 +1588,8 @@ export interface OverlaySpeedPoint {
    * `belief` = 先手观测收窄后的区间。只用于来源标注，不改数值（L1-019）。
    */
   speedSource?: 'exact' | 'dex' | 'belief';
+  /** RM-UI-030：协议形态名（速度线/推断页头像精确形态用；缺省 = 未知，回落名字链）。 */
+  form?: string;
 }
 
 /** 浮窗③静态信息 */
@@ -5711,6 +5740,9 @@ function buildSpeedPage(snap: BattleSnapshot): OverlaySpeedPage | null {
     const myName = m?.name || myPets[i]?.name || '';
     const enemyName = e?.name || enemyPets[i]?.name || '';
     if (!myName && !enemyName) continue;
+    // RM-UI-030：协议形态名（速度线页头像精确形态用）。
+    const myForm = myName ? protocolFormForPetName('my', myName) : '';
+    const enemyForm = enemyName ? protocolFormForPetName('enemy', enemyName) : '';
     const mySpeed = (m?.speed ?? myPets[i]?.stats?.speed ?? 0) > 0 ? (m?.speed ?? myPets[i]?.stats?.speed ?? 0) : null;
     const theoryMin = e?.theory_min ?? 0;
     const theoryMax = e?.theory_max ?? 0;
@@ -5749,6 +5781,8 @@ function buildSpeedPage(snap: BattleSnapshot): OverlaySpeedPage | null {
       enemyIdx: rosterSlotOf(enemyRosterNames, enemyName, i),
       myName,
       enemyName,
+      ...(myForm ? { myForm } : {}),
+      ...(enemyForm ? { enemyForm } : {}),
       mySpeed,
       enemyTheoryMin: theoryMin,
       enemyTheoryMax: theoryMax,
@@ -6392,6 +6426,8 @@ export function snapshotToMirrorJson(snap: BattleSnapshot, cause: PreviewCause =
       const placeholder = !p.name || p.name.startsWith('未知精灵');
       const nm = placeholder ? (lineupNames[i] ?? p.name ?? '') : p.name;
       if (!nm) return;
+      // RM-UI-030：协议形态名随速度点透传（头像精确形态用；缺省 = 未知）。
+      const form = protocolFormForPetName(isEnemy ? 'enemy' : 'my', nm);
       if (isEnemy) {
         // 旧实现先看 `p.stats.speed > 0` 判 exact——敌我引擎播种后该值恒 >0（只是先验
         // 满个体/播种配置），导致速度线永不吃信念/观测收窄，且与速度线页双来源。
@@ -6401,7 +6437,7 @@ export function snapshotToMirrorJson(snap: BattleSnapshot, cause: PreviewCause =
           const exact = beliefRange.min === beliefRange.max;
           speedLine.push(
             exact
-              ? { name: nm, speed: beliefRange.min, isEnemy, speedSource: 'belief' }
+              ? { name: nm, speed: beliefRange.min, isEnemy, speedSource: 'belief', ...(form ? { form } : {}) }
               : {
                   name: nm,
                   speed: 0,
@@ -6409,6 +6445,7 @@ export function snapshotToMirrorJson(snap: BattleSnapshot, cause: PreviewCause =
                   speedMin: beliefRange.min,
                   speedMax: beliefRange.max,
                   speedSource: 'belief',
+                  ...(form ? { form } : {}),
                 },
           );
           return;
@@ -6424,6 +6461,7 @@ export function snapshotToMirrorJson(snap: BattleSnapshot, cause: PreviewCause =
             speedMin: theoryMin,
             speedMax: theoryMax,
             speedSource: 'dex',
+            ...(form ? { form } : {}),
           });
           return;
         }
@@ -6431,22 +6469,38 @@ export function snapshotToMirrorJson(snap: BattleSnapshot, cause: PreviewCause =
         const fallback = speedRangeFor(nm);
         speedLine.push(
           fallback
-            ? { name: nm, speed: 0, isEnemy, speedMin: fallback.min, speedMax: fallback.max, speedSource: 'dex' }
-            : { name: nm, speed: 0, isEnemy },
+            ? {
+                name: nm,
+                speed: 0,
+                isEnemy,
+                speedMin: fallback.min,
+                speedMax: fallback.max,
+                speedSource: 'dex',
+                ...(form ? { form } : {}),
+              }
+            : { name: nm, speed: 0, isEnemy, ...(form ? { form } : {}) },
         );
         return;
       }
       const known = p.stats.speed;
       if (known > 0) {
-        speedLine.push({ name: nm, speed: known, isEnemy, speedSource: 'exact' });
+        speedLine.push({ name: nm, speed: known, isEnemy, speedSource: 'exact', ...(form ? { form } : {}) });
         return;
       }
       // 我方速度未知（引擎该侧无数据）⇒ 给图鉴种族值区间（用户口径：显区间比显 0 有用）
       const range = speedRangeFor(nm);
       speedLine.push(
         range
-          ? { name: nm, speed: 0, isEnemy, speedMin: range.min, speedMax: range.max, speedSource: 'dex' }
-          : { name: nm, speed: 0, isEnemy },
+          ? {
+              name: nm,
+              speed: 0,
+              isEnemy,
+              speedMin: range.min,
+              speedMax: range.max,
+              speedSource: 'dex',
+              ...(form ? { form } : {}),
+            }
+          : { name: nm, speed: 0, isEnemy, ...(form ? { form } : {}) },
       );
     });
     // V51 速度线补位（2026-09-28 用户症状 2「双方 12 只都有，部分精灵速度不呈现」）：
@@ -6454,14 +6508,23 @@ export function snapshotToMirrorJson(snap: BattleSnapshot, cause: PreviewCause =
     // 补齐——名字/槽序 = 0x3bc 协议真值，速度区间 = 种族值结构推算（V42e 同口径），
     // 引擎槽位到达后自然被上面的真值路径覆盖（渐进富化）。
     const engineCount = (side?.pets ?? []).length;
+    const lineupForms = protocolLineupFor(isEnemy ? 'enemy' : 'my').forms;
     for (let i = engineCount; i < lineupNames.length && i < 6; i += 1) {
       const nm = lineupNames[i];
       if (!nm) continue;
+      const form = lineupForms[i] ?? '';
       const range = speedRangeFor(nm);
       speedLine.push(
         range
-          ? { name: nm, speed: 0, isEnemy, speedMin: range.min, speedMax: range.max }
-          : { name: nm, speed: 0, isEnemy },
+          ? {
+              name: nm,
+              speed: 0,
+              isEnemy,
+              speedMin: range.min,
+              speedMax: range.max,
+              ...(form ? { form } : {}),
+            }
+          : { name: nm, speed: 0, isEnemy, ...(form ? { form } : {}) },
       );
     }
   }
@@ -7575,13 +7638,24 @@ export function pushProtocolOnlyBattleState(reason: string): void {
   const speedLine: OverlaySpeedPoint[] = [];
   for (const side of ['my', 'enemy'] as const) {
     const names = side === 'my' ? myNames : enemyNames;
-    for (const nm of names) {
+    const forms = getProtocolLineupForms(side);
+    for (let i = 0; i < names.length; i += 1) {
+      const nm = names[i];
       if (isProtocolPetDead(side, nm)) continue; // 阵亡不进速度线（协议终态；S1 视觉零权）
+      const form = forms[i] ?? '';
       const range = speedRangeFor(nm);
       speedLine.push(
         range
-          ? { name: nm, speed: 0, isEnemy: side === 'enemy', speedMin: range.min, speedMax: range.max, speedSource: 'dex' }
-          : { name: nm, speed: 0, isEnemy: side === 'enemy' },
+          ? {
+              name: nm,
+              speed: 0,
+              isEnemy: side === 'enemy',
+              speedMin: range.min,
+              speedMax: range.max,
+              speedSource: 'dex',
+              ...(form ? { form } : {}),
+            }
+          : { name: nm, speed: 0, isEnemy: side === 'enemy', ...(form ? { form } : {}) },
       );
     }
   }

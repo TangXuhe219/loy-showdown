@@ -25,6 +25,8 @@ export interface FishboneMyRow {
   bonus?: number;
   /** 2026-12-23 小修批：已阵亡（置灰沉底，不参与区间配对）。 */
   fainted?: boolean;
+  /** RM-UI-030：协议形态名（头像精确形态用；缺省 = 未知，回落名字链）。 */
+  form?: string;
   sortKey: number;
 }
 
@@ -45,6 +47,8 @@ export interface FishboneEnemyRow {
   traitBonusText?: string;
   /** 2026-12-23 小修批：已阵亡（置灰沉底，不参与区间配对）。 */
   fainted?: boolean;
+  /** RM-UI-030：协议形态名（头像精确形态用；缺省 = 未知，回落名字链）。 */
+  form?: string;
   sortKey: number;
 }
 
@@ -72,6 +76,7 @@ export function buildFishboneRows(rows: SpeedRow[], dreamland: boolean): Fishbon
         ...(r.myTraitName ? { traitName: r.myTraitName } : {}),
         ...(typeof r.mySpeedBonus === 'number' && r.mySpeedBonus !== 0 ? { bonus: r.mySpeedBonus } : {}),
         ...(r.myFainted ? { fainted: true } : {}),
+        ...(r.myForm ? { form: r.myForm } : {}),
         sortKey: eff ?? -1,
       });
     }
@@ -97,6 +102,7 @@ export function buildFishboneRows(rows: SpeedRow[], dreamland: boolean): Fishbon
         ...(r.enemyTraitName ? { traitName: r.enemyTraitName } : {}),
         ...(r.enemyTraitBonusText ? { traitBonusText: r.enemyTraitBonusText } : {}),
         ...(r.enemyFainted ? { fainted: true } : {}),
+        ...(r.enemyForm ? { form: r.enemyForm } : {}),
         sortKey: topV,
       });
     }
