@@ -35,6 +35,10 @@ const {
   loadPostBattleFeedbackState: loadState,
   setPostBattleDivergenceProvider,
   readPostBattleDivergenceTurns,
+  savePendingFeedback,
+  loadPendingFeedback,
+  clearPendingFeedback,
+  PENDING_TTL_MS,
 } = await import('../src/service/postBattleFeedback.ts');
 
 function makeBattle(turns: Array<{ turn: number; actions: Array<{ side: 'my' | 'enemy'; kind: string; text: string }> }>) {
@@ -158,4 +162,50 @@ test('实时分歧回合提供者：读取过滤 + 复位/异常回退空', () =
   assert.deepEqual(readPostBattleDivergenceTurns(), []);
   setPostBattleDivergenceProvider(null);
   assert.deepEqual(readPostBattleDivergenceTurns(), []);
+});
+
+/** 待答反馈用例共用的问题结构（最小合法 PostBattleFeedbackQuestion）。 */
+function makeQuestion(battleId = 'gb_1') {
+  return {
+    battleId,
+    source: 'record' as const,
+    turnStart: 6,
+    turnEnd: 7,
+    questionKey: 'post_battle_feedback_q_record_switch_range',
+    questionParams: { start: 6, end: 7, action: '换上·恶魔红钻' },
+    linkQuery: 'summary=1&turn=6',
+  };
+}
+
+test('待答反馈：存取回环 + 草稿覆盖 + 清除（2026-12-30 「回看记录后回不去」修复）', () => {
+  const q = makeQuestion();
+  // 接受问题时落 pending（空草稿）→ 输入草稿覆盖 → 读回一致
+  savePendingFeedback('u9', q, '');
+  savePendingFeedback('u9', q, '想先骗技能再反打');
+  const p = loadPendingFeedback('u9');
+  assert.ok(p);
+  assert.equal(p!.question.battleId, 'gb_1');
+  assert.equal(p!.question.turnStart, 6);
+  assert.equal(p!.answerDraft, '想先骗技能再反打');
+  assert.ok(p!.savedAt > 0);
+  // 提交成功/跳过 → 清除
+  clearPendingFeedback('u9');
+  assert.equal(loadPendingFeedback('u9'), null);
+});
+
+test('待答反馈：TTL 过期 → null 且顺手清除；损坏/缺字段 JSON → null', () => {
+  savePendingFeedback('u10', makeQuestion(), '');
+  assert.ok(loadPendingFeedback('u10'));
+  // TTL 内可读；超过 PENDING_TTL_MS 后不再恢复，且存储条目被顺手清掉
+  assert.ok(loadPendingFeedback('u10', Date.now() + PENDING_TTL_MS - 1000));
+  assert.equal(loadPendingFeedback('u10', Date.now() + PENDING_TTL_MS + 1), null);
+  assert.equal(loadPendingFeedback('u10'), null);
+  // 损坏 JSON → null + 清除
+  store.set('loy.post_battle_feedback_pending.v1:u11', '{not json');
+  assert.equal(loadPendingFeedback('u11'), null);
+  assert.equal(store.has('loy.post_battle_feedback_pending.v1:u11'), false);
+  // 结构坏（缺 question）→ null + 清除
+  store.set('loy.post_battle_feedback_pending.v1:u12', JSON.stringify({ answerDraft: 'x', savedAt: Date.now() }));
+  assert.equal(loadPendingFeedback('u12'), null);
+  assert.equal(store.has('loy.post_battle_feedback_pending.v1:u12'), false);
 });

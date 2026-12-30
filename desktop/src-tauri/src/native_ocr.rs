@@ -99,16 +99,47 @@ pub(crate) fn ort_environment() -> Result<ort::environment::Environment, String>
     .clone()
 }
 
+/// OCR 推理 intra-op 线程上限（默认 `min(2, 物理核数)`）。
+///
+/// 背景（2026-12-30 音频卡顿缓解①；实机 2026-12-29 用户反馈「开助手时后台音乐出
+/// 噪音/卡顿」）：ORT 默认 intra-op 线程 = 物理核数**且自旋等待**，每轮识别突发把全部
+/// 核打满 ⇒ 音频缓冲欠载（尤其蓝牙耳机）。限 2 线程 + 关自旋（见
+/// [`apply_ocr_session_config`]），识别延迟略增（交互场景可接受），系统/音频保留核心。
+/// `LOY_OCR_INTRA_THREADS` 可覆盖（音频排查 A/B 用：设 1/2/4 对比；非法值静默走默认）。
+pub(crate) fn ocr_intra_threads() -> usize {
+    let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+    let default = 2.min(cores);
+    match std::env::var("LOY_OCR_INTRA_THREADS") {
+        Ok(s) => s.trim().parse::<usize>().ok().filter(|n| *n >= 1).unwrap_or(default),
+        Err(_) => default,
+    }
+}
+
+/// 给 OCR Session builder 套上线程与自旋配置（det/rec 共用；必须在 `commit_from_file` 前调用）。
+/// 自旋关闭用 ORT 会话配置键 `session.intra_op.allow_spinning = "0"`（ORT 侧按 `"1"` 解析真值，
+/// `"0"` 即禁忙等）。
+pub(crate) fn apply_ocr_session_config(
+    builder: ort::session::builder::SessionBuilder,
+) -> Result<ort::session::builder::SessionBuilder, String> {
+    builder
+        .with_intra_threads(ocr_intra_threads())
+        .map_err(|e| format!("设置 OCR 推理线程数失败: {e}"))?
+        .with_config_entry("session.intra_op.allow_spinning", "0")
+        .map_err(|e| format!("关闭 OCR 推理自旋失败: {e}"))
+}
+
 impl RecEngine {
     /// 加载模型：构造 `ort` 会话 + 从模型元数据读字符字典（实测初始化约 0.16s）。
     fn new(model_path: &Path) -> Result<Self, String> {
         let env = ort_environment()?;
-        let session = ort::session::Session::builder(&env)
-            .map_err(|e| format!("初始化 ONNX Runtime 失败: {e}"))?
-            .commit_from_file(model_path)
-            .map_err(|e| {
-                format!("加载 OCR 模型失败（{}）: {e}", model_path.display())
-            })?;
+        let session = apply_ocr_session_config(
+            ort::session::Session::builder(&env).map_err(|e| format!("初始化 ONNX Runtime 失败: {e}"))?,
+        )
+        .map_err(|e| format!("OCR 推理会话配置失败: {e}"))?
+        .commit_from_file(model_path)
+        .map_err(|e| {
+            format!("加载 OCR 模型失败（{}）: {e}", model_path.display())
+        })?;
         // 注意：`metadata()` 借用 session，必须在块作用域内把字典拷成拥有所有权的字符串，
         // 否则 session 无法移动进 RecEngine（借用检查 E0505）。
         let mut dict: Vec<String> = {

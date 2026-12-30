@@ -180,6 +180,95 @@ export function resetPostBattleFeedbackState(accountId: string): void {
   }
 }
 
+// ── 待答反馈持久化（2026-12-30 · 「回看记录后回不去」修复）──
+//
+// 背景（实机 2026-12-29 用户反馈）：问题阶段点「回看这局第 N 回合的记录」跳详情页后，
+// 弹窗随导航销毁，且频率门在展示时已写 +7 天 ⇒ 用户看完回放再也无法作答。
+// 本节把「已接受、未答完」的问题持久化：详情页答题卡与全局恢复弹窗共用同一份 pending。
+// 语义不变式：**恢复 pending 不检查 isFeedbackPromptEligible**（同一次提问的续答，
+// 不是新邀请）；noteFeedbackPromptShown 的 7 天兜底语义不变，只管新邀请。
+
+export interface PostBattleFeedbackPending {
+  question: PostBattleFeedbackQuestion;
+  /** 用户已输入未提交的回答草稿（回看跳转/恢复时保留） */
+  answerDraft: string;
+  /** 最近一次写入时间（ms；TTL 过期即作废） */
+  savedAt: number;
+}
+
+const PENDING_STORAGE_PREFIX = 'loy.post_battle_feedback_pending.v1:';
+/** 待答反馈有效期：超过后不再恢复（不影响频率状态；下次新邀请仍按原频率门走） */
+export const PENDING_TTL_MS = 72 * 60 * 60 * 1000;
+
+function pendingStorageKey(accountId: string): string {
+  return `${PENDING_STORAGE_PREFIX}${accountId}`;
+}
+
+function sanitizePending(raw: unknown): PostBattleFeedbackPending | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const o = raw as Partial<PostBattleFeedbackPending>;
+  const q = o.question;
+  if (!q || typeof q.battleId !== 'string' || typeof q.questionKey !== 'string' || typeof q.turnStart !== 'number') {
+    return null;
+  }
+  return {
+    question: q as PostBattleFeedbackQuestion,
+    answerDraft: typeof o.answerDraft === 'string' ? o.answerDraft : '',
+    savedAt: typeof o.savedAt === 'number' && o.savedAt > 0 ? o.savedAt : Date.now(),
+  };
+}
+
+/** 写入待答反馈（接受问题时 / 回看跳转时调用；存储失败静默 = 仅本次会话内可续答，不阻塞）。 */
+export function savePendingFeedback(
+  accountId: string,
+  question: PostBattleFeedbackQuestion,
+  answerDraft: string,
+): void {
+  try {
+    const rec: PostBattleFeedbackPending = { question, answerDraft, savedAt: Date.now() };
+    localStorage.setItem(pendingStorageKey(accountId), JSON.stringify(rec));
+  } catch {
+    /* 存储不可用：仅当次会话内行为，不阻塞 */
+  }
+}
+
+/** 读取未过期待答反馈；缺失/损坏/TTL 过期 → null（过期与损坏顺手清除，不留脏数据）。 */
+export function loadPendingFeedback(accountId: string, now: number = Date.now()): PostBattleFeedbackPending | null {
+  let raw: string | null = null;
+  try {
+    raw = localStorage.getItem(pendingStorageKey(accountId));
+  } catch {
+    return null;
+  }
+  if (!raw) return null;
+  let parsed: unknown = null;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    clearPendingFeedback(accountId);
+    return null;
+  }
+  const pending = sanitizePending(parsed);
+  if (!pending) {
+    clearPendingFeedback(accountId);
+    return null;
+  }
+  if (now - pending.savedAt > PENDING_TTL_MS) {
+    clearPendingFeedback(accountId);
+    return null;
+  }
+  return pending;
+}
+
+/** 清除待答反馈（提交成功 / 跳过 / 作废时调用）。 */
+export function clearPendingFeedback(accountId: string): void {
+  try {
+    localStorage.removeItem(pendingStorageKey(accountId));
+  } catch {
+    /* ignore */
+  }
+}
+
 function switchActionsOfTurn(battle: BattleRecord, turnNo: number): string[] {
   const t = battle.turns?.find((x) => x.turn === turnNo);
   if (!t?.structuredActions) return [];

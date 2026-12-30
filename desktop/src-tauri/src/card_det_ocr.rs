@@ -92,10 +92,12 @@ fn ensure_engine() -> Result<(), String> {
         .clone()
         .ok_or_else(|| "det 模型路径未注入".to_string())?;
     let env = crate::native_ocr::ort_environment()?;
-    let session = ort::session::Session::builder(&env)
-        .map_err(|e| format!("初始化 ONNX Runtime 失败: {e}"))?
-        .commit_from_file(&path)
-        .map_err(|e| format!("加载 det 模型失败（{}）: {e}", path.display()))?;
+    let session = crate::native_ocr::apply_ocr_session_config(
+        ort::session::Session::builder(&env).map_err(|e| format!("初始化 ONNX Runtime 失败: {e}"))?,
+    )
+    .map_err(|e| format!("OCR 推理会话配置失败: {e}"))?
+    .commit_from_file(&path)
+    .map_err(|e| format!("加载 det 模型失败（{}）: {e}", path.display()))?;
     let input_name = session
         .inputs()
         .first()

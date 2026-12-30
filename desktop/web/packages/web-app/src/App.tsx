@@ -160,6 +160,8 @@ import BattleSummaryHost from './components/battle/BattleSummaryHost';
 import PrivacyPolicyReconsentGate from './components/legal/PrivacyPolicyReconsentGate';
 // 2026-12-25：对局结束后的轻量反馈抽样（立即邀请 + 后台预生成问题 + 动态频率）
 import PostBattleFeedbackHost from './components/battle/PostBattleFeedbackHost';
+// 2026-12-30：详情页答题卡（回看记录后可边看回放边答；与 Host 恢复弹窗 pathname 互补）
+import PostBattleFeedbackAnswerCard from './components/battle/PostBattleFeedbackAnswerCard';
 import TraitQuizDialog from './components/TraitQuizDialog';
 // ADR-079：开发进度公告弹窗（悬浮助手开发中公示；管理端公告打「开发进度」标签即弹，可关闭）
 import DevProgressPopup from './components/DevProgressPopup';
@@ -876,6 +878,7 @@ export default function App() {
       <BattleSummaryHost />
       <PrivacyPolicyReconsentGate />
       <PostBattleFeedbackHost />
+      <PostBattleFeedbackAnswerCard />
       {/* ADR-075：每日特性快评弹窗（登录态自管拉取，当日未答才弹；内部会话级幂等） */}
       <TraitQuizDialog />
       {/* ADR-079：开发进度公告弹窗（公开端自管拉取，命中「开发进度」标签且未关闭过才弹）。
