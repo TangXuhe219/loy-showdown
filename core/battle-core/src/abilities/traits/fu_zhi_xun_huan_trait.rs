@@ -15,7 +15,7 @@ impl Trait for FuZhiXunHuanTrait {
             return;
         }
         let heal = (ctx.get_max_hp(side_idx) as f64
-            * Self::HEAL_RATIO_PER_ENERGY
+            * ctx.battle_rules().param_f64(148, Self::HEAL_RATIO_PER_ENERGY)
             * amount as f64)
             .floor() as i32;
         if heal <= 0 {

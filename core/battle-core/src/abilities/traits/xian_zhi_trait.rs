@@ -9,7 +9,8 @@ use crate::models::pet_battle_state::PetBattleState;
 /// - 速度 +50：固定值通道（[PetBattleState::effective_stats] 的 `trait_speed_flat`：
 ///   `预警`/`先知`/`哨兵` 每层 +50）；
 /// - 双攻 +50%：百分比通道 [Trait::get_conditional_stat_bonus] 的 `attack`。
-pub struct XianZhiTrait;
+pub struct XianZhiTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub XianZhiTrait);
 
 impl XianZhiTrait {
     /// traitBuffs 中存储层数的 key。
@@ -19,12 +20,13 @@ impl XianZhiTrait {
 }
 
 impl Trait for XianZhiTrait {
+    crate::balance::bind_handler!();
     fn on_turn_start(&self, ctx: &mut dyn EffectContext, side_idx: usize) {
         if ctx.would_incoming_damage_defeat(side_idx) {
             // The shared glyph reaches at least three stacks in BV1bJXUBEEHV p5.
             // add_trait_buff replaces the stored count; no confirmed game cap.
             let previous = ctx.get_trait_buff_stacks(side_idx, Self::BUFF_KEY);
-            ctx.add_trait_buff(side_idx, Self::BUFF_KEY, previous.saturating_add(1));
+            ctx.add_trait_buff(side_idx, Self::BUFF_KEY, previous.saturating_add(ctx.battle_rules().param_i32(563, 1)));
         }
     }
 
@@ -34,6 +36,6 @@ impl Trait for XianZhiTrait {
             return 0.0;
         }
         let stacks = pet.trait_buffs.get(Self::BUFF_KEY).copied().unwrap_or(0).max(0);
-        stacks as f64 * Self::BONUS_PER_STACK
+        stacks as f64 * self.bound_rules().param_f64(227, Self::BONUS_PER_STACK)
     }
 }

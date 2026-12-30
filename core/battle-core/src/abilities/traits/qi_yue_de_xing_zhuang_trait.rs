@@ -39,14 +39,14 @@ const VAMPIRISM_KEY: &str = "契约的形状-暗星球";
 
 impl QiYueDeXingZhuangTrait {
     /// 攻防速百分比（普通/高级/国王球；halved 减半）。
-    fn attack_defense_speed_pct(key: &str, halved: bool) -> Option<f64> {
+    fn attack_defense_speed_pct(rules: &crate::balance::BattleRules, key: &str, halved: bool) -> Option<f64> {
         let base = match key {
-            "普通球" => 0.05,
-            "高级球" => 0.10,
-            "国王球" => 0.15,
+            "普通球" => rules.param_f64(241, 0.05),
+            "高级球" => rules.param_f64(242, 0.10),
+            "国王球" => rules.param_f64(243, 0.15),
             _ => return None,
         };
-        Some(if halved { base / 2.0 } else { base })
+        Some(if halved { base / rules.param_f64(244, 2.0) } else { base })
     }
 
     /// 棱镜球随机选球（确定性伪随机，CORR-BATTLE-001；调用点传入站点种子）。
@@ -115,13 +115,20 @@ impl QiYueDeXingZhuangTrait {
             return;
         }
 
+        // Only scale units that the upstream handler halves. The attack and
+        // defense buffs for Photo, Transform and Bellicose keep their full stacks. The
+        // healing fraction is scaled before HP rounding, not after it.
+        let divisor = if halved { ctx.battle_rules().param_f64(244, 2.0) } else { 1.0 };
+        let scaled = |value: i32| (f64::from(value) / divisor) as i32;
+        let unit = ctx.battle_rules().param_f64(177, 0.10);
+        let stat = |stages: i32| (unit * f64::from(stages) * 100.0).round() as i64;
         let halved_suffix = if halved { HALVED_SUFFIX } else { "" };
         match ball {
             BallType::Normal | BallType::Advanced | BallType::King => {
                 // 攻防速复合增益（特性增益通道，key 编码球名 + 可选 -halved）
                 let key = format!("{KEY_PREFIX}{}{halved_suffix}", ball.label());
                 ctx.add_trait_buff(side_idx, &key, 1);
-                let pct = Self::attack_defense_speed_pct(ball.label(), halved)
+                let pct = Self::attack_defense_speed_pct(ctx.battle_rules(), ball.label(), halved)
                     .unwrap_or(0.05)
                     * 100.0;
                 ctx.add_log(format!(
@@ -130,137 +137,76 @@ impl QiYueDeXingZhuangTrait {
                 ));
             }
             BallType::Beautiful => {
-                // 自身技能威力 +20（halved +10）；对手双攻 -30%（halved -10%）
-                ctx.add_trait_buff(side_idx, POWER_FLAT_KEY, if halved { 10 } else { 20 });
-                let stacks = if halved { -1 } else { -3 };
-                ctx.apply_buff(opp_idx, "attack", stacks);
-                ctx.apply_buff(opp_idx, "magicAttack", stacks);
-                ctx.add_log(format!(
-                    "  [契约的形状-美妙球] {pet_name} 入场，自身技能威力 +{}，{opponent_name} 双攻 -{}%",
-                    if halved { 10 } else { 20 },
-                    if halved { 10 } else { 30 },
-                ));
+                let power = scaled(ctx.battle_rules().param_i32(242, 20));
+                let loss = scaled(ctx.battle_rules().param_i32(243, 3));
+                if power > 0 { ctx.add_trait_buff(side_idx, POWER_FLAT_KEY, power); }
+                if loss > 0 {
+                    ctx.apply_buff(opp_idx, "attack", -loss);
+                    ctx.apply_buff(opp_idx, "magicAttack", -loss);
+                }
+                ctx.add_log(format!("  [契约的形状-美妙球] {pet_name} 入场，自身技能威力 +{power}，{opponent_name} 双攻 -{}%", stat(loss)));
             }
             BallType::Thermo => {
-                // 对手 4 层灼烧 + 1 层冻结（halved：2 + 0）
-                let burn = if halved { 4 / 2 } else { 4 };
-                let freeze = if halved { 1 / 2 } else { 1 };
-                if burn > 0 {
-                    ctx.add_status(opp_idx, StatusType::Burn, burn);
-                }
-                if freeze > 0 {
-                    ctx.add_status(opp_idx, StatusType::Freeze, freeze);
-                }
-                ctx.add_log(format!(
-                    "  [契约的形状-调温球] {pet_name} 入场，{opponent_name} 获得 {burn} 层灼烧{}",
-                    if freeze > 0 { format!(" + {freeze} 层冻结") } else { String::new() },
-                ));
+                let burn = scaled(ctx.battle_rules().param_i32(244, 4));
+                let freeze = scaled(ctx.battle_rules().param_i32(462, 1));
+                if burn > 0 { ctx.add_status(opp_idx, StatusType::Burn, burn); }
+                if freeze > 0 { ctx.add_status(opp_idx, StatusType::Freeze, freeze); }
+                ctx.add_log(format!("  [契约的形状-调温球] {pet_name} 入场，{opponent_name} 获得 {burn} 层灼烧 + {freeze} 层冻结"));
             }
             BallType::Photo => {
-                // 魔攻 +40%（halved +20%）；恢复 10% 最大生命（halved 5%，向下取整）
-                // 2026-09-15 按 Bwiki nrc 原文修正：原实现为 9%/4.5%，nrc 为"自身回复生命10%"。
-                ctx.apply_buff(side_idx, "magicAttack", 4);
-                let heal_amount = if halved {
-                    (ctx.get_max_hp(side_idx) as f64 * 0.05).floor() as i32
-                } else {
-                    (ctx.get_max_hp(side_idx) as f64 * 0.10).floor() as i32
-                };
-                if heal_amount > 0 {
-                    ctx.heal(side_idx, heal_amount);
-                    ctx.add_log(format!(
-                        "  [契约的形状-光合球] {pet_name} 入场，魔攻 +{}%，回复 {heal_amount} HP",
-                        if halved { 20 } else { 40 },
-                    ));
-                } else {
-                    ctx.add_log(format!(
-                        "  [契约的形状-光合球] {pet_name} 入场，魔攻 +{}%（回复量向下取整为 0）",
-                        if halved { 20 } else { 40 },
-                    ));
-                }
+                let attack = ctx.battle_rules().param_i32(246, 4);
+                if attack > 0 { ctx.apply_buff(side_idx, "magicAttack", attack); }
+                let heal = (ctx.get_max_hp(side_idx) as f64 * (ctx.battle_rules().param_f64(65, 0.10) / divisor)).floor() as i32;
+                if heal > 0 { ctx.heal(side_idx, heal); }
+                ctx.add_log(format!("  [契约的形状-光合球] {pet_name} 入场，魔攻 +{}%，回复 {heal} HP", stat(attack)));
             }
             BallType::Net => {
-                // 全技能能耗 -1 + 连击 +1（halved：1/2=0，无效果）
-                if !halved {
-                    ctx.add_trait_buff(side_idx, "costReduction", 1);
-                    ctx.add_trait_buff(side_idx, "hitCount", 1);
-                    ctx.add_log(format!(
-                        "  [契约的形状-网兜球] {pet_name} 入场，全技能能耗 -1，连击技能 +1 连击"
-                    ));
-                } else {
-                    ctx.add_log(format!(
-                        "  [契约的形状-网兜球·减半] {pet_name} 入场，能耗 -0、连击 +0（1 减半向下取整为 0，无效果）"
-                    ));
-                }
+                let cost = scaled(ctx.battle_rules().param_i32(461, 1));
+                let hits = scaled(ctx.battle_rules().param_i32(463, 1));
+                if cost > 0 { ctx.add_trait_buff(side_idx, "costReduction", cost); }
+                if hits > 0 { ctx.add_trait_buff(side_idx, "hitCount", hits); }
+                ctx.add_log(format!("  [契约的形状-网兜球{halved_suffix}] {pet_name} 入场，全技能能耗 -{cost}，连击技能 +{hits} 连击"));
             }
             BallType::Insulated => {
-                // 自身速度 +50 固定值（halved +25）；对手 1 层中毒（halved 0）
-                ctx.add_trait_buff(side_idx, SPEED_FLAT_KEY, if halved { 25 } else { 50 });
-                let poison = if halved { 0 } else { 1 };
-                if poison > 0 {
-                    ctx.add_status(opp_idx, StatusType::Poison, poison);
-                }
-                ctx.add_log(format!(
-                    "  [契约的形状-绝缘球] {pet_name} 入场，速度 +{}",
-                    if halved { 25 } else { 50 }
-                ));
-                if poison > 0 {
-                    ctx.add_log(format!("（{opponent_name} 获得 1 层中毒）"));
-                }
+                let speed = scaled(ctx.battle_rules().param_i32(245, 50));
+                if speed != 0 { ctx.add_trait_buff(side_idx, SPEED_FLAT_KEY, speed); }
+                let poison = scaled(ctx.battle_rules().param_i32(465, 1));
+                if poison > 0 { ctx.add_status(opp_idx, StatusType::Poison, poison); }
+                ctx.add_log(format!("  [契约的形状-绝缘球] {pet_name} 入场，速度 +{speed}"));
+                if poison > 0 { ctx.add_log(format!("（{opponent_name } 获得 {poison} 层中毒）"));}
             }
             BallType::SandWashing => {
-                // 对手速度 -40 固定值 + 物防 -40% + 连击 -2（halved：-20/-20%/-1）
-                let speed = if halved { -20 } else { -40 };
-                let def_stacks = if halved { -2 } else { -4 };
-                let hit_stacks = if halved { -1 } else { -2 };
-                ctx.add_trait_buff(opp_idx, SPEED_FLAT_KEY, speed);
-                ctx.apply_buff(opp_idx, "defense", def_stacks);
-                ctx.add_trait_buff(opp_idx, "hitCount", hit_stacks);
-                ctx.add_log(format!(
-                    "  [契约的形状-淘沙球] {pet_name} 入场，{opponent_name} 速度 {speed}、物防 -{}%、连击 {hit_stacks}",
-                    def_stacks * 10,
-                ));
+                let speed = -scaled(ctx.battle_rules().param_i32(238, 40));
+                let loss = scaled(ctx.battle_rules().param_i32(239, 4));
+                let hits = -scaled(ctx.battle_rules().param_i32(240, 2));
+                if speed != 0 { ctx.add_trait_buff(opp_idx, SPEED_FLAT_KEY, speed); }
+                if loss > 0 { ctx.apply_buff(opp_idx, "defense", -loss); }
+                if hits < 0 { ctx.add_trait_buff(opp_idx, "hitCount", hits); }
+                ctx.add_log(format!("  [契约的形状-淘沙球] {pet_name} 入场，{opponent_name} 速度 {speed}、物防 -{}%、连击 {hits}", stat(loss)));
             }
             BallType::Transform => {
-                // 双防 +30%（halved +15%）；对手 1 层星陨（halved 0）
-                ctx.apply_buff(side_idx, "defense", 3);
-                ctx.apply_buff(side_idx, "magicDefense", 3);
-                let meteor = if halved { 0 } else { 1 };
-                if meteor > 0 {
-                    ctx.add_mark(opp_idx, MarkType::Meteor, meteor);
-                }
-                ctx.add_log(format!(
-                    "  [契约的形状-变幻球] {pet_name} 入场，双防 +{}%",
-                    if halved { 15 } else { 30 }
-                ));
-                if meteor > 0 {
-                    ctx.add_log(format!("（{opponent_name} 获得 1 层星陨印记）"));
-                }
+                let d = ctx.battle_rules().param_i32(247, 3);
+                let m = ctx.battle_rules().param_i32(248, 3);
+                if d > 0 { ctx.apply_buff(side_idx, "defense", d); }
+                if m > 0 { ctx.apply_buff(side_idx, "magicDefense", m); }
+                let meteor = scaled(ctx.battle_rules().param_i32(464, 1));
+                if meteor > 0 { ctx.add_mark(opp_idx, MarkType::Meteor, meteor); }
+                ctx.add_log(format!("  [契约的形状-变幻球] {pet_name} 入场，物防 +{}%、魔防 +{}%", stat(d), stat(m)));
+                if meteor > 0 { ctx.add_log(format!("（{opponent_name } 获得 {meteor} 层星陨印记）"));}
             }
             BallType::DarkStar => {
-                // 30% 吸血（halved 15%）；对手 -1 能量（halved 0）
-                ctx.add_trait_buff(side_idx, VAMPIRISM_KEY, if halved { 15 } else { 30 });
-                if !halved {
-                    ctx.lose_energy(opp_idx, 1);
-                    ctx.add_log(format!(
-                        "  [契约的形状-暗星球] {pet_name} 入场，获得 {}% 吸血，{opponent_name} 失去 1 能量",
-                        if halved { 15 } else { 30 },
-                    ));
-                } else {
-                    ctx.add_log(format!(
-                        "  [契约的形状-暗星球·减半] {pet_name} 入场，获得 15% 吸血（能量扣除 1 减半为 0，不生效）"
-                    ));
-                }
+                let steal = scaled(ctx.battle_rules().param_i32(662, 30));
+                let loss = scaled(ctx.battle_rules().param_i32(250, 1));
+                if steal > 0 { ctx.add_trait_buff(side_idx, VAMPIRISM_KEY, steal); }
+                if loss > 0 { ctx.lose_energy(opp_idx, loss); }
+                ctx.add_log(format!("  [契约的形状-暗星球{halved_suffix}] {pet_name} 入场，获得 {steal}% 吸血，{opponent_name} 失去 {loss} 能量"));
             }
             BallType::Bellicose => {
-                // 物攻 +40%（halved +20%）；对手魔防 -40%（halved -20%）
-                ctx.apply_buff(side_idx, "attack", 4);
-                let def_stacks = if halved { -2 } else { -4 };
-                ctx.apply_buff(opp_idx, "magicDefense", def_stacks);
-                ctx.add_log(format!(
-                    "  [契约的形状-好战球] {pet_name} 入场，物攻 +{}%，{opponent_name} 魔防 -{}%",
-                    if halved { 20 } else { 40 },
-                    def_stacks * 10,
-                ));
+                let attack = ctx.battle_rules().param_i32(249, 4);
+                let loss = scaled(ctx.battle_rules().param_i32(241, 4));
+                if attack > 0 { ctx.apply_buff(side_idx, "attack", attack); }
+                if loss > 0 { ctx.apply_buff(opp_idx, "magicDefense", -loss); }
+                ctx.add_log(format!("  [契约的形状-好战球] {pet_name} 入场，物攻 +{}%，{opponent_name} 魔防 -{}%", stat(attack), stat(loss)));
             }
             BallType::None | BallType::LightCatching | BallType::Prism => {
                 // 入口已处理，理论不可达
@@ -283,12 +229,12 @@ impl Trait for QiYueDeXingZhuangTrait {
         for ball in ["普通球", "高级球", "国王球"] {
             if let Some(&stacks) = pet.trait_buffs.get(&format!("{KEY_PREFIX}{ball}")) {
                 if stacks > 0 {
-                    return Self::attack_defense_speed_pct(ball, false).unwrap_or(0.0);
+                    return Self::attack_defense_speed_pct(pet.parameter_rules(), ball, false).unwrap_or(0.0);
                 }
             }
             if let Some(&stacks) = pet.trait_buffs.get(&format!("{KEY_PREFIX}{ball}{HALVED_SUFFIX}")) {
                 if stacks > 0 {
-                    return Self::attack_defense_speed_pct(ball, true).unwrap_or(0.0);
+                    return Self::attack_defense_speed_pct(pet.parameter_rules(), ball, true).unwrap_or(0.0);
                 }
             }
         }
@@ -381,5 +327,41 @@ mod tests {
             state.sides[0].current_pet().current_hp, 550,
             "500 + 1000×5%（50）应为 550"
         );
+    }
+
+    #[test]
+    fn versioned_insulated_ball_shares_preview_and_scales_odd_values() {
+        let (mut ints, mut rates) = crate::parameters::tests::inputs();
+        ints[245].1 = 75;
+        ints[465].1 = 5;
+        rates[244].1 = 2.0;
+        let p = crate::parameters::Parameters::load(crate::parameters::SCHEMA, &ints, &rates).unwrap();
+        let rules = crate::balance::sample("prism", 3, "", 0.0, 0).with_parameters(p).unwrap();
+        let preview = crate::abilities::trait_speed_preview::trait_speed_bonus_preview_for_ball_with_rules(
+            "契约的形状", "insulated", &rules);
+        assert_eq!(preview[0].flat_value, Some(75));
+        assert!(preview[0].description.contains("+75"));
+        let mut state = make_state(BallType::Insulated);
+        let mut ctx = EngineContext::new(&mut state, 0, 1).with_rules(&rules);
+        QiYueDeXingZhuangTrait.apply_ball_effect(&mut ctx, 0, 0, true, Some(BallType::Insulated));
+        assert_eq!(state.sides[0].current_pet().trait_buffs.get(SPEED_FLAT_KEY), Some(&37));
+        assert_eq!(state.sides[1].current_pet().status_stacks(StatusType::Poison), 2);
+    }
+
+    #[test]
+    fn prism_preserves_the_four_original_buff_arguments() {
+        use crate::models::buff::{BuffKey, BuffType};
+        for (ball, buff_type, expected) in [
+            (BallType::Photo, BuffType::MagicAttack, 4),
+            (BallType::Transform, BuffType::Defense, 3),
+            (BallType::Transform, BuffType::MagicDefense, 3),
+            (BallType::Bellicose, BuffType::Attack, 4),
+        ] {
+            let mut state = make_state(ball);
+            let mut ctx = EngineContext::new(&mut state, 0, 1);
+            QiYueDeXingZhuangTrait.apply_ball_effect(&mut ctx, 0, 0, true, Some(ball));
+            let key = BuffKey::Typed { buff_type, halved: false, source: None, from_trait: false };
+            assert_eq!(state.sides[0].current_pet().buffs[&key].stacks, expected);
+        }
     }
 }

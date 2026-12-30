@@ -18,7 +18,8 @@ use crate::abilities::r#trait::Trait;
 use crate::models::battle_skill_spec::BattleSkillSpec;
 use crate::models::battle_state::BattleState;
 
-pub struct LieBingZuanTrait;
+pub struct LieBingZuanTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub LieBingZuanTrait);
 
 impl LieBingZuanTrait {
     /// 特性展示名。
@@ -57,10 +58,12 @@ impl LieBingZuanTrait {
         }
         let cost = Self::enemy_carried_cost(state, my_side_idx);
         let pet = state.sides[my_side_idx].current_pet_mut();
-        if cost > Self::SPEED_COST_THRESHOLD {
+        let threshold = pet.parameter_rules().param_i32(888, Self::SPEED_COST_THRESHOLD);
+        let speed = pet.parameter_rules().param_i32(847, 75);
+        if cost > threshold {
             if pet.trait_buffs.insert(Self::SPEED_KEY.to_string(), 1).is_none() {
                 state.add_log(format!(
-                    "  [{}] 敌方携带总能耗 {cost} > 15：自己速度 +75",
+                    "  [{}] 敌方携带总能耗 {cost} > {threshold}：自己速度 +{speed}",
                     Self::TRAIT_NAME
                 ));
             }
@@ -71,13 +74,14 @@ impl LieBingZuanTrait {
 }
 
 impl Trait for LieBingZuanTrait {
+    crate::balance::bind_handler!();
     fn get_power_percent_delta(
         &self,
         state: &BattleState,
         side_idx: usize,
         _skill: &BattleSkillSpec,
     ) -> f64 {
-        Self::POWER_PER_COST * Self::enemy_carried_cost(state, side_idx) as f64
+        self.bound_rules().param_f64(158, Self::POWER_PER_COST) * Self::enemy_carried_cost(state, side_idx) as f64
     }
 }
 

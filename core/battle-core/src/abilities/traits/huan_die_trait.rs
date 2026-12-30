@@ -19,7 +19,8 @@ use crate::models::qiao_bian_scope::QiaoBianScope;
 ///    授予 `special = sameType` 范围；变形目标由引擎按「与原技能同系别」二次筛选
 ///    （见 `SkillPhaseResolver::apply_qiao_bian`）。与「魔术帽」的区别：换碟只作用于
 ///    自己的 5 个指定技能，魔术帽作用于双方全部携带技能。
-pub struct HuanDieTrait;
+pub struct HuanDieTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub HuanDieTrait);
 
 impl HuanDieTrait {
     /// 受换碟影响的 5 个技能名 → 固定威力提升量。
@@ -42,17 +43,21 @@ impl HuanDieTrait {
 }
 
 impl Trait for HuanDieTrait {
+    crate::balance::bind_handler!();
     fn get_fixed_power_modifier(
         &self,
         _state: &BattleState,
         _side_idx: usize,
         skill: &BattleSkillSpec,
     ) -> i32 {
-        Self::POWER_BONUSES
-            .iter()
-            .find(|(name, _)| *name == skill.name.as_str())
-            .map(|(_, bonus)| *bonus)
-            .unwrap_or(0)
+        match skill.name.as_str() {
+            "音波弹" => self.bound_rules().param_i32(891, 15),
+            "音爆" => self.bound_rules().param_i32(892, 20),
+            "金属噪音" => self.bound_rules().param_i32(893, 20),
+            "午夜噪音" => self.bound_rules().param_i32(894, 5),
+            "广播" => self.bound_rules().param_i32(895, 20),
+            _ => 0,
+        }
     }
 
     fn get_granted_qiao_bian_scope(

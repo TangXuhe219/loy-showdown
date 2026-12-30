@@ -16,7 +16,8 @@ use crate::models::battle_skill_spec::BattleSkillSpec;
 use crate::models::battle_state::BattleState;
 use crate::models::pet_battle_state::PetBattleState;
 
-pub struct ChuBeiJinTrait;
+pub struct ChuBeiJinTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub ChuBeiJinTrait);
 
 impl ChuBeiJinTrait {
     /// traitBuffs 已结算层数 key。
@@ -32,6 +33,7 @@ impl ChuBeiJinTrait {
 }
 
 impl Trait for ChuBeiJinTrait {
+    crate::balance::bind_handler!();
     // 不覆写 is_permanent（默认 false）：用户 2026-11-10 裁定「换人不保留」
     // ⇒ 换人时 trait_buffs 全清（含已累积层数与待结算次数），见文件头。
 
@@ -45,7 +47,7 @@ impl Trait for ChuBeiJinTrait {
             return;
         }
         let pending = ctx.get_trait_buff_stacks(side_idx, Self::PENDING_KEY);
-        ctx.add_trait_buff(side_idx, Self::PENDING_KEY, pending + 1);
+        ctx.add_trait_buff(side_idx, Self::PENDING_KEY, pending + ctx.battle_rules().param_i32(581, 1));
     }
 
     fn on_turn_end(&self, ctx: &mut dyn EffectContext, side_idx: usize) {
@@ -54,13 +56,13 @@ impl Trait for ChuBeiJinTrait {
             return;
         }
         let stacks = (ctx.get_trait_buff_stacks(side_idx, Self::BUFF_KEY) + pending)
-            .min(Self::MAX_STACKS);
+            .min(ctx.battle_rules().param_i32(483, Self::MAX_STACKS));
         ctx.add_trait_buff(side_idx, Self::BUFF_KEY, stacks);
         ctx.add_trait_buff(side_idx, Self::PENDING_KEY, 0);
         ctx.add_log(format!(
             "  [储备金] 本回合聚能×{pending} → 物攻+{}%（累计+{}%）",
-            pending as i32 * 50,
-            stacks * 50
+            pending as i32 * ctx.battle_rules().param_i32(789, 50),
+            stacks * ctx.battle_rules().param_i32(789, 50)
         ));
     }
 
@@ -70,7 +72,7 @@ impl Trait for ChuBeiJinTrait {
             return 0.0;
         }
         let stacks = pet.trait_buffs.get(Self::BUFF_KEY).copied().unwrap_or(0).max(0);
-        stacks as f64 * Self::BONUS_PER_STACK
+        stacks as f64 * self.bound_rules().param_f64(135, Self::BONUS_PER_STACK)
     }
 
     fn get_passive_bonus_label(
@@ -83,7 +85,7 @@ impl Trait for ChuBeiJinTrait {
         if stacks <= 0 {
             return None;
         }
-        Some(format!("物攻+{}%（聚能×{stacks}）", stacks * 50))
+        Some(format!("物攻+{}%（聚能×{stacks}）", stacks * self.bound_rules().param_i32(789, 50)))
     }
 }
 

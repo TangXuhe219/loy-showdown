@@ -11,8 +11,8 @@ impl Trait for YuJingTrait {
     fn on_turn_start(&self, ctx: &mut dyn EffectContext, side_idx: usize) {
         if ctx.would_incoming_damage_defeat(side_idx) {
             let current = ctx.get_trait_buff_stacks(side_idx, "预警");
-            if current < 2 {
-                ctx.add_trait_buff(side_idx, "预警", current + 1);
+            if current < ctx.battle_rules().param_i32(733, 2) {
+                ctx.add_trait_buff(side_idx, "预警", current + ctx.battle_rules().param_i32(734, 1));
             }
         } else {
             // ADR-571 D32：条件不满足的回合不得保留速度 +50（257586 T11/T12

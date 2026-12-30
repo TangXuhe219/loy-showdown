@@ -182,7 +182,7 @@ fn observe_damage_candidates_impl(
     let direction = v.get("direction").and_then(|x| x.as_str()).unwrap_or("");
     let skill_name = v.get("skill_name").and_then(|x| x.as_str()).unwrap_or("");
     let observed = v.get("observed_damage").and_then(|x| x.as_i64()).unwrap_or(0) as i32;
-    let hit_count = v.get("hit_count").and_then(|x| x.as_i64()).unwrap_or(1).clamp(1, 999) as i32;
+    let hit_count = v.get("hit_count").and_then(|x| x.as_i64()).unwrap_or(1).clamp(1, (engine.rules().param_i32(528, 999) as i64)) as i32;
     if !matches!(direction, "attacker" | "defender") {
         return Err(format!("unknown direction: {direction}"));
     }
@@ -309,11 +309,11 @@ fn observe_damage_candidates_impl(
     let (def_stats, def_dmg_mult) =
         defender.effective_damage_base(&|s: &str| cond(defender_side_idx, s));
     let same_type = if attacker.spec.types.iter().any(|t| t == &skill.r#type) {
-        1.25
+        engine.rules().param_f64(146, 1.25)
     } else {
         1.0
     };
-    let mut type_modifier = (engine.type_resolver)(&skill.r#type, &defender.spec.types);
+    let mut type_modifier = engine.type_multiplier(&skill.r#type, &defender.spec.types);
     // 应对无视抵抗（虫击类）：应对成功时克制下限 1.0（克制倍率不变），与结算期
     // `skill_phase_resolver` 同口径——旧信念模型缺这一半，虫击应对观测必判矛盾。
     if type_modifier < 1.0 && counter_effect.is_some_and(|e| e.counter_success_ignores_resistance())
@@ -373,7 +373,7 @@ fn observe_damage_candidates_impl(
         }
     };
     let rank_modifier = {
-        let rate = 0.1 * f64::from(enemy_stage);
+        let rate = engine.rules().param_f64(177, 0.1) * f64::from(enemy_stage);
         if direction == "attacker" {
             damage_core::calculate_attack_defense_rank_modifier(
                 rate.max(0.0) + cond_rate,
@@ -418,7 +418,7 @@ fn observe_damage_candidates_impl(
     // 2026-12-25：采集时刻冻结的攻方效果账（协议 et=2 的威力增幅类效果）——这些效果在
     // 回合末清除/协议引擎 buff 表无 delta，事后观测读不到（实机：下注明分支 21080114 ×10
     // = 威力+100%；规则效果 20231140 威力提升50%）。由采集层把当时攻方效果原值随观测带入。
-    power_percent_delta += observed_effect_power_percent(v);
+    power_percent_delta += observed_power_with_rules(v, engine.rules(), &skill.r#type);
     if let Some(effect) = engine.skill_effect_registry.resolve(&skill.name) {
         fixed_power_bonus += effect.get_conditional_fixed_power_bonus(state, attacker_side_idx, &skill);
         power_percent_delta +=
@@ -531,7 +531,7 @@ fn observe_damage_candidates_impl(
     // 混合判定 % 入参含 trait_power_delta（ADR-561 第一乘区成员），漏入参会
     // 在「雨+特性威力%」时误走 flat 截尾（复核实证，与正算/威胁估算同口径）。
     let (rain_pct, rain_flat) = state.weather.water_power_bonus(
-        &skill, total_fixed_power, power_percent_delta + trait_power_delta, skill_mult,
+        engine.rules(), &skill, total_fixed_power, power_percent_delta + trait_power_delta, skill_mult,
     );
     let context = BattleContext::new(
         // ADR-338：反推/观测通道按战斗内实际等级（协议真值 f91 或引擎三通道），
@@ -582,7 +582,7 @@ fn observe_damage_candidates_impl(
                 iv_max,
                 context.rounding_mode,
                 cultivation,
-                |probe| damage_core::calculate_damage(probe, &def_stats, &dc_skill, &context).damage,
+                |probe| damage_core::calculate_damage_with_formula(engine.rules().damage_formula(), probe, &def_stats, &dc_skill, &context).damage,
             )
         } else {
             (0, 0)
@@ -609,7 +609,7 @@ fn observe_damage_candidates_impl(
                 iv_max,
                 context.rounding_mode,
                 cultivation,
-                |probe| damage_core::calculate_damage(&att_stats, probe, &dc_skill, &context).damage,
+                |probe| damage_core::calculate_damage_with_formula(engine.rules().damage_formula(), &att_stats, probe, &dc_skill, &context).damage,
             )
         } else {
             (0, 0)
@@ -635,9 +635,9 @@ fn observe_damage_candidates_impl(
                     _ => damage_core::PetStats::new(1, 1, 1, 1, s, 1),
                 };
                 if increasing {
-                    damage_core::calculate_damage(&probe, &def_stats, &dc_skill, &context).damage
+                    damage_core::calculate_damage_with_formula(engine.rules().damage_formula(), &probe, &def_stats, &dc_skill, &context).damage
                 } else {
-                    damage_core::calculate_damage(&att_stats, &probe, &dc_skill, &context).damage
+                    damage_core::calculate_damage_with_formula(engine.rules().damage_formula(), &att_stats, &probe, &dc_skill, &context).damage
                 }
             },
         );
@@ -818,7 +818,12 @@ fn resolve_pet_slot_by_name(pets: &[PetBattleState], name: &str) -> Option<usize
 ///   威力模型 177~262 判矛盾，补入后命中）。
 /// - `20231140`（威力提升50%）：+50%/层（实机「应对！地刺」前施加）。
 /// - 其余效果不在此处猜语义（留待引擎 buff 表/专项建模；L1-019 不猜）。
+#[cfg(test)]
 fn observed_effect_power_percent(v: &serde_json::Value) -> f64 {
+    observed_power_with_rules(v, &crate::balance::BattleRules::UPSTREAM, "")
+}
+
+fn observed_power_with_rules(v: &serde_json::Value, rules: &crate::balance::BattleRules, element: &str) -> f64 {
     let Some(arr) = v.get("attacker_effects").and_then(|x| x.as_array()) else {
         return 0.0;
     };
@@ -826,10 +831,16 @@ fn observed_effect_power_percent(v: &serde_json::Value) -> f64 {
     for e in arr {
         let id = e.get("id").and_then(|x| x.as_u64()).unwrap_or(0);
         let stacks = e.get("stacks").and_then(|x| x.as_i64()).unwrap_or(1).max(1) as f64;
-        match id {
-            21080110..=21080114 => pct += 0.1 * stacks,
-            20231140 => pct += 0.5 * stacks,
-            _ => {}
+        if !rules.has_parameters() {
+            match id {
+                21080110..=21080114 => pct += 0.1 * stacks,
+                20231140 => pct += 0.5 * stacks,
+                _ => {}
+            }
+        } else if let Some((amount, required)) = crate::protocol_effects::power_effect_with_rules(rules, id) {
+            if required.is_none() || required == Some(element) {
+                pct += f64::from(amount) * stacks / 100.0;
+            }
         }
     }
     pct
@@ -893,7 +904,7 @@ pub fn observe_dot_candidates(
     let type_modifier = if kind == "parasite" {
         1.0
     } else {
-        (engine.type_resolver)(elem, &pet.spec.types)
+        engine.type_multiplier(elem, &pet.spec.types)
     };
     let incoming = engine.ability_hooks.get_incoming_damage_modifier(
         state,
@@ -927,10 +938,10 @@ pub fn observe_dot_candidates(
             let max_hp = stats.hp;
             let tick = match kind {
                 "poison" | "poison_mark" => {
-                    poison_tick_damage(max_hp, stacks, type_modifier, incoming)
+                    poison_tick_damage(engine.rules(), max_hp, stacks, type_modifier, incoming)
                 }
-                "burn" => burn_tick_damage(max_hp, stacks, type_modifier, incoming),
-                "parasite" => parasite_tick_damage(max_hp, stacks, incoming),
+                "burn" => burn_tick_damage(engine.rules(), max_hp, stacks, type_modifier, incoming),
+                "parasite" => parasite_tick_damage(engine.rules(), max_hp, stacks, incoming),
                 _ => 0,
             };
             if tick == observed {
@@ -1822,6 +1833,23 @@ mod tests {
     }
 
     #[test]
+    fn versioned_observation_limits_light_power_to_light_skills() {
+        let (mut ints, rates) = crate::parameters::tests::inputs();
+        ints[935].1 = 25;
+        ints[936].1 = 5;
+        ints[937].1 = 15;
+        let p = crate::parameters::Parameters::load(crate::parameters::SCHEMA, &ints, &rates).unwrap();
+        let rules = crate::balance::sample("obs", 3, "", 0.0, 0).with_parameters(p).unwrap();
+        let obs = serde_json::json!({"attacker_effects":[
+            {"id":20231140}, {"id":21080110, "stacks":2}, {"id":20230900}
+        ]});
+        let legacy = observed_effect_power_percent(&obs);
+        assert_eq!(observed_power_with_rules(&obs, &crate::balance::BattleRules::UPSTREAM, "light"), legacy);
+        assert!((observed_power_with_rules(&obs, &rules, "light") - 0.50).abs() < 1e-9);
+        assert!((observed_power_with_rules(&obs, &rules, "water") - 0.35).abs() < 1e-9);
+    }
+
+    #[test]
     fn observed_effect_power_percent_reads_known_families() {
         let v = serde_json::json!({
             "attacker_effects": [
@@ -1862,7 +1890,7 @@ mod tests {
         )
         .hp;
         let stacks = 3;
-        let tick = poison_tick_damage(max_hp, stacks, 1.0, 1.0);
+        let tick = poison_tick_damage(engine().rules(), max_hp, stacks, 1.0, 1.0);
         let ev = serde_json::json!({
             "type": "dot",
             "kind": "poison",

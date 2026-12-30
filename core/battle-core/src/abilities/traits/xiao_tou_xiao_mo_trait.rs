@@ -25,7 +25,7 @@ impl Trait for XiaoTouXiaoMoTrait {
             return;
         }
         let before = ctx.get_energy(opponent_idx);
-        ctx.lose_energy(opponent_idx, Self::STEAL_AMOUNT);
+        ctx.lose_energy(opponent_idx, ctx.battle_rules().param_i32(825, Self::STEAL_AMOUNT));
         let stolen = before - ctx.get_energy(opponent_idx);
         if stolen <= 0 {
             return;

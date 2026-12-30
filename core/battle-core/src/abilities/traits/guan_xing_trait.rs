@@ -9,7 +9,8 @@ use crate::models::team_mark::MarkType;
 /// 与印记/能力等级等其他威力增减来源在同一括号内累加。
 ///
 /// 纯查询型特性：不写状态、不依赖 traitBuffs，每次实时查询敌方 negMark。
-pub struct GuanXingTrait;
+pub struct GuanXingTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub GuanXingTrait);
 
 impl GuanXingTrait {
     /// 每层星陨印记的威力加成比例：+20%（官方文本口径，CORR-BATTLE-003；
@@ -18,6 +19,7 @@ impl GuanXingTrait {
 }
 
 impl Trait for GuanXingTrait {
+    crate::balance::bind_handler!();
     fn get_power_percent_delta(
         &self,
         state: &BattleState,
@@ -42,6 +44,6 @@ impl Trait for GuanXingTrait {
             return 0.0;
         }
 
-        stacks as f64 * Self::POWER_BONUS_PER_STACK
+        stacks as f64 * self.bound_rules().param_f64(150, Self::POWER_BONUS_PER_STACK)
     }
 }

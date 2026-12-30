@@ -20,7 +20,7 @@ impl Trait for KuaiChongTrait {
         _new_idx: usize,
     ) {
         let before = ctx.get_energy(side_idx);
-        ctx.gain_energy(side_idx, Self::ENERGY_GAIN);
+        ctx.gain_energy(side_idx, ctx.battle_rules().param_i32(540, Self::ENERGY_GAIN));
         let gained = ctx.get_energy(side_idx) - before;
         if gained > 0 {
             ctx.add_log(format!("    [快充] 离场回复 {} 能量", gained));

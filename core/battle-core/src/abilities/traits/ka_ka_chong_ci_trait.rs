@@ -30,7 +30,7 @@ impl Trait for KaKaChongCiTrait {
         let first_idx = ctx.get_current_skill_first_idx();
         if first_idx != Some(attacker_idx) { return; }
         let current = ctx.get_trait_buff_stacks(attacker_idx, Self::BUFF_KEY);
-        ctx.add_trait_buff(attacker_idx, Self::BUFF_KEY, current + 1);
+        ctx.add_trait_buff(attacker_idx, Self::BUFF_KEY, current + ctx.battle_rules().param_i32(641, 1));
     }
 
     fn get_hit_count(

@@ -35,8 +35,9 @@ impl SkillEffect for QiDianSkillEffect {
         _result: &DamageResult,
     ) {
         if ctx.last_turn_skill_types_contain("water") {
-            ctx.add_mark(defender_idx, MarkType::Meteor, 4);
-            ctx.add_log(format!("    [{}] 上回合有水系技能，敌方获得 4 层星陨印记", skill.name));
+            ctx.add_mark(defender_idx, MarkType::Meteor, ctx.battle_rules().param_i32(235, 4));
+            ctx.add_log(format!("    [{}] 上回合有水系技能，敌方获得 {v0} 层星陨印记", skill.name,
+                v0 = ctx.battle_rules().param_i32(235, 4)));
         }
     }
 }
@@ -53,8 +54,9 @@ impl SkillEffect for LiangZiZhangLuoSkillEffect {
         _result: &DamageResult,
     ) {
         if ctx.get_mark_stacks(defender_idx, MarkType::Meteor) == 0 {
-            ctx.add_mark(defender_idx, MarkType::Meteor, 3);
-            ctx.add_log(format!("    [{}] 敌方无星陨印记，获得 3 层", skill.name));
+            ctx.add_mark(defender_idx, MarkType::Meteor, ctx.battle_rules().param_i32(179, 3));
+            ctx.add_log(format!("    [{}] 敌方无星陨印记，获得 {v0} 层", skill.name,
+                v0 = ctx.battle_rules().param_i32(179, 3)));
         }
     }
 }
@@ -70,9 +72,11 @@ impl SkillEffect for YangWangYeKongSkillEffect {
         attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) {
-        ctx.apply_buff(attacker_idx, "magicAttack", 7);
-        ctx.apply_buff(attacker_idx, "magicDefense", 7);
-        ctx.add_log("    [仰望夜空] 魔攻+70%、魔防+70%".to_string());
+        ctx.apply_buff(attacker_idx, "magicAttack", ctx.battle_rules().param_i32(408, 7));
+        ctx.apply_buff(attacker_idx, "magicDefense", ctx.battle_rules().param_i32(409, 7));
+        ctx.add_log(format!("    [仰望夜空] 魔攻+{v0}%、魔防+{v1}%",
+                v0 = ctx.battle_rules().stat_percent(ctx.battle_rules().param_i32(408, 7)),
+                v1 = ctx.battle_rules().stat_percent(ctx.battle_rules().param_i32(409, 7))));
     }
 }
 
@@ -86,10 +90,11 @@ impl SkillEffect for XingHuoSkillEffect {
         skill: &BattleSkillSpec,
     ) {
         let defender_idx = ctx.opponent_index(attacker_idx);
-        ctx.add_status(defender_idx, StatusType::Burn, 8);
+        ctx.add_status(defender_idx, StatusType::Burn, ctx.battle_rules().param_i32(393, 8));
         if ctx.last_turn_skill_types_contain("light") {
-            ctx.add_status(defender_idx, StatusType::Burn, 12);
-            ctx.add_log(format!("    [{}] 上回合有光系技能，额外 12 层灼烧", skill.name));
+            ctx.add_status(defender_idx, StatusType::Burn, ctx.battle_rules().param_i32(394, 12));
+            ctx.add_log(format!("    [{}] 上回合有光系技能，额外 {v0} 层灼烧", skill.name,
+                v0 = ctx.battle_rules().param_i32(394, 12)));
         }
     }
 }
@@ -104,12 +109,11 @@ impl SkillEffect for FenGuangSkillEffect {
         _skill: &BattleSkillSpec,
     ) {
         let distinct = ctx.count_team_distinct_types(attacker_idx);
-        ctx.apply_buff(attacker_idx, "magicAttack", 2 + distinct);
-        ctx.add_log(format!(
-            "    [分光] 魔攻+20%，队伍 {} 个不同系别，共+{}%",
+        ctx.apply_buff(attacker_idx, "magicAttack", ctx.battle_rules().param_i32(84, 2) + distinct);
+        ctx.add_log(format!("    [分光] 魔攻+{v0}%，队伍 {} 个不同系别，共+{}%",
             distinct,
-            20 + distinct * 10
-        ));
+            ctx.battle_rules().stat_percent(ctx.battle_rules().param_i32(84, 2) + distinct),
+                v0 = ctx.battle_rules().stat_percent(ctx.battle_rules().param_i32(84, 2))));
     }
 }
 
@@ -127,8 +131,9 @@ impl SkillEffect for LueYingSkillEffect {
         _result: &DamageResult,
     ) {
         if ctx.last_turn_skill_types_contain("fire") {
-            ctx.steal_energy_from(attacker_idx, defender_idx, 3);
-            ctx.add_log(format!("    [{}] 上回合有火系技能，偷取敌方 3 能量", skill.name));
+            ctx.steal_energy_from(attacker_idx, defender_idx, ctx.battle_rules().param_i32(190, 3));
+            ctx.add_log(format!("    [{}] 上回合有火系技能，偷取敌方 {v0} 能量", skill.name,
+                v0 = ctx.battle_rules().param_i32(190, 3)));
         }
     }
 }
@@ -145,8 +150,9 @@ impl SkillEffect for HuiShouSkillEffect {
         _result: &DamageResult,
     ) {
         if ctx.has_switched_in_this_turn(defender_idx) {
-            ctx.lose_energy(defender_idx, 4);
-            ctx.add_log(format!("    [{}] 敌方本回合更换过精灵，失去 4 能量", skill.name));
+            ctx.lose_energy(defender_idx, ctx.battle_rules().param_i32(126, 4));
+            ctx.add_log(format!("    [{}] 敌方本回合更换过精灵，失去 {v0} 能量", skill.name,
+                v0 = ctx.battle_rules().param_i32(126, 4)));
         }
     }
 }
@@ -163,8 +169,9 @@ impl SkillEffect for MaiMangSkillEffect {
         _result: &DamageResult,
     ) {
         if ctx.last_turn_skill_types_contain("cute") {
-            ctx.gain_energy(attacker_idx, 7);
-            ctx.add_log(format!("    [{}] 上回合有萌系技能，回复 7 能量", skill.name));
+            ctx.gain_energy(attacker_idx, ctx.battle_rules().param_i32(199, 7));
+            ctx.add_log(format!("    [{}] 上回合有萌系技能，回复 {v0} 能量", skill.name,
+                v0 = ctx.battle_rules().param_i32(199, 7)));
         }
     }
 }
@@ -178,8 +185,9 @@ impl SkillEffect for XiaoXingDaJieSkillEffect {
         attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) {
-        ctx.lose_energy_all_pets(ctx.opponent_index(attacker_idx), 1);
-        ctx.add_log("    [小型打劫] 敌方队伍所有精灵失去 1 能量".to_string());
+        ctx.lose_energy_all_pets(ctx.opponent_index(attacker_idx), ctx.battle_rules().param_i32(714, 1));
+        ctx.add_log(format!("    [小型打劫] 敌方队伍所有精灵失去 {v0} 能量",
+                v0 = ctx.battle_rules().param_i32(714, 1)));
     }
 }
 
@@ -193,9 +201,10 @@ impl SkillEffect for LiHunShuSkillEffect {
         _skill: &BattleSkillSpec,
     ) {
         let defender_idx = ctx.opponent_index(attacker_idx);
-        ctx.steal_energy_from(attacker_idx, defender_idx, 2);
+        ctx.steal_energy_from(attacker_idx, defender_idx, ctx.battle_rules().param_i32(170, 2));
         ctx.set_switch_out(attacker_idx);
-        ctx.add_log("    [离魂术] 偷取敌方 2 能量，脱离".to_string());
+        ctx.add_log(format!("    [离魂术] 偷取敌方 {v0} 能量，脱离",
+                v0 = ctx.battle_rules().param_i32(170, 2)));
     }
 }
 
@@ -218,8 +227,10 @@ impl SkillEffect for ShanGuangDanSkillEffect {
 // ── 条件修正组 ──
 
 /// 月蚀 — 造成物伤；若敌方生命低于 50%，本次技能能耗 -3。
-pub struct YueShiSkillEffect;
+pub struct YueShiSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub YueShiSkillEffect);
 impl SkillEffect for YueShiSkillEffect {
+    crate::balance::bind_handler!();
     fn get_conditional_cost_delta(
         &self,
         state: &BattleState,
@@ -228,8 +239,8 @@ impl SkillEffect for YueShiSkillEffect {
     ) -> i32 {
         let defender_idx = 1 - attacker_idx;
         let pet = state.sides[defender_idx].current_pet();
-        if pet.max_hp > 0 && pet.current_hp * 2 < pet.max_hp {
-            -3
+        if pet.max_hp > 0 && pet.current_hp * self.bound_rules().param_i32(431, 2) < pet.max_hp {
+            -self.bound_rules().param_i32(432, 3)
         } else {
             0
         }
@@ -237,8 +248,10 @@ impl SkillEffect for YueShiSkillEffect {
 }
 
 /// 拖拉机 — 造成物伤；位于 1 号位时，先手 +1。（传动 1 由技能数据 transmission 字段承载）
-pub struct TuoLaJiSkillEffect;
+pub struct TuoLaJiSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub TuoLaJiSkillEffect);
 impl SkillEffect for TuoLaJiSkillEffect {
+    crate::balance::bind_handler!();
     fn get_conditional_priority_delta(
         &self,
         state: &BattleState,
@@ -247,7 +260,7 @@ impl SkillEffect for TuoLaJiSkillEffect {
     ) -> i32 {
         let side = &state.sides[attacker_idx];
         match side.pets.first() {
-            Some(lead) if lead.instance_id == side.current_pet().instance_id => 1,
+            Some(lead) if lead.instance_id == side.current_pet().instance_id => self.bound_rules().param_i32(816, 1),
             _ => 0,
         }
     }
@@ -270,10 +283,11 @@ impl SkillEffect for XinSuSkillEffect {
         attacker_idx: usize,
         skill: &BattleSkillSpec,
     ) {
-        ctx.grant_random_devotion(attacker_idx, 1);
+        ctx.grant_random_devotion(attacker_idx, ctx.battle_rules().param_i32(389, 1));
         if ctx.last_turn_skill_types_contain("ground") {
-            ctx.grant_random_devotion(attacker_idx, 3);
-            ctx.add_log(format!("    [{}] 上回合有地系技能，额外 3 次随机奉献", skill.name));
+            ctx.grant_random_devotion(attacker_idx, ctx.battle_rules().param_i32(390, 3));
+            ctx.add_log(format!("    [{}] 上回合有地系技能，额外 {v0} 次随机奉献", skill.name,
+                v0 = ctx.battle_rules().param_i32(390, 3)));
         }
     }
 }
@@ -296,8 +310,9 @@ impl SkillEffect for QianFeiKuoSanSkillEffect {
         _result: &DamageResult,
     ) {
         if ctx.has_switched_in_this_turn(defender_idx) {
-            ctx.grant_random_devotion(attacker_idx, 3);
-            ctx.add_log(format!("    [{}] 敌方本回合更换过精灵，己方获得 3 次随机奉献", skill.name));
+            ctx.grant_random_devotion(attacker_idx, ctx.battle_rules().param_i32(251, 3));
+            ctx.add_log(format!("    [{}] 敌方本回合更换过精灵，己方获得 {v0} 次随机奉献", skill.name,
+                v0 = ctx.battle_rules().param_i32(251, 3)));
         }
     }
 }
@@ -321,8 +336,9 @@ impl SkillEffect for NuanYangSkillEffect {
             ctx.reset_skill_power_delta(side_idx, &own_skill.name);
             ctx.add_log(format!("    [{}] 累计威力加成已重置", own_skill.name));
         } else if used_skill.r#type == "fire" {
-            ctx.add_skill_power_delta(side_idx, &own_skill.name, 60);
-            ctx.add_log(format!("    [{}] 其他火系技能使用，威力永久+60", own_skill.name));
+            ctx.add_skill_power_delta(side_idx, &own_skill.name, ctx.battle_rules().param_i32(215, 60));
+            ctx.add_log(format!("    [{}] 其他火系技能使用，威力永久+{v0}", own_skill.name,
+                v0 = ctx.battle_rules().param_i32(215, 60)));
         }
     }
 }
@@ -364,8 +380,9 @@ impl SkillEffect for YinLiPianZhuanSkillEffect {
         attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) {
-        ctx.set_damage_multiplier(attacker_idx, 0.2);
-        ctx.add_log("    [引力偏转] 减伤 80%".to_string());
+        ctx.set_damage_multiplier(attacker_idx, ctx.battle_rules().param_f64(110, 0.2));
+        ctx.add_log(format!("    [引力偏转] 减伤 {v0}%",
+                v0 = ((1.0 - ctx.battle_rules().param_f64(110, 0.2)) * 100.0).round() as i64));
     }
 }
 
@@ -378,8 +395,9 @@ impl SkillEffect for WuFengSkillEffect {
         attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) {
-        ctx.set_damage_multiplier(attacker_idx, 0.5);
-        ctx.add_log("    [无风] 减伤 50%".to_string());
+        ctx.set_damage_multiplier(attacker_idx, ctx.battle_rules().param_f64(96, 0.5));
+        ctx.add_log(format!("    [无风] 减伤 {v0}%",
+                v0 = ((1.0 - ctx.battle_rules().param_f64(96, 0.5)) * 100.0).round() as i64));
     }
 
     fn apply_on_counter_success(
@@ -420,7 +438,7 @@ impl SkillEffect for HuiLiuSkillEffect {
         skill: &BattleSkillSpec,
     ) {
         let countered = ctx.get_countered_skill_spec(attacker_idx).is_some();
-        let extra = if countered { 8 } else { 4 };
+        let extra = if countered { ctx.battle_rules().param_i32(624, 8) } else { ctx.battle_rules().param_i32(625, 4) };
         ctx.extend_weather(crate::models::battle_state::Weather::Rain, extra);
         ctx.add_log(format!(
             "    [{}] 雨天延长 {} 回合（当前剩余 {}）",
@@ -453,8 +471,9 @@ impl SkillEffect for JingHongYiPieSkillEffect {
         attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) {
-        ctx.add_trait_buff(attacker_idx, "hitCount", 1);
-        ctx.add_log("    [惊鸿一瞥] 连击数+1（本技能自带迅捷）".to_string());
+        ctx.add_trait_buff(attacker_idx, "hitCount", ctx.battle_rules().param_i32(637, 1));
+        ctx.add_log(format!("    [惊鸿一瞥] 连击数+{v0}（本技能自带迅捷）",
+                v0 = ctx.battle_rules().param_i32(637, 1)));
     }
 }
 
@@ -499,7 +518,7 @@ impl SkillEffect for ChongZuSkillEffect {
         _skill: &BattleSkillSpec,
     ) {
         let countered = ctx.get_countered_skill_spec(attacker_idx).is_some();
-        let multiplier = if countered { 3.0 } else { 1.0 };
+        let multiplier = if countered { ctx.battle_rules().param_f64(19, 3.0) } else { 1.0 };
         ctx.set_pending_phantom_rider(attacker_idx, multiplier);
         ctx.add_log(format!(
             "    [重组] 下一次攻击额外造成 {}% 幻系伤害（可跨回合顺延）",

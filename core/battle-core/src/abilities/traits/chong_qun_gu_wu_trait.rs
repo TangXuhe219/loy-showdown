@@ -8,7 +8,8 @@ use crate::models::pet_battle_state::PetBattleState;
 /// 攻防速+10%」（种子库 `traits.description`；同名重名结构见数据债台账
 /// DBT-DATA-007，两行统一为 +10%）。层数 = 虫系队友数。
 /// 属性落点：[Trait::get_conditional_stat_bonus] 的 `attack`/`defense`/`speed` 三通道。
-pub struct ChongQunGuWuTrait;
+pub struct ChongQunGuWuTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub ChongQunGuWuTrait);
 
 impl ChongQunGuWuTrait {
     /// traitBuffs 中存储层数（虫系队友数）的 key。
@@ -18,6 +19,7 @@ impl ChongQunGuWuTrait {
 }
 
 impl Trait for ChongQunGuWuTrait {
+    crate::balance::bind_handler!();
     fn on_switch_in(
         &self,
         ctx: &mut dyn EffectContext,
@@ -42,6 +44,6 @@ impl Trait for ChongQunGuWuTrait {
             .copied()
             .unwrap_or(0)
             .max(0);
-        stacks as f64 * Self::BONUS_PER_STACK
+        stacks as f64 * self.bound_rules().param_f64(134, Self::BONUS_PER_STACK)
     }
 }

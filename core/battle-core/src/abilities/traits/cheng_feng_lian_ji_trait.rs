@@ -36,7 +36,7 @@ impl Trait for ChengFengLianJiTrait {
             return;
         }
         let current = ctx.get_trait_buff_stacks(_attacker_idx, Self::BUFF_KEY);
-        ctx.add_trait_buff(_attacker_idx, Self::BUFF_KEY, current + Self::COMBO_PER_ACTION);
+        ctx.add_trait_buff(_attacker_idx, Self::BUFF_KEY, current + ctx.battle_rules().param_i32(480, Self::COMBO_PER_ACTION));
     }
 
     fn get_hit_count(

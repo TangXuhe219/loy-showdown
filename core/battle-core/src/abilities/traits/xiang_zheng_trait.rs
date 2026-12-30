@@ -20,7 +20,8 @@ use crate::models::battle_state::BattleState;
 /// 修复背景（2026-11-07）：旧实现无条件 `return 1`（所有技能整场 +1）且完全没有
 /// 迅捷通道，注释自认「仅首次使用的技能限定未接线」——既漏「获得迅捷」，又把
 /// 「拥有迅捷效果的技能先手+1」错做成全技能 +1（风隐 -1 被抬成 0，防御技全部 +1）。
-pub struct XiangZhengTrait;
+pub struct XiangZhengTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub XiangZhengTrait);
 
 impl XiangZhengTrait {
     /// 特性注册名（与 `trait_registry` 一致）。
@@ -28,6 +29,7 @@ impl XiangZhengTrait {
 }
 
 impl Trait for XiangZhengTrait {
+    crate::balance::bind_handler!();
     fn on_self_skill_used(
         &self,
         ctx: &mut dyn EffectContext,
@@ -57,7 +59,7 @@ impl Trait for XiangZhengTrait {
             return 0;
         };
         if pet.permanent_swift_skill_names.contains(&skill.name) {
-            1
+            self.bound_rules().param_i32(713, 1)
         } else {
             0
         }

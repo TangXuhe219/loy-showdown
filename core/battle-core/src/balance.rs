@@ -1,5 +1,7 @@
 //! Versioned status parameters. Each layout requires a complete set of named rows.
+use crate::models::battle_state::Weather;
 
+use damage_core::{ElementType, type_chart::TypeMatrix};
 use sha2::{Digest, Sha256};
 
 macro_rules! slots {
@@ -22,6 +24,30 @@ slots!(RateSlot, RATE_KEYS, RATES, f64,
     PoisonTickDamage => ("status.poison_tick_damage", "hp_fraction", 0.0, 1.0),
 );
 
+#[derive(Clone, Copy)]
+#[repr(usize)]
+pub(crate) enum StatusAmount {
+    IcePoint,
+    IcePointCounter,
+    Ignite,
+    PoisonSpore,
+    Sneeze,
+    Spore,
+    IceSeal,
+}
+
+pub const STATUS_FIELDS: [&str; 7] = [
+    "skill.ice_point.freeze",
+    "skill.ice_point.freeze_counter",
+    "skill.ignite.burn",
+    "skill.poison_spore.poison",
+    "skill.sneeze.freeze",
+    "skill.spore.parasite",
+    "trait.ice_seal.freeze",
+];
+
+const ORIGINAL_AMOUNTS: [i32; STATUS_FIELDS.len()] = [5, 5, 10, 5, 1, 3, 1];
+
 /// Portable identity. The human-readable version is checked separately.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct RulesIdentity {
@@ -41,7 +67,10 @@ fn canonical(v: f64) -> [u8; 8] {
 #[derive(Debug)]
 pub struct BattleRules {
     version: Option<String>,
+    pub(crate) catalog_digest: Option<[u8; 32]>,
     parameters: Option<Box<crate::parameters::Parameters>>,
+    matrix: Option<Box<TypeMatrix>>,
+    amounts: Option<[i32; STATUS_FIELDS.len()]>,
     ints: [i32; INT_KEYS.len()],
     rates: [f64; RATE_KEYS.len()],
 }
@@ -72,8 +101,11 @@ impl BattleRules {
     pub const SNOW_KEY: &'static str = INT_KEYS[0];
     // Used only by the original, unversioned constructor.
     pub(crate) const UPSTREAM: Self = Self {
-        version: None, parameters: None,
-        ints: [2, 2, 1],
+        version: None,
+        catalog_digest: None,
+        parameters: None,
+        amounts: None, matrix: None,
+        ints: [Weather::SNOW_FREEZE_STACKS, 2, 1],
         rates: [0.02, 0.02, 0.03],
     };
 
@@ -97,14 +129,58 @@ impl BattleRules {
             let (_, min, max) = RATES[j];
             v.is_finite() && (min..=max).contains(&v)
         })?;
-        Ok(Self { version: Some(version.to_owned()), parameters: None, ints, rates })
+        Ok(Self { version: Some(version.to_owned()), catalog_digest: None, parameters: None, ints, rates, amounts: None, matrix: None })
+    }
+
+    pub const MATRIX_LAYOUT: u32 = 5;
+
+    /// Layout 5 requires all named status rows and all ordered type pairs.
+    /// A failed matrix load never yields a status-only rules object.
+    pub fn load_with_matrix(
+        version: &str,
+        layout: u32,
+        values: &[(&str, i32)],
+        rates: &[(&str, f64)],
+        rows: &[(ElementType, ElementType, f64)],
+    ) -> Result<Self, &'static str> {
+        if layout != Self::MATRIX_LAYOUT {
+            return Err("matrix layout mismatch");
+        }
+        let mut rules = Self::load(version, Self::LAYOUT, values, rates)?;
+        rules.matrix = Some(Box::new(TypeMatrix::load(rows)?));
+        Ok(rules)
+    }
+
+    pub fn type_matrix(&self) -> Option<&TypeMatrix> {
+        self.matrix.as_deref()
+    }
+
+    pub fn layout(&self) -> u32 {
+        if self.matrix.is_some() { Self::MATRIX_LAYOUT } else { Self::LAYOUT }
+    }
+
+    /// Bind the complete status extension before sharing this object.
+    /// Versioned callers requesting the extension must supply every named row.
+    pub fn with_status_amounts(mut self, rows: &[(&str, i32)]) -> Result<Self, &'static str> {
+        if self.version.is_none() || self.amounts.is_some() {
+            return Err("invalid status binding");
+        }
+        self.amounts = Some(collect(&STATUS_FIELDS, rows, |_, n| (1..=10_000).contains(&n))?);
+        Ok(self)
+    }
+
+    pub(crate) fn status_amount(&self, slot: StatusAmount) -> i32 {
+        match &self.amounts {
+            Some(rows) => rows[slot as usize],
+            None => ORIGINAL_AMOUNTS[slot as usize],
+        }
     }
 
     /// Compute on the host boundary only, never inside a tick.
     pub fn identity(&self) -> RulesIdentity {
         let mut layout = Sha256::new();
         field(&mut layout, b"loy.rules.layout.v1");
-        layout.update(Self::LAYOUT.to_le_bytes());
+        layout.update(self.layout().to_le_bytes());
         let mut rows = Vec::with_capacity(INT_KEYS.len() + RATE_KEYS.len());
         for (j, &key) in INT_KEYS.iter().enumerate() {
             let (unit, min, max) = INTS[j];
@@ -124,9 +200,26 @@ impl BattleRules {
             field(&mut layout, min);
             field(&mut layout, max);
         }
+        if self.matrix.is_some() {
+            field(&mut layout, b"type_matrix.attack_then_defend.f64.v1");
+            field(&mut layout, &canonical(0.0));
+            field(&mut layout, &canonical(100.0));
+            for element in ElementType::ALL {
+                field(&mut layout, element.name().as_bytes());
+            }
+        }
+        if self.amounts.is_some() {
+            field(&mut layout, b"status.stacks.i32.v1");
+            field(&mut layout, &1_i32.to_le_bytes());
+            field(&mut layout, &10_000_i32.to_le_bytes());
+            for key in STATUS_FIELDS {
+                field(&mut layout, key.as_bytes());
+            }
+        }
         if self.parameters.is_some() {
             field(&mut layout, crate::parameters::SCHEMA.as_bytes());
         }
+        if self.catalog_digest.is_some() { field(&mut layout, b"battle.catalog.v1"); }
         let layout: [u8; 32] = layout.finalize().into();
         let mut content = Sha256::new();
         field(&mut content, b"loy.rules.content.v1");
@@ -134,10 +227,23 @@ impl BattleRules {
         for (_, _, _, _, _, value) in rows {
             field(&mut content, &value);
         }
+        if let Some(matrix) = self.type_matrix() {
+            for attack in ElementType::ALL {
+                for defend in ElementType::ALL {
+                    field(&mut content, &canonical(matrix.get(attack, defend)));
+                }
+            }
+        }
+        if let Some(amounts) = self.amounts {
+            for value in amounts {
+                field(&mut content, &value.to_le_bytes());
+            }
+        }
         if let Some(values) = &self.parameters {
             for value in &values.ints { content.update(value.to_le_bytes()); }
             for &value in &values.rates { content.update(canonical(value)); }
         }
+        if let Some(digest) = self.catalog_digest { content.update(digest); }
         RulesIdentity { layout, content: content.finalize().into() }
     }
 
@@ -350,7 +456,145 @@ impl BattleRules {
         if self.version.is_none() || self.parameters.is_some() {
             return Err("invalid parameter binding");
         }
+        // These fields describe independent behavior proposals in #588.
+        // Keep their indices stable but never activate them through migration.
+        if [910, 920, 923, 924].iter().any(|&i| parameters.ints[i] != 0) {
+            return Err("unsupported mechanism variant");
+        }
         self.parameters = Some(Box::new(parameters));
         Ok(self)
+    }
+
+    pub(crate) fn has_parameters(&self) -> bool { self.parameters.is_some() }
+
+    #[inline]
+    pub(crate) fn param_i32(&self, slot: usize, legacy: i32) -> i32 {
+        self.parameters.as_ref().map_or(legacy, |p| p.ints[slot])
+    }
+
+    #[inline]
+    pub(crate) fn param_f64(&self, slot: usize, legacy: f64) -> f64 {
+        self.parameters.as_ref().map_or(legacy, |p| p.rates[slot])
+    }
+}
+
+// Preserve the existing value constructor for standalone handlers.
+macro_rules! bound_handler {
+    ($vis:vis $name:ident) => {
+        #[allow(non_upper_case_globals)]
+        $vis const $name: $name = $name { bound: None };
+        impl $name {
+            fn bound_rules(&self) -> &crate::balance::BattleRules {
+                static ORIGINAL: crate::balance::BattleRules = crate::balance::BattleRules::UPSTREAM;
+                self.bound.as_deref().unwrap_or(&ORIGINAL)
+            }
+        }
+    };
+}
+pub(crate) use bound_handler;
+
+macro_rules! bind_handler {
+    () => {
+        fn bind_parameters(&mut self, rules: &std::sync::Arc<crate::balance::BattleRules>) {
+            self.bound = rules.has_parameters().then(|| rules.clone());
+        }
+    };
+}
+pub(crate) use bind_handler;
+
+impl BattleRules {
+    pub(crate) fn freeze_line(&self, max_hp: i32, stacks: i32) -> i32 {
+        let percent = self.param_i32(812, 5);
+        let line = i128::from(max_hp) * i128::from(stacks) * i128::from(percent) / 100;
+        line.clamp(0, i128::from(i32::MAX)) as i32
+    }
+}
+
+impl BattleRules {
+    pub fn damage_formula(&self) -> damage_core::DamageFormula {
+        damage_core::DamageFormula::new(
+            self.param_f64(259, 45.0), self.param_f64(258, 10.0),
+            self.param_f64(257, 41.0), self.param_i32(861, 24),
+        ).expect("validated damage coefficient schema")
+    }
+}
+
+impl BattleRules {
+    pub fn stat_formula(&self) -> damage_core::StatFormula {
+        damage_core::StatFormula::new(
+            [self.param_f64(245, 25.0) as f32, self.param_f64(246, 50.0) as f32,
+             self.param_f64(247, 10.0) as f32],
+            [self.param_i32(862, 2), self.param_i32(863, 2)],
+            [self.param_f64(260, 100.0) as f32, self.param_f64(261, 100.0) as f32,
+             self.param_f64(262, 200.0) as f32, self.param_f64(263, 200.0) as f32],
+        ).expect("validated stat coefficient schema")
+    }
+}
+
+/// Four low bits correspond to the ordered battle slots, independently of skill IDs.
+pub(crate) fn matches_slot(position: Option<usize>, mask: i32) -> bool {
+    position.is_some_and(|i| i < 4 && mask & (1 << i) != 0)
+}
+
+impl BattleRules {
+    pub(crate) fn apply_wish_fields(&self, spec: &mut crate::models::battle_skill_spec::BattleSkillSpec) {
+        spec.power = self.param_i32(905, spec.power);
+        spec.energy_cost = self.param_i32(906, spec.energy_cost);
+    }
+}
+
+impl BattleRules {
+    pub fn reverse_stats(&self, base: &damage_core::PetBaseStats, observed: &damage_core::PetStats,
+        rounding: damage_core::RoundingMode, iv_max: i32, cultivation: damage_core::cultivation::Cultivation,
+    ) -> Vec<damage_core::stat_reverse::NatureSolution> {
+        damage_core::stat_reverse::reverse_pet_stats_at_with_formula(
+            self.stat_formula(), self.param_i32(913, 3) as usize,
+            base, observed, rounding, iv_max, cultivation)
+    }
+
+    pub fn estimate_ko_turns(&self, damage: i32, hp: i32, cost: i32) -> Option<u32> {
+        damage_core::ko_turns_with_focus_with_rules(
+            self.param_i32(917, 10),
+            self.param_f64(276, 5.0), damage, hp, cost)
+    }
+
+    pub fn type_effects(&self, effects: &[damage_core::TypeEffectiveness]) -> f64 {
+        damage_core::calculate_type_modifier_with_rules(
+            self.param_f64(275, 0.5), effects)
+    }
+}
+
+impl BattleRules {
+    /// Use this profile for a new PVP import. An observed level remains authoritative.
+    pub fn pvp_cultivation(&self) -> damage_core::cultivation::Cultivation {
+        use damage_core::cultivation::Cultivation;
+        let original = Cultivation::pvp();
+        Cultivation::with_growth_level(
+            self.param_i32(914, original.level),
+            self.param_i32(918, original.breakthrough_stage),
+            self.param_i32(919, original.growth_level),
+        )
+    }
+}
+
+impl BattleRules {
+    pub(crate) fn stat_percent(&self, stages: i32) -> i64 {
+        (self.param_f64(177, 0.10) * f64::from(stages) * 100.0).round() as i64
+    }
+
+    pub(crate) fn in_burst_window(&self, turn: i32, pet: &crate::models::pet_battle_state::PetBattleState) -> bool {
+        let start = pet.burst_entry_turn;
+        let extra = if pet.trait_buffs.get("连续负荷") == Some(&1) {
+            self.param_i32(927, 1)
+        } else { 0 };
+        start >= 0 && i64::from(turn) <= i64::from(start) + i64::from(self.param_i32(926, 1)) + i64::from(extra)
+    }
+
+    pub(crate) fn choice_discount(&self, name: &str) -> i32 {
+        match name {
+            "超声波" => self.param_i32(578, 1),
+            "龙守望" => self.param_i32(650, 1),
+            _ => 0,
+        }
     }
 }

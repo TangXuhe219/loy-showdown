@@ -14,7 +14,8 @@ use crate::models::pet_battle_state::PetBattleState;
 ///   写入 per-pet trait_buffs，离场随换人清空、再入场按当时计数重写——
 ///   在场期间数值恒定为入场时点值，忠实于「入场时获得」语义；
 /// - 「双攻」= `attack`（双攻通道），每层 +10%。
-pub struct JiuWanJuTrait;
+pub struct JiuWanJuTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub JiuWanJuTrait);
 
 impl JiuWanJuTrait {
     /// 每个不同系别提供的双攻加成（+10% = 0.10）。
@@ -24,6 +25,7 @@ impl JiuWanJuTrait {
 }
 
 impl Trait for JiuWanJuTrait {
+    crate::balance::bind_handler!();
     fn on_switch_in(
         &self,
         ctx: &mut dyn EffectContext,
@@ -39,7 +41,7 @@ impl Trait for JiuWanJuTrait {
                     "    [旧玩具] {} 入场，按己方 {} 个不同系别获得双攻+{}%",
                     name,
                     distinct,
-                    distinct * 10
+                    (((distinct as f64) * self.bound_rules().param_f64(156, Self::ATTACK_BONUS_PER_TYPE)) * 100.0).round() as i64
                 ));
             }
         }
@@ -56,7 +58,7 @@ impl Trait for JiuWanJuTrait {
             return 0.0;
         }
         let stacks = pet.trait_buffs.get(Self::STACKS_KEY).copied().unwrap_or(0);
-        stacks as f64 * Self::ATTACK_BONUS_PER_TYPE
+        stacks as f64 * self.bound_rules().param_f64(156, Self::ATTACK_BONUS_PER_TYPE)
     }
 
     fn get_passive_bonus_label(
@@ -67,7 +69,7 @@ impl Trait for JiuWanJuTrait {
     ) -> Option<String> {
         let stacks = pet.trait_buffs.get(Self::STACKS_KEY).copied().unwrap_or(0);
         if stacks > 0 {
-            Some(format!("双攻+{}%", stacks * 10))
+            Some(format!("双攻+{}%", (((stacks as f64) * self.bound_rules().param_f64(156, Self::ATTACK_BONUS_PER_TYPE)) * 100.0).round() as i64))
         } else {
             None
         }

@@ -36,6 +36,10 @@ impl MarkEffectResolver {
         skill: &BattleSkillSpec,
         is_first: bool,
     ) -> (f64, i32) {
+        let source = state.sides[side_idx].pets.get(state.sides[side_idx].current_idx)
+            .and_then(|pet| pet.parameter_source.clone());
+        static ORIGINAL: crate::balance::BattleRules = crate::balance::BattleRules::UPSTREAM;
+        let parameters = source.as_deref().unwrap_or(&ORIGINAL);
         let mut power_percent_delta = 0.0;
         let mut power_flat_delta = 0;
 
@@ -44,13 +48,13 @@ impl MarkEffectResolver {
         // 蓄势印记：攻击技能威力 +30%/层
         let charge_stacks = state.sides[side_idx].stacks_of(MarkType::Charge);
         if charge_stacks > 0 && is_attack_skill {
-            power_percent_delta += 0.3 * charge_stacks as f64;
+            power_percent_delta += parameters.param_f64(249, 0.3) * charge_stacks as f64;
         }
 
         // 风起印记：先手攻击时威力 +20%/层
         let wind_stacks = state.sides[side_idx].stacks_of(MarkType::Wind);
         if wind_stacks > 0 && is_first && is_attack_skill {
-            power_percent_delta += 0.2 * wind_stacks as f64;
+            power_percent_delta += parameters.param_f64(251, 0.2) * wind_stacks as f64;
         }
 
         // 蓄电印记：攻击技能迸发威力 +10/层（仅精灵入场当回合）
@@ -62,14 +66,14 @@ impl MarkEffectResolver {
                 .get("_electricMarkEntryTurn")
                 .copied();
             if entry_turn == Some(state.turn) {
-                power_flat_delta += 10 * electric_stacks;
+                power_flat_delta += parameters.param_i32(854, 10) * electric_stacks;
             }
         }
 
         // 攻击印记：全技能威力 +10%/层
         let attack_stacks = state.sides[side_idx].stacks_of(MarkType::Attack);
         if attack_stacks > 0 {
-            power_percent_delta += 0.1 * attack_stacks as f64;
+            power_percent_delta += parameters.param_f64(252, 0.1) * attack_stacks as f64;
         }
 
         (power_percent_delta, power_flat_delta)
@@ -93,8 +97,12 @@ impl MarkEffectResolver {
 
     /// 获取印记对速度的修正量（减速印记 速度-10/层）。
     pub fn get_speed_delta(state: &BattleState, side_idx: usize) -> i32 {
+        let source = state.sides[side_idx].pets.get(state.sides[side_idx].current_idx)
+            .and_then(|pet| pet.parameter_source.clone());
+        static ORIGINAL: crate::balance::BattleRules = crate::balance::BattleRules::UPSTREAM;
+        let parameters = source.as_deref().unwrap_or(&ORIGINAL);
         let slow_stacks = state.sides[side_idx].stacks_of(MarkType::Slow);
-        -10 * slow_stacks
+        -parameters.param_i32(855, 10) * slow_stacks
     }
 
     /// 应用龙噬印记的增益效果（3费技能后施加 4 层物攻 + 4 层魔攻增益，
@@ -102,9 +110,13 @@ impl MarkEffectResolver {
     /// 核实，静态 DESC_NOTE_CONF 的 +30% 为滞后版本）。
     /// 萌芽印记加成叠加其上（对齐 Dart：萌芽层数加到固定层数上）。
     pub fn apply_dragon_mark_buff(state: &mut BattleState, side_idx: usize) {
+        let source = state.sides[side_idx].pets.get(state.sides[side_idx].current_idx)
+            .and_then(|pet| pet.parameter_source.clone());
+        static ORIGINAL: crate::balance::BattleRules = crate::balance::BattleRules::UPSTREAM;
+        let parameters = source.as_deref().unwrap_or(&ORIGINAL);
         use crate::models::buff::{BuffEntry, BuffKey, BuffType, BuffPolarity};
         let sprout_bonus = state.sides[side_idx].stacks_of(MarkType::Sprout);
-        let stacks_each = 4 + sprout_bonus;
+        let stacks_each = parameters.param_i32(853, 4) + sprout_bonus;
         let pet = &mut state.sides[side_idx].current_pet_mut();
         let atk_key = BuffKey::Typed {
             buff_type: BuffType::Attack,
@@ -152,12 +164,16 @@ impl MarkEffectResolver {
     /// 爆发可能致死（take_damage 置 fainted），由调用方所在阶段的标准阵亡
     /// 结算接管。事件口径与 Dart 一致：仅日志，不另发事件。
     pub fn apply_induction_burst_if_due(state: &mut BattleState, side_idx: usize) {
+        let source = state.sides[side_idx].pets.get(state.sides[side_idx].current_idx)
+            .and_then(|pet| pet.parameter_source.clone());
+        static ORIGINAL: crate::balance::BattleRules = crate::balance::BattleRules::UPSTREAM;
+        let parameters = source.as_deref().unwrap_or(&ORIGINAL);
         loop {
             let stacks = state.sides[side_idx].stacks_of(MarkType::ElectricInduction);
-            if stacks < 2 || state.sides[side_idx].current_pet().fainted {
+            if stacks < parameters.param_i32(859, 2) || state.sides[side_idx].current_pet().fainted {
                 break;
             }
-            state.sides[side_idx].reduce_mark(MarkType::ElectricInduction, 2);
+            state.sides[side_idx].reduce_mark(MarkType::ElectricInduction, parameters.param_i32(859, 2));
             let remaining = state.sides[side_idx].stacks_of(MarkType::ElectricInduction);
             let is_electric = state.sides[side_idx]
                 .current_pet()
@@ -167,24 +183,23 @@ impl MarkEffectResolver {
                 .any(|t| t == "electric");
             if is_electric {
                 let name = state.sides[side_idx].current_pet().spec.name.clone();
-                state.add_log(format!(
-                    "    [引电爆发] {name} 为电系精灵，免疫伤害（消耗2层引电，剩余 {remaining} 层）"
-                ));
+                state.add_log(format!("    [引电爆发] {name} 为电系精灵，免疫伤害（消耗{v0}层引电，剩余 {remaining} 层）",
+                v0 = parameters.param_i32(859, 2)));
                 continue;
             }
             let (name, max_hp) = {
                 let pet = state.sides[side_idx].current_pet();
                 (pet.spec.name.clone(), pet.max_hp)
             };
-            let damage = ((max_hp as f64) * 0.25).floor() as i32;
+            let damage = ((max_hp as f64) * parameters.param_f64(255, 0.25)).floor() as i32;
             let actual = state.sides[side_idx].current_pet_mut().take_damage(damage);
             state.add_event(BattleEvent::StatusTick {
                 pet_id: state.sides[side_idx].current_pet().spec.id.clone(),
                 status_type: "electric_induction".into(), damage: actual,
             });
-            state.add_log(format!(
-                "    [引电爆发] {name} 受到 {actual} 点电系伤害（25% maxHp={max_hp}，消耗2层引电，剩余 {remaining} 层）"
-            ));
+            state.add_log(format!("    [引电爆发] {name} 受到 {actual} 点电系伤害（{v0}% maxHp={max_hp}，消耗{v1}层引电，剩余 {remaining} 层）",
+                v0 = ((parameters.param_f64(255, 0.25)) * 100.0).round() as i64,
+                v1 = parameters.param_i32(859, 2)));
             if state.sides[side_idx].current_pet().fainted {
                 let name = state.sides[side_idx].current_pet().spec.name.clone();
                 state.add_log(format!("    [引电爆发] {name} 力竭"));
@@ -203,13 +218,17 @@ impl MarkEffectResolver {
     ///
     /// 返回 `true` = 棘刺入场伤害致死（由调用方的标准阵亡结算接管）。
     pub fn apply_switch_in_marks(state: &mut BattleState, side_idx: usize) -> bool {
+        let source = state.sides[side_idx].pets.get(state.sides[side_idx].current_idx)
+            .and_then(|pet| pet.parameter_source.clone());
+        static ORIGINAL: crate::balance::BattleRules = crate::balance::BattleRules::UPSTREAM;
+        let parameters = source.as_deref().unwrap_or(&ORIGINAL);
         let thorn_stacks = state.sides[side_idx].stacks_of(MarkType::Thorn);
         if thorn_stacks > 0 {
             let (name, pet_id, max_hp) = {
                 let pet = state.sides[side_idx].current_pet();
                 (pet.spec.name.clone(), pet.spec.id.clone(), pet.max_hp)
             };
-            let damage = ((max_hp as f64) * 0.06 * thorn_stacks as f64).floor() as i32;
+            let damage = ((max_hp as f64) * parameters.param_f64(250, 0.06) * thorn_stacks as f64).floor() as i32;
             let actual = state.sides[side_idx].current_pet_mut().take_damage(damage);
             let (hp_now, max_hp) = {
                 let pet = state.sides[side_idx].current_pet();
@@ -273,6 +292,10 @@ impl MarkEffectResolver {
         side_idx: usize,
         new_pet_idx: usize,
     ) {
+        let source = state.sides[side_idx].pets.get(state.sides[side_idx].current_idx)
+            .and_then(|pet| pet.parameter_source.clone());
+        static ORIGINAL: crate::balance::BattleRules = crate::balance::BattleRules::UPSTREAM;
+        let parameters = source.as_deref().unwrap_or(&ORIGINAL);
         use crate::engine::pseudo_random::pick_index;
         use crate::models::buff::{BuffEntry, BuffKey, BuffPolarity, BuffType};
         let stacks = state.sides[side_idx].stacks_of(MarkType::DarkSurge);
@@ -346,9 +369,9 @@ impl MarkEffectResolver {
             ));
             return;
         }
-        let mut applied = 0i32;
+        let mut applied = 0i64;
         for round in 0..stacks {
-            for i in 0..5 {
+            for i in 0..(parameters.param_i32(849, 5) as usize) {
                 let salt = 0xDA12_0001_u64
                     ^ ((state.turn as u64) << 16)
                     ^ ((round as u64) << 8)
@@ -363,7 +386,7 @@ impl MarkEffectResolver {
                     from_trait: false,
                 };
                 let existing = pet.buffs.get(&key).map(|e| e.stacks).unwrap_or(0);
-                let new_stacks = existing - 1;
+                let new_stacks = existing.saturating_sub(parameters.param_i32(848, 1));
                 if new_stacks == 0 {
                     pet.buffs.remove(&key);
                 } else {
@@ -377,7 +400,7 @@ impl MarkEffectResolver {
                         },
                     );
                 }
-                applied += 1;
+                applied += i64::from(existing) - i64::from(new_stacks);
             }
         }
         let name = state.sides[side_idx].pets[new_pet_idx].spec.name.clone();

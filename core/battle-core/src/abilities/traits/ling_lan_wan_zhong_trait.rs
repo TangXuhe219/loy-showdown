@@ -14,7 +14,7 @@ impl Trait for LingLanWanZhongTrait {
             return; // 已触发过
         }
         ctx.set_trait_buff_by_pet_idx(side_idx, pet_idx, "铃兰晚钟", 1);
-        let half_hp = ctx.get_current_hp_by_pet_idx(side_idx, pet_idx) / 2;
+        let half_hp = ctx.get_current_hp_by_pet_idx(side_idx, pet_idx) / ctx.battle_rules().param_i32(648, 2);
         if half_hp > 0 {
             ctx.take_damage_by_pet_idx(side_idx, pet_idx, half_hp);
         }

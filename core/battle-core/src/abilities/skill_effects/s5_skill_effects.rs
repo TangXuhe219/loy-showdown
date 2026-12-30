@@ -37,8 +37,9 @@ fn reduce(ctx: &mut dyn EffectContext, side: usize, reduction: f64) {
 pub struct ZhouHuoSkillEffect;
 impl SkillEffect for ZhouHuoSkillEffect {
     fn apply_status_effect(&self, ctx: &mut dyn EffectContext, attacker_idx: usize, skill: &BattleSkillSpec) {
-        ctx.add_mark(attacker_idx, MarkType::Dragon, 2);
-        ctx.add_log(format!("    [{}] 自己获得2层龙噬印记", skill.name));
+        ctx.add_mark(attacker_idx, MarkType::Dragon, ctx.battle_rules().param_i32(449, 2));
+        ctx.add_log(format!("    [{}] 自己获得{v0}层龙噬印记", skill.name,
+                v0 = ctx.battle_rules().param_i32(449, 2)));
     }
 }
 
@@ -46,11 +47,13 @@ impl SkillEffect for ZhouHuoSkillEffect {
 ///
 /// on_after_skill_used 监听任意已用技能 is_charge_skill → 自身 overrides 累加 -2
 /// （能耗下限 0 由引擎保证；换人清空与 overrides 通道语义一致）。
-pub struct ShenHongLongJiSkillEffect;
+pub struct ShenHongLongJiSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub ShenHongLongJiSkillEffect);
 impl SkillEffect for ShenHongLongJiSkillEffect {
+    crate::balance::bind_handler!();
     fn get_conditional_cost_delta(&self, state: &crate::models::battle_state::BattleState,
         side: usize, _: &BattleSkillSpec) -> i32 {
-        -2 * state.sides[side].current_pet().charge_starts
+        -self.bound_rules().param_i32(275, 2) * state.sides[side].current_pet().charge_starts
     }
 
     fn on_after_skill_used(
@@ -63,12 +66,11 @@ impl SkillEffect for ShenHongLongJiSkillEffect {
         if !used_skill.is_charge_skill {
             return;
         }
-        ctx.add_skill_cost_delta(side_idx, &skill.name, -2);
-        ctx.add_log(format!(
-            "    [{}] 进入蓄力状态 → 本技能能耗永久-2（累计{}）",
+        ctx.add_skill_cost_delta(side_idx, &skill.name, -ctx.battle_rules().param_i32(276, 2));
+        ctx.add_log(format!("    [{}] 进入蓄力状态 → 本技能能耗永久-{v0}（累计{}）",
             skill.name,
-            ctx.get_skill_cost_delta(side_idx, &skill.name)
-        ));
+            ctx.get_skill_cost_delta(side_idx, &skill.name),
+                v0 = ctx.battle_rules().param_i32(276, 2)));
     }
 }
 
@@ -78,9 +80,11 @@ impl SkillEffect for ShenHongLongJiSkillEffect {
 pub struct KuangWuZhiHuanSkillEffect;
 impl SkillEffect for KuangWuZhiHuanSkillEffect {
     fn apply_status_effect(&self, ctx: &mut dyn EffectContext, attacker_idx: usize, skill: &BattleSkillSpec) {
-        ctx.apply_buff(attacker_idx, "magicAttack", 12);
-        ctx.set_switch_lock(attacker_idx, 3);
-        ctx.add_log(format!("    [{}] 魔攻+120%，禁足3回合", skill.name));
+        ctx.apply_buff(attacker_idx, "magicAttack", ctx.battle_rules().param_i32(161, 12));
+        ctx.set_switch_lock(attacker_idx, ctx.battle_rules().param_i32(162, 3));
+        ctx.add_log(format!("    [{}] 魔攻+{v0}%，禁足{v1}回合", skill.name,
+                v0 = ctx.battle_rules().stat_percent(ctx.battle_rules().param_i32(161, 12)),
+                v1 = ctx.battle_rules().param_i32(162, 3)));
     }
 }
 
@@ -103,8 +107,9 @@ impl SkillEffect for GuoChongDianSkillEffect {
             return;
         }
         ctx.add_trait_buff(side_idx, "过充电_已触发", 1);
-        ctx.add_skill_power_delta(side_idx, &skill.name, 30);
-        ctx.add_log(format!("    [{}] 聚能≥1次 → 本技能威力永久+30", skill.name));
+        ctx.add_skill_power_delta(side_idx, &skill.name, ctx.battle_rules().param_i32(111, 30));
+        ctx.add_log(format!("    [{}] 聚能过 → 本技能威力永久+{v0}", skill.name,
+                v0 = ctx.battle_rules().param_i32(111, 30)));
     }
 }
 
@@ -112,8 +117,9 @@ impl SkillEffect for GuoChongDianSkillEffect {
 pub struct JingZheSkillEffect;
 impl SkillEffect for JingZheSkillEffect {
     fn apply_status_effect(&self, ctx: &mut dyn EffectContext, _attacker_idx: usize, skill: &BattleSkillSpec) {
-        ctx.set_weather(crate::models::battle_state::Weather::Thunder, 8);
-        ctx.add_log(format!("    [{}] 天气变为雷鸣，持续8回合", skill.name));
+        ctx.set_weather(crate::models::battle_state::Weather::Thunder, ctx.battle_rules().param_i32(153, 8));
+        ctx.add_log(format!("    [{}] 天气变为雷鸣，持续{v0}回合", skill.name,
+                v0 = ctx.battle_rules().param_i32(153, 8)));
     }
 }
 
@@ -130,14 +136,14 @@ impl SkillEffect for XuBeiSkillEffect {
             + ctx.get_trait_buff_stacks(attacker_idx, "水翼飞升");
         let extra = ctx.active_cost_delta(attacker_idx)
             .map_or_else(|| discount - ctx.get_skill_cost_delta(attacker_idx, &skill.name), |n| -n).max(0);
-        let layers = 5 + 5 * extra;
+        let layers = ctx.battle_rules().param_i32(715, 5) + ctx.battle_rules().param_i32(716, 5) * extra;
         ctx.apply_buff(attacker_idx, "attack", layers);
         ctx.apply_buff(attacker_idx, "magicAttack", layers);
-        ctx.add_log(format!(
-            "    [{}] 双攻+{}%（基础50% + 减耗×50%）",
+        ctx.add_log(format!("    [{}] 双攻+{}%（基础{v0}% + 减耗×{v1}%）",
             skill.name,
-            layers * 10
-        ));
+            ctx.battle_rules().stat_percent(layers),
+                v0 = ctx.battle_rules().stat_percent(ctx.battle_rules().param_i32(715, 5)),
+                v1 = ctx.battle_rules().stat_percent(ctx.battle_rules().param_i32(716, 5))));
     }
 }
 
@@ -151,15 +157,17 @@ impl SkillEffect for LiAnLiuSkillEffect {
         skill: &BattleSkillSpec,
         _used_skill: &BattleSkillSpec,
     ) {
-        if ctx.get_skill_type_use_count(side_idx, "water") < 2 {
+        if ctx.get_skill_type_use_count(side_idx, "water") < ctx.battle_rules().param_i32(646, 2) {
             return;
         }
         if ctx.get_trait_buff_stacks(side_idx, "离岸流_已触发") > 0 {
             return;
         }
-        ctx.add_trait_buff(side_idx, "离岸流_已触发", 1);
-        ctx.add_skill_cost_delta(side_idx, &skill.name, -3);
-        ctx.add_log(format!("    [{}] 水系技能≥2次 → 本技能能耗永久-3", skill.name));
+        ctx.add_trait_buff(side_idx, "离岸流_已触发", ctx.battle_rules().param_i32(647, 1));
+        ctx.add_skill_cost_delta(side_idx, &skill.name, -ctx.battle_rules().param_i32(169, 3));
+        ctx.add_log(format!("    [{}] 水系技能≥{v0}次 → 本技能能耗永久-{v1}", skill.name,
+                v0 = ctx.battle_rules().param_i32(646, 2),
+                v1 = ctx.battle_rules().param_i32(169, 3)));
     }
 }
 
@@ -169,7 +177,8 @@ impl SkillEffect for LiAnLiuSkillEffect {
 pub struct DanKeSkillEffect;
 impl SkillEffect for DanKeSkillEffect {
     fn apply_status_effect(&self, ctx: &mut dyn EffectContext, attacker_idx: usize, _skill: &BattleSkillSpec) {
-        reduce(ctx, attacker_idx, 0.60);
+        let amount = ctx.battle_rules().param_f64(27, 0.60);
+        reduce(ctx, attacker_idx, amount);
     }
 
     fn apply_on_counter_success(
@@ -181,7 +190,7 @@ impl SkillEffect for DanKeSkillEffect {
         _result: &DamageResult,
     ) {
         let opp = ctx.opponent_index(attacker_idx);
-        ctx.remove_positive_buffs(opp, 99);
+        ctx.remove_positive_buffs(opp, ctx.battle_rules().param_i32(503, 99));
         ctx.add_log(format!("    [{}] 应对攻击：驱散对方所有增益", skill.name));
     }
 }
@@ -192,19 +201,22 @@ impl SkillEffect for DanKeSkillEffect {
 ///
 /// 慢速先手仅作用于 `skill_phase_resolver::resolve_skill_order` 速度层比较
 /// （2026-10-27 用户口径：应对/priority 分支不受影响，DBT-ENGINE-028-⑤）。
-pub struct ZhuMengSkillEffect;
+pub struct ZhuMengSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub ZhuMengSkillEffect);
 impl SkillEffect for ZhuMengSkillEffect {
+    crate::balance::bind_handler!();
     fn rule_capabilities(&self) -> Vec<crate::abilities::rule_capability::RuleCapability> {
         vec![crate::abilities::rule_capability::RuleCapability::Weather {
             weather: "dreamland".to_string(),
-            duration: 8,
+            duration: self.bound_rules().param_i32(455, 8),
             speed_order: "inverted".to_string(),
         }]
     }
 
     fn apply_status_effect(&self, ctx: &mut dyn EffectContext, _attacker_idx: usize, skill: &BattleSkillSpec) {
-        ctx.set_weather(Weather::Dreamland, 8);
-        ctx.add_log(format!("    [{}] 天气变为霞光梦境，持续8回合（慢速先出手）", skill.name));
+        ctx.set_weather(Weather::Dreamland, ctx.battle_rules().param_i32(455, 8));
+        ctx.add_log(format!("    [{}] 天气变为霞光梦境，持续{v0}回合（慢速先出手）", skill.name,
+                v0 = ctx.battle_rules().param_i32(455, 8)));
     }
 }
 
@@ -214,7 +226,8 @@ impl SkillEffect for ZhuMengSkillEffect {
 pub struct WaiFuChuanBoSkillEffect;
 impl SkillEffect for WaiFuChuanBoSkillEffect {
     fn apply_status_effect(&self, ctx: &mut dyn EffectContext, attacker_idx: usize, _skill: &BattleSkillSpec) {
-        reduce(ctx, attacker_idx, 0.80);
+        let amount = ctx.battle_rules().param_f64(94, 0.80);
+        reduce(ctx, attacker_idx, amount);
     }
 
     fn apply_on_counter_success(
@@ -226,8 +239,9 @@ impl SkillEffect for WaiFuChuanBoSkillEffect {
         _result: &DamageResult,
     ) {
         let opp = ctx.opponent_index(attacker_idx);
-        ctx.add_status_with_source(opp, StatusType::Parasite, 2, attacker_idx);
-        ctx.add_log(format!("    [{}] 应对攻击：敌方获得2层寄生", skill.name));
+        ctx.add_status_with_source(opp, StatusType::Parasite, ctx.battle_rules().param_i32(355, 2), attacker_idx);
+        ctx.add_log(format!("    [{}] 应对攻击：敌方获得{v0}层寄生", skill.name,
+                v0 = ctx.battle_rules().param_i32(355, 2)));
     }
 }
 
@@ -254,8 +268,9 @@ pub struct YanShuangSkillEffect;
 impl SkillEffect for YanShuangSkillEffect {
     fn apply_status_effect(&self, ctx: &mut dyn EffectContext, attacker_idx: usize, skill: &BattleSkillSpec) {
         let opp = ctx.opponent_index(attacker_idx);
-        ctx.add_status(opp, StatusType::Freeze, 8);
-        ctx.add_log(format!("    [{}] 敌方获得8层冻结", skill.name));
+        ctx.add_status(opp, StatusType::Freeze, ctx.battle_rules().param_i32(404, 8));
+        ctx.add_log(format!("    [{}] 敌方获得{v0}层冻结", skill.name,
+                v0 = ctx.battle_rules().param_i32(404, 8)));
     }
 }
 
@@ -273,7 +288,7 @@ impl SkillEffect for LanYiSkillEffect {
         _result: &DamageResult,
     ) {
         let cur = ctx.get_mark_stacks(defender_idx, MarkType::Meteor);
-        let add = if cur < 4 { 4 - cur } else { 1 };
+        let add = if cur < ctx.battle_rules().param_i32(166, 4) { ctx.battle_rules().param_i32(166, 4) - cur } else { ctx.battle_rules().param_i32(642, 1) };
         ctx.add_mark(defender_idx, MarkType::Meteor, add);
         ctx.add_log(format!("    [{}] 敌方星陨 +{}（当前{}层）", skill.name, add, cur + add));
     }
@@ -288,7 +303,8 @@ impl SkillEffect for LanYiSkillEffect {
 pub struct ReQiaoSkillEffect;
 impl SkillEffect for ReQiaoSkillEffect {
     fn apply_status_effect(&self, ctx: &mut dyn EffectContext, attacker_idx: usize, _skill: &BattleSkillSpec) {
-        reduce(ctx, attacker_idx, 0.80);
+        let amount = ctx.battle_rules().param_f64(68, 0.80);
+        reduce(ctx, attacker_idx, amount);
     }
 
     fn apply_on_counter_success(
@@ -300,8 +316,9 @@ impl SkillEffect for ReQiaoSkillEffect {
         _result: &DamageResult,
     ) {
         let opp = ctx.opponent_index(attacker_idx);
-        ctx.apply_buff(opp, "magicDefense", -6);
-        ctx.add_log(format!("    [{}] 应对攻击：敌方魔防-60%", skill.name));
+        ctx.apply_buff(opp, "magicDefense", -ctx.battle_rules().param_i32(256, 6));
+        ctx.add_log(format!("    [{}] 应对攻击：敌方魔防-{v0}%", skill.name,
+                v0 = ctx.battle_rules().stat_percent(ctx.battle_rules().param_i32(256, 6))));
     }
 }
 
@@ -318,15 +335,17 @@ impl SkillEffect for LengDongSkillEffect {
         skill: &BattleSkillSpec,
         _result: &DamageResult,
     ) {
-        if ctx.get_freeze_stacks(defender_idx) < 2 {
+        if ctx.get_freeze_stacks(defender_idx) < ctx.battle_rules().param_i32(167, 2) {
             return;
         }
         let cur = ctx.get_trait_buff_stacks(defender_idx, "costIncrease");
-        if cur >= 10 {
+        if cur >= ctx.battle_rules().param_i32(168, 10) {
             return;
         }
-        ctx.add_trait_buff(defender_idx, "costIncrease", cur + 1);
-        ctx.add_log(format!("    [{}] 敌方冻结≥2层 → 敌方全技能能耗+1（累计+{}）", skill.name, cur + 1));
+        ctx.add_trait_buff(defender_idx, "costIncrease", cur + ctx.battle_rules().param_i32(645, 1));
+        ctx.add_log(format!("    [{}] 敌方冻结≥{v0}层 → 敌方全技能能耗+{v1}（累计+{}）", skill.name, cur + ctx.battle_rules().param_i32(645, 1),
+                v0 = ctx.battle_rules().param_i32(167, 2),
+                v1 = ctx.battle_rules().param_i32(645, 1)));
     }
 }
 
@@ -343,8 +362,9 @@ impl SkillEffect for XiaZheSkillEffect {
     }
 
     fn apply_status_effect(&self, ctx: &mut dyn EffectContext, attacker_idx: usize, skill: &BattleSkillSpec) {
-        ctx.grant_random_devotion(attacker_idx, 2);
-        ctx.add_log(format!("    [{}] 己方队伍获得2次随机奉献", skill.name));
+        ctx.grant_random_devotion(attacker_idx, ctx.battle_rules().param_i32(381, 2));
+        ctx.add_log(format!("    [{}] 己方队伍获得{v0}次随机奉献", skill.name,
+                v0 = ctx.battle_rules().param_i32(381, 2)));
     }
 
     fn apply_on_counter_success(
@@ -356,9 +376,10 @@ impl SkillEffect for XiaZheSkillEffect {
         _result: &DamageResult,
     ) {
         for t in DevotionType::all() {
-            ctx.add_devotion(attacker_idx, *t, 1);
+            ctx.add_devotion(attacker_idx, *t, ctx.battle_rules().param_i32(380, 1));
         }
-        ctx.add_log(format!("    [{}] 应对防御：获得所有种类的奉献各1次", skill.name));
+        ctx.add_log(format!("    [{}] 应对防御：获得所有种类的奉献各{v0}次", skill.name,
+                v0 = ctx.battle_rules().param_i32(380, 1)));
     }
 }
 
@@ -374,8 +395,10 @@ impl SkillEffect for LingRaoSkillEffect {}
 /// 投毒 — 造成物伤，使敌方获得至少2次中毒后，每次使用本技能攻击中毒目标威力+25。
 ///
 /// 命中后确保敌方中毒 ≥2 层；条件固定威力对中毒目标（≥2 层）生效。
-pub struct TouDuSkillEffect;
+pub struct TouDuSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub TouDuSkillEffect);
 impl SkillEffect for TouDuSkillEffect {
+    crate::balance::bind_handler!();
     fn apply_after_damage(
         &self,
         ctx: &mut dyn EffectContext,
@@ -385,9 +408,10 @@ impl SkillEffect for TouDuSkillEffect {
         _result: &DamageResult,
     ) {
         let cur = ctx.get_poison_stacks(defender_idx);
-        if cur < 2 {
-            ctx.add_status(defender_idx, StatusType::Poison, 2 - cur);
-            ctx.add_log(format!("    [{}] 敌方中毒补至2层", skill.name));
+        if cur < ctx.battle_rules().param_i32(344, 2) {
+            ctx.add_status(defender_idx, StatusType::Poison, ctx.battle_rules().param_i32(344, 2) - cur);
+            ctx.add_log(format!("    [{}] 敌方中毒补至{v0}层", skill.name,
+                v0 = ctx.battle_rules().param_i32(344, 2)));
         }
     }
 
@@ -399,8 +423,8 @@ impl SkillEffect for TouDuSkillEffect {
     ) -> i32 {
         let opp = state.opponent_index(attacker_idx);
         let poison = state.sides[opp].current_pet().status_stacks(StatusType::Poison);
-        if poison >= 2 {
-            25
+        if poison >= self.bound_rules().param_i32(345, 2) {
+            self.bound_rules().param_i32(346, 25)
         } else {
             0
         }
@@ -426,17 +450,16 @@ impl SkillEffect for HunHeTaiSkillEffect {
     fn apply_status_effect(&self, ctx: &mut dyn EffectContext, attacker_idx: usize, skill: &BattleSkillSpec) {
         let opp = ctx.opponent_index(attacker_idx);
         let mut counts = [0i32; 5];
-        for i in 0..10u64 {
+        for i in 0..(ctx.battle_rules().param_i32(628, 10u64 as i32) as u64) {
             let key = self.pick_key(ctx, i);
-            ctx.apply_buff(opp, key, -1);
+            ctx.apply_buff(opp, key, -ctx.battle_rules().param_i32(629, 1));
             if let Some(pos) = Self::DEBUFF_KEYS.iter().position(|k| *k == key) {
-                counts[pos] += 1;
+                counts[pos] += ctx.battle_rules().param_i32(629, 1);
             }
         }
-        ctx.add_log(format!(
-            "    [{}] 敌方随机10层属性减益（攻{}/魔攻{}/防{}/魔防{}/速{}）",
-            skill.name, counts[0], counts[1], counts[2], counts[3], counts[4]
-        ));
+        ctx.add_log(format!("    [{}] 敌方随机{v0}层属性减益（攻{}/魔攻{}/防{}/魔防{}/速{}）",
+            skill.name, counts[0], counts[1], counts[2], counts[3], counts[4],
+                v0 = ctx.battle_rules().param_i32(628, 10u64 as i32) * ctx.battle_rules().param_i32(629, 1)));
     }
 }
 
@@ -456,12 +479,11 @@ impl SkillEffect for HuangWuZhiShiSkillEffect {
         skill: &BattleSkillSpec,
         _result: &DamageResult,
     ) {
-        ctx.add_level(attacker_idx, 20);
-        ctx.add_log(format!(
-            "    [{}] 击败对方 → 等级+20（当前{}级）",
+        ctx.add_level(attacker_idx, ctx.battle_rules().param_i32(125, 20));
+        ctx.add_log(format!("    [{}] 击败对方 → 等级+{v0}（当前{}级）",
             skill.name,
-            ctx.get_battle_level(attacker_idx)
-        ));
+            ctx.get_battle_level(attacker_idx),
+                v0 = ctx.battle_rules().param_i32(125, 20)));
     }
 }
 
@@ -488,14 +510,14 @@ impl MingAnZuZhouSkillEffect {
 impl SkillEffect for MingAnZuZhouSkillEffect {
     fn apply_status_effect(&self, ctx: &mut dyn EffectContext, attacker_idx: usize, skill: &BattleSkillSpec) {
         let opp = ctx.opponent_index(attacker_idx);
-        ctx.lose_energy(opp, Self::LOSE);
-        ctx.set_delayed_gain_energy(opp, Self::DELAYED_GAIN);
-        ctx.add_trait_buff(opp, "冥暗诅咒到期", ctx.get_turn() + 1);
+        ctx.lose_energy(opp, ctx.battle_rules().param_i32(795, Self::LOSE));
+        ctx.set_delayed_gain_energy(opp, ctx.battle_rules().param_i32(794, Self::DELAYED_GAIN));
+        ctx.add_trait_buff(opp, "冥暗诅咒到期", ctx.get_turn() + ctx.battle_rules().param_i32(657, 1));
         ctx.add_log(format!(
             "    [{}] 敌方失去{}能量，下回合末回复{}能量",
             skill.name,
-            Self::LOSE,
-            Self::DELAYED_GAIN
+            ctx.battle_rules().param_i32(795, Self::LOSE),
+            ctx.battle_rules().param_i32(794, Self::DELAYED_GAIN)
         ));
     }
 
@@ -513,7 +535,7 @@ impl SkillEffect for MingAnZuZhouSkillEffect {
         ctx.add_log(format!(
             "    [{}] 应对防御成功 → 敌方下回合不回复{}能量",
             skill.name,
-            Self::DELAYED_GAIN
+            ctx.battle_rules().param_i32(794, Self::DELAYED_GAIN)
         ));
     }
 }
@@ -539,16 +561,16 @@ impl SkillEffect for DiFuLingSkillEffect {
     fn apply_status_effect(&self, ctx: &mut dyn EffectContext, attacker_idx: usize, skill: &BattleSkillSpec) {
         let opp = ctx.opponent_index(attacker_idx);
         // 双防 -70%（物防 + 魔防两通道，各 -7 层）——总是施加
-        ctx.apply_buff(opp, "defense", -Self::DEF_DOWN_STACKS);
-        ctx.apply_buff(opp, "magicDefense", -Self::DEF_DOWN_STACKS);
-        ctx.add_log(format!("    [{}] 敌方双防-70%", skill.name));
+        ctx.apply_buff(opp, "defense", -ctx.battle_rules().param_i32(792, Self::DEF_DOWN_STACKS));
+        ctx.apply_buff(opp, "magicDefense", -ctx.battle_rules().param_i32(792, Self::DEF_DOWN_STACKS));
+        ctx.add_log(format!("    [{}] 敌方双防-{v0}%", skill.name,
+                v0 = ctx.battle_rules().stat_percent(ctx.battle_rules().param_i32(792, Self::DEF_DOWN_STACKS))));
         // 「应对换人」：敌方本回合换过精灵 → 额外速度-50（技能施放时判定）
         if ctx.side_switched_in_this_turn(opp) {
-            ctx.apply_buff(opp, "speed", -Self::SPEED_DOWN_STACKS);
-            ctx.add_log(format!(
-                "    [{}] 敌方本回合换人（应对换人）→ 额外速度-50",
-                skill.name
-            ));
+            ctx.apply_buff(opp, "speed", -ctx.battle_rules().param_i32(793, Self::SPEED_DOWN_STACKS));
+            ctx.add_log(format!("    [{}] 敌方本回合换人（应对换人）→ 额外速度-{v0}",
+                skill.name,
+                v0 = ctx.battle_rules().param_i32(846, 10) * ctx.battle_rules().param_i32(793, Self::SPEED_DOWN_STACKS)));
         }
     }
 }
@@ -589,14 +611,14 @@ impl SkillEffect for SuiYinSkillEffect {
         let spent = ctx.get_cumulative_energy_spent(side_idx);
         let current_delta = ctx.get_skill_cost_delta(side_idx, Self::SKILL_NAME);
         // 已触发次数从 cost_delta 反推（幂等：同累计值重复调用不重复扣减）
-        let triggered = (-current_delta / Self::COST_REDUCTION).max(0);
-        let max_triggered = -Self::COST_DELTA_FLOOR / Self::COST_REDUCTION;
-        let should = (spent / Self::COST_THRESHOLD).clamp(0, max_triggered);
+        let triggered = (-current_delta / ctx.battle_rules().param_i32(797, Self::COST_REDUCTION)).max(0);
+        let max_triggered = -ctx.battle_rules().param_i32(796, Self::COST_DELTA_FLOOR) / ctx.battle_rules().param_i32(797, Self::COST_REDUCTION);
+        let should = (spent / ctx.battle_rules().param_i32(798, Self::COST_THRESHOLD)).clamp(0, max_triggered);
         if should <= triggered {
             return;
         }
         let times = should - triggered;
-        let delta = -(times * Self::COST_REDUCTION);
+        let delta = -(times * ctx.battle_rules().param_i32(797, Self::COST_REDUCTION));
         ctx.add_skill_cost_delta(side_idx, Self::SKILL_NAME, delta);
         ctx.add_log(format!(
             "    [{}] 累计消耗 {} 点能量 → 本技能能耗永久{}（当前修正 {}）",

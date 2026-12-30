@@ -1,6 +1,7 @@
 use crate::abilities::r#trait::Trait;
 use crate::models::battle_skill_spec::BattleSkillSpec;
 use crate::models::battle_state::{BattleState, Weather};
+#[cfg(test)]
 use crate::models::status_effect::StatusType;
 
 /// 冰雪魂魄 — 天气为暴风雪（雪天）时，冰系技能威力 +100%。
@@ -9,12 +10,14 @@ use crate::models::status_effect::StatusType;
 /// 「天气为暴风雪时，冰系技能威力+100%。」旧实现按 Flutter 参考端误写为
 /// 「敌方每层冻结 +10%」，导致 144236 T6 雪天雪原狩猎 90 vs 观测 181
 /// （正好差 ×2）。走 [`Trait::get_power_percent_delta`] 通道。
-pub struct BingXueHunPoTrait;
+pub struct BingXueHunPoTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub BingXueHunPoTrait);
 
 /// 雪天冰系技能威力加成（1.0 = +100%）。
 pub const SNOW_ICE_POWER_BONUS: f64 = 1.0;
 
 impl Trait for BingXueHunPoTrait {
+    crate::balance::bind_handler!();
     fn get_power_percent_delta(
         &self,
         state: &BattleState,
@@ -22,7 +25,8 @@ impl Trait for BingXueHunPoTrait {
         skill: &BattleSkillSpec,
     ) -> f64 {
         if state.weather == Weather::Snow && skill.r#type == "ice" {
-            SNOW_ICE_POWER_BONUS
+            let rules = self.bound_rules();
+            rules.param_f64(267, SNOW_ICE_POWER_BONUS)
         } else {
             0.0
         }
@@ -139,5 +143,6 @@ mod tests {
             "非冰系技能不生效"
         );
     }
+
 
 }

@@ -171,6 +171,15 @@ fn weather_str(w: Weather) -> &'static str {
 
 /// 效果上下文 trait — 提供安全的间接状态修改方法。
 pub trait EffectContext {
+    fn battle_rules(&self) -> &crate::balance::BattleRules {
+        static LEGACY: crate::balance::BattleRules = crate::balance::BattleRules::UPSTREAM;
+        &LEGACY
+    }
+
+    fn snow_freeze_stacks(&self) -> i32 {
+        self.battle_rules().snow_freeze_stacks()
+    }
+
     /// 确定性伪随机种子（CORR-BATTLE-001：回合号 + 实例 ID + 盐，见
     /// [crate::engine::pseudo_random]）。取点 = `seed % len`；概率判定 =
     /// `seed % n == 0`；同回合多次抽取须把变化量（循环序号/技能槽位）混入 salt。
@@ -352,7 +361,7 @@ pub trait EffectContext {
     /// 读取指定 side 当前精灵的战斗内有效等级（运行时覆写优先，回退 spec.level；
     /// ADR-202 B3 等级系）。默认 60（测试桩无语义）。
     fn get_battle_level(&self, _side: usize) -> i32 {
-        60
+        self.battle_rules().param_i32(914, 60)
     }
 
     /// 设置指定 side 当前精灵的战斗内等级（绝对值，写 level_override；恶龙的奢望入场 +39 用）。
@@ -690,8 +699,12 @@ pub trait EffectContext {
         }
         let freeze = self.get_freeze_stacks(side);
         if freeze > 0 {
-            let projected = freeze + if self.get_weather() == Weather::Snow { 2 } else { 0 };
-            let floor = (self.get_max_hp(side) as i64) * (projected as i64) * 5 / 100;
+            let projected = freeze + if self.get_weather() == Weather::Snow {
+                self.snow_freeze_stacks()
+            } else {
+                0
+            };
+            let floor = i64::from(self.battle_rules().freeze_line(self.get_max_hp(side), projected));
             return (predicted as i64) + floor > hp as i64;
         }
         false
@@ -1220,6 +1233,7 @@ pub trait EffectContext {
 
 /// 引擎上下文 — EffectContext 的实现，包装 &mut BattleState。
 pub struct EngineContext<'a> {
+    rules: &'a crate::balance::BattleRules,
     state: &'a mut BattleState,
     attacker_idx: usize,
     defender_idx: usize,
@@ -1233,8 +1247,14 @@ thread_local! {
 }
 
 impl<'a> EngineContext<'a> {
+    pub(crate) fn with_rules(mut self, rules: &'a crate::balance::BattleRules) -> Self {
+        self.rules = rules;
+        self
+    }
+
     pub fn new(state: &'a mut BattleState, attacker_idx: usize, defender_idx: usize) -> Self {
         Self {
+            rules: { static LEGACY: crate::balance::BattleRules = crate::balance::BattleRules::UPSTREAM; &LEGACY },
             state,
             attacker_idx,
             defender_idx,
@@ -1244,12 +1264,7 @@ impl<'a> EngineContext<'a> {
     
     pub fn new_status(state: &'a mut BattleState, attacker_idx: usize) -> Self {
         let defender_idx = state.opponent_index(attacker_idx);
-        Self {
-            state,
-            attacker_idx,
-            defender_idx,
-            actual_damage: 0,
-        }
+        Self::new(state, attacker_idx, defender_idx)
     }
 
     fn notify_forced_loss(&mut self, side: usize, actual: i32) {
@@ -1265,6 +1280,10 @@ impl<'a> EngineContext<'a> {
 }
 
 impl<'a> EffectContext for EngineContext<'a> {
+    fn battle_rules(&self) -> &crate::balance::BattleRules {
+        self.rules
+    }
+
     fn get_ball_type(&self, side: usize, pet_idx: usize) -> Option<crate::models::ball_type::BallType> {
         self.state.sides.get(side)?.pets.get(pet_idx)?.spec.ball_type
     }
@@ -1438,7 +1457,7 @@ impl<'a> EffectContext for EngineContext<'a> {
         let reduced = {
             let pet = self.state.sides[side].current_pet();
             if pet.spec.trait_name.as_deref() == Some("盗魂铃") && pet.ever_entered_battle {
-                (amount - 4).max(0)
+                (amount - self.rules.param_i32(612, 4)).max(0)
             } else {
                 amount
             }
@@ -1469,7 +1488,7 @@ impl<'a> EffectContext for EngineContext<'a> {
         let pet = self.state.sides[side].current_pet_mut();
         if pet.carried_skills().iter().take(4).any(|s| s.name == "灵扰")
             && !pet.skill_overrides.get("灵扰").is_some_and(|o| o.hit_count_delta > 0) {
-            self.add_skill_hit_count_delta(side, "灵扰", 1);
+            self.add_skill_hit_count_delta(side, "灵扰", self.rules.param_i32(614, 1));
         }
     }
 
@@ -1706,12 +1725,12 @@ impl<'a> EffectContext for EngineContext<'a> {
             let event = crate::models::battle_event::BattleEvent::TraitTriggered {
                 pet_id: pet.spec.id.clone(), trait_name: name.into(),
                 effect_brief: match name {
-                    "哨兵" => "速度+50，行动后脱离".into(),
-                    "先知" => "速度+50，双攻+50%".into(),
-                    _ => format!("速度累计+{}", stacks * 50),
+                    "哨兵" => format!("速度+{}，行动后脱离", self.rules.param_i32(460, 50)),
+                    "先知" => format!("速度+{}，双攻+{}%", self.rules.param_i32(460, 50), (self.rules.param_f64(227, 0.50) * 100.0).round()),
+                    _ => format!("速度累计+{}", stacks * self.rules.param_i32(460, 50)),
                 },
             };
-            self.state.add_log(format!("  {} 触发{}（速度+50）", self.state.sides[side].current_pet().spec.name, name));
+            self.state.add_log(format!("  {} 触发{}（速度+{}）", self.state.sides[side].current_pet().spec.name, name, self.rules.param_i32(460, 50)));
             self.state.add_event(event);
         }
     }
@@ -1830,7 +1849,7 @@ impl<'a> EffectContext for EngineContext<'a> {
         let pet = &mut self.state.sides[side].current_pet_mut();
         for (_, e) in pet.buffs.iter_mut() {
             if e.polarity == BuffPolarity::Negative {
-                e.stacks *= 2;
+                e.stacks *= self.rules.param_i32(610, 2);
             }
         }
         let moe = pet.moe_stacks;
@@ -1864,7 +1883,7 @@ impl<'a> EffectContext for EngineContext<'a> {
     fn double_burn_stacks(&mut self, side: usize) {
         let pet = &mut self.state.sides[side].current_pet_mut();
         if let Some(burn) = pet.status_effects.iter_mut().find(|s| s.r#type == StatusType::Burn) {
-            burn.stacks *= 2;
+            burn.stacks *= self.rules.param_i32(609, 2);
         }
     }
     
@@ -2771,7 +2790,7 @@ impl<'a> EffectContext for EngineContext<'a> {
         for name in names.into_iter().flatten() {
             let entry = pet.skill_overrides.entry(name).or_default();
             entry.timed_cost_delta += amount;
-            entry.duration = Some(3);
+            entry.duration = Some(self.rules.param_i32(615, 3));
         }
     }
 
@@ -2890,7 +2909,7 @@ impl<'a> EffectContext for EngineContext<'a> {
             .skill_overrides
             .entry(skill_name.to_string())
             .or_insert_with(crate::models::skill_override::SkillOverride::new);
-        entry.power_multiplier *= 2.0;
+        entry.power_multiplier *= self.rules.param_f64(173, 2.0);
     }
 
     fn has_used_attack_skill_this_turn(&self, side: usize) -> bool {
@@ -2915,7 +2934,7 @@ impl<'a> EffectContext for EngineContext<'a> {
         let pet = &mut self.state.sides[side].current_pet_mut();
         for entry in pet.buffs.values_mut() {
             if entry.polarity == BuffPolarity::Positive {
-                entry.stacks *= 2;
+                entry.stacks *= self.rules.param_i32(611, 2);
             }
         }
     }
@@ -3235,7 +3254,7 @@ impl<'a> EffectContext for EngineContext<'a> {
         self.state.sides[side].current_pet().actual_healing_total
     }
     fn schedule_reboot(&mut self, side: usize) {
-        self.state.sides[side].current_pet_mut().reboot_until = Some(self.state.turn + 1);
+        self.state.sides[side].current_pet_mut().reboot_until = Some(self.state.turn + (self.rules.param_i32(753, 1) as i32));
     }
     fn get_healed_this_turn(&self, side: usize) -> i32 {
         self.state.sides[side].current_pet().healed_this_turn
@@ -3304,7 +3323,7 @@ impl<'a> EffectContext for EngineContext<'a> {
         let mut offset = 0u128;
         let mut selected: Vec<BattleSkillSpec> = Vec::new();
         let mut selected_types: HashSet<String> = HashSet::new();
-        while selected.len() < 3 && !candidates.is_empty() {
+        while selected.len() < (self.rules.param_i32(613, 3) as usize) && !candidates.is_empty() {
             let idx = crate::engine::pseudo_random::pick_index_from_seed(
                 base_seed ^ (offset as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15),
                 candidates.len(),
@@ -3563,13 +3582,13 @@ impl<'a> EffectContext for EngineContext<'a> {
                     pet.next_attack_extra_burst = true;
                 }
                 "天旋地转" => {
-                    power_bonus += 30;
+                    power_bonus += self.rules.param_i32(342, 30);
                 }
                 "引雷" => {
-                    power_bonus += 20;
+                    power_bonus += self.rules.param_i32(416, 20);
                 }
                 "电弧" => {
-                    power_bonus += 40;
+                    power_bonus += self.rules.param_i32(58, 40);
                 }
                 "超导" => {
                     cost_delta -= 1;
@@ -3700,7 +3719,7 @@ impl EngineContext<'_> {
         // 借用和取念按来源槽抽取，允许同名。复写仍由 Pool 分支排除已携带技能。
         let valid = |s: &&BattleSkillSpec| s.is_morph_target();
         let choose = |mut refs: Vec<&BattleSkillSpec>| -> Option<BattleSkillSpec> {
-            if previous.is_some() && self.pseudo_seed(0x51A0_0002) % 12 != 0
+            if previous.is_some() && self.pseudo_seed(0x51A0_0002) % (self.rules.param_i32(607, 12) as u64) != 0
                 && refs.iter().any(|s| Some(s.name.as_str()) != previous) {
                 refs.retain(|s| Some(s.name.as_str()) != previous);
             }
@@ -3722,7 +3741,7 @@ impl EngineContext<'_> {
                 // Draw uniformly among eligible pets, then among that pet's skills.
                 // Exclude empty faces before drawing; bounded retries can miss all valid pets.
                 let enemies = &self.state.sides[self.state.opponent_index(side)].pets;
-                let avoid = previous.is_some() && self.pseudo_seed(0x51A0_0004) % 12 != 0 &&
+                let avoid = previous.is_some() && self.pseudo_seed(0x51A0_0004) % (self.rules.param_i32(608, 12) as u64) != 0 &&
                     enemies.iter().flat_map(face).filter(valid).any(|s| Some(s.name.as_str()) != previous);
                 let eligible = |s: &&BattleSkillSpec| valid(s) && (!avoid || Some(s.name.as_str()) != previous);
                 let mut owners = enemies.iter().enumerate().filter(|(_, p)| face(p).iter().filter(eligible).next().is_some());
@@ -3744,4 +3763,3 @@ impl EngineContext<'_> {
         true
     }
 }
-

@@ -170,7 +170,7 @@ pub fn preview_status_settlement(
         .max(0);
 
     // 属性克制 / 受方减免（每项一次读取，供对应 tick 复用）。
-    let poison_type_modifier = (engine.type_resolver)("poison", &pet.spec.types);
+    let poison_type_modifier = engine.type_multiplier("poison", &pet.spec.types);
     let poison_incoming = engine.ability_hooks.get_incoming_damage_modifier(
         state,
         side_idx,
@@ -178,7 +178,7 @@ pub fn preview_status_settlement(
         DamageSource::StatusTick,
         0,
     );
-    let fire_type_modifier = (engine.type_resolver)("fire", &pet.spec.types);
+    let fire_type_modifier = engine.type_multiplier("fire", &pet.spec.types);
     let fire_incoming = engine.ability_hooks.get_incoming_damage_modifier(
         state,
         side_idx,
@@ -196,7 +196,7 @@ pub fn preview_status_settlement(
     );
 
     // 中毒 / 毒印各自由 `1 + extra` 控制 tick 次数（独立乘次数）。
-    let poison_ticks = 1 + engine
+    let poison_ticks = engine.rules().poison_base_ticks() + engine
         .ability_hooks
         .get_poison_tick_extra_count(state, side_idx);
 
@@ -205,12 +205,12 @@ pub fn preview_status_settlement(
     // stacks/total 仍反映当前层数，TS 结算条按 stacks>0 过滤显示）。
     {
         let per_tick =
-            poison_tick_damage(max_hp, poison_mark, poison_type_modifier, poison_incoming);
+            poison_tick_damage(engine.rules(), max_hp, poison_mark, poison_type_modifier, poison_incoming);
         statuses.push(StatusTickPreview {
             kind: "poisonMark",
             stacks: poison_mark,
             per_tick,
-            per_layer: poison_tick_damage(max_hp, 1, poison_type_modifier, poison_incoming),
+            per_layer: poison_tick_damage(engine.rules(), max_hp, 1, poison_type_modifier, poison_incoming),
             ticks: poison_ticks,
             total: per_tick * poison_ticks,
         });
@@ -218,12 +218,12 @@ pub fn preview_status_settlement(
     // ADR-470 批3：无条件发射（perLayer 恒有 ⇒ 状态技投影任意目标可算；
     // stacks/total 仍反映当前层数，TS 结算条按 stacks>0 过滤显示）。
     {
-        let per_tick = poison_tick_damage(max_hp, poison, poison_type_modifier, poison_incoming);
+        let per_tick = poison_tick_damage(engine.rules(), max_hp, poison, poison_type_modifier, poison_incoming);
         statuses.push(StatusTickPreview {
             kind: "poison",
             stacks: poison,
             per_tick,
-            per_layer: poison_tick_damage(max_hp, 1, poison_type_modifier, poison_incoming),
+            per_layer: poison_tick_damage(engine.rules(), max_hp, 1, poison_type_modifier, poison_incoming),
             ticks: poison_ticks,
             total: per_tick * poison_ticks,
         });
@@ -231,12 +231,12 @@ pub fn preview_status_settlement(
     // ADR-470 批3：无条件发射（perLayer 恒有 ⇒ 状态技投影任意目标可算；
     // stacks/total 仍反映当前层数，TS 结算条按 stacks>0 过滤显示）。
     {
-        let per_tick = parasite_tick_damage(max_hp, parasite, grass_incoming);
+        let per_tick = parasite_tick_damage(engine.rules(), max_hp, parasite, grass_incoming);
         statuses.push(StatusTickPreview {
             kind: "parasite",
             stacks: parasite,
             per_tick,
-            per_layer: parasite_tick_damage(max_hp, 1, grass_incoming),
+            per_layer: parasite_tick_damage(engine.rules(), max_hp, 1, grass_incoming),
             ticks: 1,
             total: per_tick,
         });
@@ -244,12 +244,12 @@ pub fn preview_status_settlement(
     // ADR-470 批3：无条件发射（perLayer 恒有 ⇒ 状态技投影任意目标可算；
     // stacks/total 仍反映当前层数，TS 结算条按 stacks>0 过滤显示）。
     {
-        let per_tick = burn_tick_damage(max_hp, burn, fire_type_modifier, fire_incoming);
+        let per_tick = burn_tick_damage(engine.rules(), max_hp, burn, fire_type_modifier, fire_incoming);
         statuses.push(StatusTickPreview {
             kind: "burn",
             stacks: burn,
             per_tick,
-            per_layer: burn_tick_damage(max_hp, 1, fire_type_modifier, fire_incoming),
+            per_layer: burn_tick_damage(engine.rules(), max_hp, 1, fire_type_modifier, fire_incoming),
             ticks: 1,
             total: per_tick,
         });
@@ -258,7 +258,7 @@ pub fn preview_status_settlement(
 
     // 冻结死亡线：与 PetBattleState::freeze_death_floor 同式（i64 防溢出）；
     // 层数用覆盖后的值，故不能直接调 freeze_death_floor。
-    let freeze_line = |stacks: i32| ((max_hp as i64) * (stacks as i64) * 5 / 100) as i32;
+    let freeze_line = |stacks: i32| engine.rules().freeze_line(max_hp, stacks);
     let line_now = freeze_line(freeze_stacks);
 
     // 免疫来源：属性（冰系）+ 特性赋予（immune_statuses 含 Freeze）。
@@ -288,7 +288,7 @@ pub fn preview_status_settlement(
         } else if immune {
             (0, 0)
         } else {
-            (2, 0)
+            (engine.rules().snow_freeze_stacks(), 0)
         }
     } else {
         (0, 0)
@@ -297,7 +297,7 @@ pub fn preview_status_settlement(
 
     let mut assumptions = vec![
         "按当前状态结算（假设本回合不下场）".to_string(),
-        "雪天+2在回合末冻毙检查前".to_string(),
+        format!("雪天+{}在回合末冻毙检查前", engine.rules().snow_freeze_stacks()),
         "免疫只拦新施加，不清除已有层数".to_string(),
     ];
     if pet.fainted {
@@ -321,7 +321,7 @@ pub fn preview_status_settlement(
         fainted: pet.fainted,
         statuses,
         tick_total,
-        burn_decay_to: burn / 2,
+        burn_decay_to: burn / engine.rules().burn_decay_divisor(),
         freeze: FreezePreview {
             stacks: freeze_stacks,
             line_now,

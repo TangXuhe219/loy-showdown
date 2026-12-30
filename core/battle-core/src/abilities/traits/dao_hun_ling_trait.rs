@@ -14,7 +14,8 @@ use crate::engine::effect_context::EffectContext;
 /// - 「首次入场前」= `ever_entered_battle == false`（引擎级标记）；
 /// - 「在场时回复能量 -4」：在 `EffectContext::gain_energy` 集中入口按
 ///   特性名 + 已入场检查削减（引擎侧直查，见该方法 TODO，待统一能量漏斗迁移）。
-pub struct DaoHunLingTrait;
+pub struct DaoHunLingTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub DaoHunLingTrait);
 
 impl DaoHunLingTrait {
     /// 初始能量覆写值。
@@ -28,8 +29,9 @@ impl DaoHunLingTrait {
 }
 
 impl Trait for DaoHunLingTrait {
+    crate::balance::bind_handler!();
     fn initial_energy(&self) -> i32 {
-        Self::INITIAL_ENERGY
+        self.bound_rules().param_i32(495, Self::INITIAL_ENERGY)
     }
 
     fn on_opponent_skill_used_from_bench(
@@ -48,12 +50,12 @@ impl Trait for DaoHunLingTrait {
         if ctx.has_pet_ever_entered(my_side_idx, my_pet_idx) {
             return;
         }
-        ctx.add_energy_uncapped_by_pet_idx(my_side_idx, my_pet_idx, Self::ENERGY_PER_ENEMY_CHARGE);
+        ctx.add_energy_uncapped_by_pet_idx(my_side_idx, my_pet_idx, ctx.battle_rules().param_i32(493, Self::ENERGY_PER_ENEMY_CHARGE));
         if let Some(name) = ctx.get_pet_name(my_side_idx, my_pet_idx) {
             ctx.add_log(format!(
                 "    [盗魂铃] 敌方聚能，{} 积累 {} 能量（可突破上限）",
                 name,
-                Self::ENERGY_PER_ENEMY_CHARGE
+                ctx.battle_rules().param_i32(493, Self::ENERGY_PER_ENEMY_CHARGE)
             ));
         }
     }
@@ -70,7 +72,7 @@ impl Trait for DaoHunLingTrait {
             ctx.add_log(format!(
                 "    [盗魂铃] {} 在场，回复能量 -{}",
                 name,
-                Self::GAIN_REDUCTION_ON_FIELD
+                ctx.battle_rules().param_i32(494, Self::GAIN_REDUCTION_ON_FIELD)
             ));
         }
     }

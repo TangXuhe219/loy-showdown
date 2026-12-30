@@ -40,10 +40,10 @@ impl Trait for BuSiNiaoTrait {
         // 标记已使用（每场战斗1次）
         ctx.add_trait_buff(defender_idx, USED_KEY, 1);
         // 敌方获得 15 层灼烧
-        ctx.add_status(attacker_idx, StatusType::Burn, BURN_STACKS);
+        ctx.add_status(attacker_idx, StatusType::Burn, ctx.battle_rules().param_i32(475, BURN_STACKS));
         ctx.add_log(format!(
             "  [不死鸟] 保留1血，敌方获得{}层灼烧",
-            BURN_STACKS
+            ctx.battle_rules().param_i32(475, BURN_STACKS)
         ));
     }
 }

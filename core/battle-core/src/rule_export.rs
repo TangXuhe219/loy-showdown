@@ -344,20 +344,27 @@ pub struct DevotionConsumerRule {
 /// 声明能力，本查询自动收录；漏声明会被 `devotion_related_names_are_declared_for_every_grant`
 /// 测试拦下。
 pub fn devotion_related_names() -> DevotionRelatedNames {
+    devotion_related_names_with_rules(&std::sync::Arc::new(crate::balance::BattleRules::UPSTREAM))
+}
+
+pub fn devotion_related_names_with_rules(
+    rules: &std::sync::Arc<crate::balance::BattleRules>,
+) -> DevotionRelatedNames {
     use crate::abilities::rule_capability::RuleCapability;
     use crate::abilities::skill_effect_registry::SkillEffectRegistry;
     use crate::abilities::trait_registry::TraitRegistry;
     let is_devotion = |caps: &[RuleCapability]| {
         caps.iter().any(|c| matches!(c, RuleCapability::Devotion { .. }))
     };
-    let skill_registry = SkillEffectRegistry::default_registry();
+    let skill_registry = SkillEffectRegistry::for_rules(rules);
     let mut skills: Vec<String> = skill_registry
         .registered_names()
         .into_iter()
         .filter(|name| is_devotion(&skill_registry.rule_capabilities(name)))
         .map(str::to_string)
         .collect();
-    let trait_registry = TraitRegistry::default_registry();
+    let mut trait_registry = TraitRegistry::default_registry();
+    trait_registry.bind_parameters(rules.clone());
     let mut traits: Vec<String> = trait_registry
         .registered_names()
         .into_iter()

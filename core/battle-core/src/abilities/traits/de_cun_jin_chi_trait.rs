@@ -14,7 +14,8 @@ use crate::models::pet_battle_state::PetBattleState;
 ///
 /// 边界：`其他水系环境` 暂无战场字段承载（BattleState 无 environment/terrain），
 /// 仅按 `Weather::Rain` 判定；后续若加环境字段，在此一并接入（DBT 登记）。
-pub struct DeCunJinChiTrait;
+pub struct DeCunJinChiTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub DeCunJinChiTrait);
 
 impl DeCunJinChiTrait {
     /// 雨天/水系环境下的双攻加成倍率（1.0 = +100%）。
@@ -22,6 +23,7 @@ impl DeCunJinChiTrait {
 }
 
 impl Trait for DeCunJinChiTrait {
+    crate::balance::bind_handler!();
     fn get_conditional_stat_bonus_with_state(
         &self,
         state: &BattleState,
@@ -35,7 +37,7 @@ impl Trait for DeCunJinChiTrait {
         if state.weather != Weather::Rain {
             return 0.0;
         }
-        Self::RAIN_ATTACK_BONUS
+        self.bound_rules().param_f64(139, Self::RAIN_ATTACK_BONUS)
     }
 }
 

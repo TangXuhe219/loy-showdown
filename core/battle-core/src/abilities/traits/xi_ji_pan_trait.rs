@@ -19,6 +19,6 @@ impl XiJiPanTrait {
 impl Trait for XiJiPanTrait {
     fn on_turn_end(&self, ctx: &mut dyn EffectContext, side_idx: usize) {
         let opponent_idx = ctx.opponent_index(side_idx);
-        ctx.add_mark(opponent_idx, MarkType::Meteor, Self::STACKS_PER_TURN);
+        ctx.add_mark(opponent_idx, MarkType::Meteor, ctx.battle_rules().param_i32(823, Self::STACKS_PER_TURN));
     }
 }

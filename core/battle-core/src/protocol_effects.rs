@@ -140,7 +140,21 @@ pub fn protocol_trait_stack_divisor(name: &str) -> i32 {
 /// [`PROTOCOL_TRAIT_STACK_DIVISOR`]）：`stacks <= 0` 原样回 0；`divisor > 1` 时
 /// 四舍五入并保留至少 1 层（协议给了正值即表示效果生效）。
 pub fn protocol_trait_stacks_to_engine(name: &str, protocol_stacks: i32) -> i32 {
-    let divisor = protocol_trait_stack_divisor(name);
+    trait_stacks_with_rules(&crate::balance::BattleRules::UPSTREAM, name, protocol_stacks)
+}
+
+fn trait_stacks_with_rules(rules: &crate::balance::BattleRules, name: &str, protocol_stacks: i32) -> i32 {
+    let slot = match name {
+        "专注力" => 928,
+        "全神贯注" => 929,
+        "助燃" => 930,
+        "爆燃" => 931,
+        "恶魔的晚宴" => 932,
+        "先知" => 933,
+        "身经百练" => 934,
+        _ => return protocol_stacks,
+    };
+    let divisor = rules.param_i32(slot, protocol_trait_stack_divisor(name));
     if protocol_stacks <= 0 || divisor <= 1 {
         return protocol_stacks;
     }
@@ -260,10 +274,16 @@ pub fn protocol_power_percent_buff(id: u64) -> Option<i32> {
 /// 限定系别与引擎 `BuffKey::Positive { PowerUpPercent, element_type }` 同口径；
 /// `20230900`（外部配置 desc=光系技能威力永久+10%）→ `("light", 10%)`。
 pub fn protocol_power_percent_effect(id: u64) -> Option<(i32, Option<&'static str>)> {
+    power_effect_with_rules(&crate::balance::BattleRules::UPSTREAM, id)
+}
+
+pub(crate) fn power_effect_with_rules(
+    rules: &crate::balance::BattleRules, id: u64,
+) -> Option<(i32, Option<&'static str>)> {
     match id {
-        20231140 => Some((50, None)),
-        21080110..=21080114 => Some((10, None)),
-        20230900 => Some((10, Some("light"))),
+        20231140 => Some((rules.param_i32(935, 50), None)),
+        21080110..=21080114 => Some((rules.param_i32(936, 10), None)),
+        20230900 => Some((rules.param_i32(937, 10), Some("light"))),
         _ => None,
     }
 }
@@ -280,6 +300,8 @@ pub fn apply_effects_to_pet(
     on_field: bool,
     effects: &[ProtocolEffect],
 ) -> PetEffectReceipt {
+    let source = pet.parameter_source.clone();
+    let rules = source.as_deref().unwrap_or(&crate::balance::BattleRules::UPSTREAM);
     let mut receipt = PetEffectReceipt::default();
     // 快照重建前置清场：我方 Typed 能力等级（影子漂移防残留）+ 已注册特性层
     //（非特性键如「契约的形状-speedFlat」保留）。
@@ -417,7 +439,7 @@ pub fn apply_effects_to_pet(
         let trait_name = protocol_trait_buff_name(eff.id).or(eff.name.as_deref());
         if let Some(nm) = trait_name {
             if registry.resolve(nm).is_some() {
-                let engine_stacks = protocol_trait_stacks_to_engine(nm, stacks);
+                let engine_stacks = trait_stacks_with_rules(rules, nm, stacks);
                 let entry = pet.trait_buffs.entry(nm.to_string()).or_insert(0);
                 *entry = (*entry).max(engine_stacks);
                 receipt.applied += 1;
@@ -436,7 +458,7 @@ pub fn apply_effects_to_pet(
         }
         // 威力百分比增益（20231140 / 21080110..14 / 20230900）：协议快照权威覆写
         // （同 key 取最大；注意 source="protocol" 清场会保留 other element keys）。
-        if let Some((per_stack, element)) = protocol_power_percent_effect(eff.id) {
+        if let Some((per_stack, element)) = power_effect_with_rules(rules, eff.id) {
             let key = BuffKey::Positive {
                 positive_type: crate::models::buff::PositiveBuffType::PowerUpPercent,
                 halved: false,
@@ -477,7 +499,7 @@ pub fn apply_effects_to_pet(
                     parasite_source: None,
                     duration: None,
                 });
-                entry.stacks += 5 * stacks;
+                entry.stacks = entry.stacks.saturating_add(stacks.saturating_mul(rules.param_i32(938, 5)));
                 receipt.applied += 1;
             } else {
                 // ADR-588：敌方不写引擎，净层数旁路暂存（搜索根克隆种子）。
@@ -504,7 +526,7 @@ pub fn apply_effects_to_pet(
                         parasite_source: None,
                         duration: None,
                     });
-                    entry.stacks += 2 * stacks;
+                    entry.stacks = entry.stacks.saturating_add(stacks.saturating_mul(rules.param_i32(939, 2)));
                 }
                 receipt.applied += 1;
             } else {
@@ -577,7 +599,7 @@ pub fn apply_effects_to_pet(
             // 2054001 [1000]，add_max=1）→ 10 个 10% 层 = 100%，与引擎
             // life_steal_rate 的层数×10% 同口径（引擎 ShengYanTrait 吸血 TODO 由协议补齐）。
             2_054_001 if eff.id == 20540012 => {
-                lifesteal_layers = lifesteal_layers.max(stacks.saturating_mul(10));
+                lifesteal_layers = lifesteal_layers.max(stacks.saturating_mul(rules.param_i32(940, 10)));
                 receipt.applied += 1;
             }
             _ => {

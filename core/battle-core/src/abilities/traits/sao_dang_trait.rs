@@ -9,7 +9,8 @@ use crate::models::pet_battle_state::PetBattleState;
 ///
 /// 计数在**场下**监听敌方事件（`on_opponent_*_from_bench`），按 pet_idx
 /// 写入该精灵自己的 trait_buffs；入场后由条件属性通道读取。
-pub struct SaoDangTrait;
+pub struct SaoDangTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub SaoDangTrait);
 
 impl SaoDangTrait {
     pub const KEY: &'static str = "扫荡";
@@ -19,11 +20,12 @@ impl SaoDangTrait {
 
     fn bump(ctx: &mut dyn EffectContext, side_idx: usize, pet_idx: usize) {
         let current = ctx.get_trait_buff_stacks_by_pet_idx(side_idx, pet_idx, Self::KEY);
-        ctx.set_trait_buff_by_pet_idx(side_idx, pet_idx, Self::KEY, current + 1);
+        ctx.set_trait_buff_by_pet_idx(side_idx, pet_idx, Self::KEY, current + ctx.battle_rules().param_i32(666, 1));
     }
 }
 
 impl Trait for SaoDangTrait {
+    crate::balance::bind_handler!();
     fn on_opponent_skill_used_from_bench(
         &self,
         ctx: &mut dyn EffectContext,
@@ -56,8 +58,8 @@ impl Trait for SaoDangTrait {
     ) -> f64 {
         let count = pet.trait_buffs.get(Self::KEY).copied().unwrap_or(0).max(0);
         match stat {
-            "magicAttack" => Self::MAGIC_ATTACK_PER_STACK * count as f64,
-            "magicDefense" => Self::MAGIC_DEFENSE_PER_STACK * count as f64,
+            "magicAttack" => self.bound_rules().param_f64(206, Self::MAGIC_ATTACK_PER_STACK) * count as f64,
+            "magicDefense" => self.bound_rules().param_f64(207, Self::MAGIC_DEFENSE_PER_STACK) * count as f64,
             _ => 0.0,
         }
     }

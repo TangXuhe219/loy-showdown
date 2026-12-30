@@ -14,16 +14,18 @@ use crate::models::pet_battle_state::PetBattleState;
 ///   （可为负 = 降耗；引擎能耗下限钳 0，与「变为 X」语义一致）；
 /// - 首回合（`turn <= 1`）**不修改能耗**——「上回合」不存在，按无数据处理；
 ///   自回合 2 起，即使上回合双方均未出技能（总和 0）也照「变为 0」执行。
-pub struct JiYinBianJiTrait;
+pub struct JiYinBianJiTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub JiYinBianJiTrait);
 
 impl Trait for JiYinBianJiTrait {
+    crate::balance::bind_handler!();
     fn get_self_cost_increase(
         &self,
         state: &BattleState,
         _side_idx: usize,
         skill: &BattleSkillSpec,
     ) -> i32 {
-        if state.turn <= 1 {
+        if state.turn <= self.bound_rules().param_i32(523, 1) {
             return 0;
         }
         state.last_turn_used_skill_energy_cost_sum - skill.energy_cost
@@ -35,7 +37,7 @@ impl Trait for JiYinBianJiTrait {
         _side_idx: usize,
         _pet: &PetBattleState,
     ) -> Option<String> {
-        if state.turn > 1 {
+        if state.turn > self.bound_rules().param_i32(523, 1) {
             Some(format!(
                 "能耗={}（上回合双方能耗之和）",
                 state.last_turn_used_skill_energy_cost_sum

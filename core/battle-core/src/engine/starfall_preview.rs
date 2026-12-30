@@ -18,13 +18,14 @@ use crate::models::battle_skill_spec::BattleSkillSpec;
 use crate::models::battle_state::BattleState;
 use crate::models::team_mark::MarkType;
 
-use damage_core::{calculate_starfall_mark_explosion, PetStats, SkillCategory};
+use damage_core::{calculate_starfall_mark_explosion_with_formula, PetStats, SkillCategory};
 
 /// 星陨引爆的只读上下文：同一场/同一攻守/同一触发类别下，换层数只换 `stacks`。
 ///
 /// 构造一次后可用 [`Self::damage_for_stacks`] 反复算 0..99 层（面板求「斩杀所需层数」）。
 #[derive(Debug, Clone)]
 pub struct StarfallExplosionContext {
+    formula: damage_core::DamageFormula,
     attacker_stats: PetStats,
     defender_stats: PetStats,
     /// 攻 / 守通道倍率（DBT-ENGINE-052 不取整口径；`damage_for_stacks` 折成 rates）。
@@ -84,7 +85,8 @@ impl StarfallExplosionContext {
         } else {
             (0.0, 1.0 / ratio - 1.0)
         };
-        calculate_starfall_mark_explosion(
+        calculate_starfall_mark_explosion_with_formula(
+            self.formula,
             &self.attacker_stats,
             &self.defender_stats,
             self.category,
@@ -142,7 +144,7 @@ pub fn starfall_explosion_context(
         .effective_damage_base(&cond_defender);
 
     // 幻系克制 + 特性覆写（完全偏振等）。
-    let starfall_original = (engine.type_resolver)(
+    let starfall_original = engine.type_multiplier(
         "phantom",
         &state.sides[defender_idx].current_pet().spec.types,
     );
@@ -193,6 +195,7 @@ pub fn starfall_explosion_context(
     let attacker_level = state.sides[attacker_idx].current_pet().battle_level().max(1);
 
     Some(StarfallExplosionContext {
+        formula: engine.rules().damage_formula(),
         attacker_stats,
         defender_stats,
         attacker_mult,

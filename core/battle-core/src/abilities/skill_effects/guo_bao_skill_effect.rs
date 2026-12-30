@@ -28,7 +28,7 @@ impl SkillEffect for GuoBaoSkillEffect {
         if used_skill.name == own_skill.name {
             return;
         }
-        ctx.add_skill_power_delta(side_idx, &own_skill.name, 30);
+        ctx.add_skill_power_delta(side_idx, &own_skill.name, ctx.battle_rules().param_i32(110, 30));
     }
 }
 

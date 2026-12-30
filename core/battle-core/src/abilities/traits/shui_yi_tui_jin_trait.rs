@@ -28,7 +28,7 @@ impl Trait for ShuiYiTuiJinTrait {
     ) {
         if skill.r#type != "water" { return; }
         let current = ctx.get_trait_buff_stacks_by_pet_idx(ally_idx, my_idx, Self::BUFF_KEY);
-        if current >= Self::MAX_STACKS { return; }
-        ctx.set_trait_buff_by_pet_idx(ally_idx, my_idx, Self::BUFF_KEY, current + 1);
+        if current >= ctx.battle_rules().param_i32(810, Self::MAX_STACKS) { return; }
+        ctx.set_trait_buff_by_pet_idx(ally_idx, my_idx, Self::BUFF_KEY, current + ctx.battle_rules().param_i32(683, 1));
     }
 }

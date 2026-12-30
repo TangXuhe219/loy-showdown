@@ -52,7 +52,7 @@ impl Trait for YueXiangTrait {
         ));
         // 每过量回复 10% 生命 → 敌方获得 1 层中毒（向下取整）
         if overfill > 0 {
-            let threshold = (max_hp as f64 * Self::OVERHEAL_RATIO_PER_STACK).max(1.0);
+            let threshold = (max_hp as f64 * ctx.battle_rules().param_f64(233, Self::OVERHEAL_RATIO_PER_STACK)).max(1.0);
             let stacks = (overfill as f64 / threshold).floor() as i32;
             if stacks > 0 {
                 ctx.add_status(opponent_side_idx, StatusType::Poison, stacks);

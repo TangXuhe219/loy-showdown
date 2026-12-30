@@ -6,7 +6,8 @@ use crate::models::battle_state::BattleState;
 /// 野性感官：应对成功后，下次行动先手+1。
 ///
 /// 通知+查询型特性：引擎在应对成功/行动时调用本钩子。
-pub struct YeXingGanGuanTrait;
+pub struct YeXingGanGuanTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub YeXingGanGuanTrait);
 
 impl YeXingGanGuanTrait {
     /// traitBuffs 中存储的 key。
@@ -14,6 +15,7 @@ impl YeXingGanGuanTrait {
 }
 
 impl Trait for YeXingGanGuanTrait {
+    crate::balance::bind_handler!();
     fn on_counter_resolved(&self, ctx: &mut dyn EffectContext, side_idx: usize, _skill: &crate::models::battle_skill_spec::BattleSkillSpec) {
         // 应对成功时写入 traitBuffs['野性感官'] = 1，下次行动先手 +1。
         // 防御性检查：阵亡精灵不触发（引擎层已保证存活，此处保留兜底）。
@@ -31,7 +33,7 @@ impl Trait for YeXingGanGuanTrait {
         // 当 traitBuffs 中存在标记时返回 +1，否则返回 0。
         let pet = &state.sides[side_idx].current_pet();
         if pet.trait_buffs.contains_key(Self::BUFF_KEY) {
-            1
+            self.bound_rules().param_i32(560, 1)
         } else {
             0
         }

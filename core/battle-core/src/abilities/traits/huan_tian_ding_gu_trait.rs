@@ -11,7 +11,8 @@
 use crate::abilities::r#trait::Trait;
 use crate::models::battle_state::BattleState;
 
-pub struct HuanTianDingGuTrait;
+pub struct HuanTianDingGuTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub HuanTianDingGuTrait);
 
 impl HuanTianDingGuTrait {
     /// 敌方获得的星陨层数。
@@ -19,12 +20,13 @@ impl HuanTianDingGuTrait {
 }
 
 impl Trait for HuanTianDingGuTrait {
+    crate::balance::bind_handler!();
     fn turn_end_snow_replacement_mark_stacks(
         &self,
         _state: &BattleState,
         _side_idx: usize,
     ) -> Option<i32> {
-        Some(Self::METEOR_STACKS)
+        Some(self.bound_rules().param_i32(530, Self::METEOR_STACKS))
     }
 }
 

@@ -37,17 +37,38 @@ fn rain_keeps_mixed_power_channels() {
     let skill = BattleSkillSpec { power: 125, r#type: "water".into(), ..Default::default() };
     for (flat, percent, scale) in [(5, 0.0, 1.0), (0, 0.25, 1.0), (0, 0.0, 2.0)] {
         assert_eq!(
-            Weather::Rain.water_power_bonus(&skill, flat, percent, scale),
+            Weather::Rain.water_power_bonus(&crate::balance::BattleRules::UPSTREAM, &skill, flat, percent, scale),
             (0.75, 0),
         );
     }
 }
 
+#[test]
+fn versioned_rain_truncates_only_the_standalone_power_bonus() {
+    use crate::parameters::{Parameters, SCHEMA};
+    let (ints, mut rates) = crate::parameters::tests::inputs();
+    rates[225].1 = 0.25;
+    let rules = crate::balance::sample("rain", 1, "", 0.0, 0)
+        .with_parameters(Parameters::load(SCHEMA, &ints, &rates).unwrap()).unwrap();
+    let mut skill = BattleSkillSpec { power: 125, r#type: "water".into(), ..Default::default() };
+    assert_eq!(Weather::Rain.water_power_bonus(&rules, &skill, 0, 0.0, 1.0), (0.0, 31));
+    for (flat, percent, scale) in [(5, 0.0, 1.0), (0, 0.25, 1.0), (0, 0.0, 2.0)] {
+        assert_eq!(Weather::Rain.water_power_bonus(&rules, &skill, flat, percent, scale), (0.25, 0));
+    }
+    assert_eq!(Weather::Snow.water_power_bonus(&rules, &skill, 0, 0.0, 1.0), (0.0, 0));
+    skill.r#type = "fire".into();
+    assert_eq!(Weather::Rain.water_power_bonus(&rules, &skill, 0, 0.0, 1.0), (0.0, 0));
+}
+
 impl Weather {
+    /// 雪天基础冻结层数。实际施加、状态预览和致死预判共用，免疫及替代由各路径判定。
+    pub(crate) const SNOW_FREEZE_STACKS: i32 = 2;
+
     /// #562 雨天是唯一威力加成时，先截尾再算本系、克制与等级。
     /// 返回 (百分比, 固定值)，供正算、威胁估算及反推共用。混合增幅沿用原通道。
     pub(crate) fn water_power_bonus(
         self,
+        rules: &crate::balance::BattleRules,
         skill: &BattleSkillSpec,
         fixed: i32,
         percent: f64,
@@ -56,13 +77,13 @@ impl Weather {
         if self != Self::Rain || skill.r#type != "water" {
             return (0.0, 0);
         }
-        const RAIN: f64 = 0.75;
-        let bonus = skill.power as f64 * RAIN;
+        let rate = rules.param_f64(225, 0.75);
+        let bonus = skill.power as f64 * rate;
         if fixed == 0 && percent == 0.0 && multiplier == 1.0 && bonus.fract() > 0.0 {
-            // 整数基础威力下 floor(P + P × 75%) = P + floor(P × 75%)。
+            // 整数基础威力下 floor(P + P × rate) = P + floor(P × rate)。
             (0.0, bonus.floor() as i32)
         } else {
-            (RAIN, 0)
+            (rate, 0)
         }
     }
 
@@ -1013,7 +1034,7 @@ impl BattleState {
     pub fn dice_stat_bonus(&self, side_idx: usize, stat: &str) -> f64 {
         self.dice_effects
             .iter()
-            .map(|e| dice_effect::stat_bonus(e.stage, e.roll, stat))
+            .map(|e| dice_effect::stat_bonus_with_rules(self.rules_for_side(side_idx), e.stage, e.roll, stat))
             .sum()
     }
 
@@ -1021,7 +1042,7 @@ impl BattleState {
     pub fn dice_speed_flat(&self, side_idx: usize) -> i64 {
         self.dice_effects
             .iter()
-            .map(|e| dice_effect::speed_flat(e.stage, e.roll))
+            .map(|e| dice_effect::speed_flat_with_rules(self.rules_for_side(side_idx), e.stage, e.roll))
             .sum()
     }
 
@@ -1029,7 +1050,7 @@ impl BattleState {
     pub fn dice_power_flat(&self, side_idx: usize) -> i32 {
         self.dice_effects
             .iter()
-            .map(|e| dice_effect::power_flat(e.stage, e.roll))
+            .map(|e| dice_effect::power_flat_with_rules(self.rules_for_side(side_idx), e.stage, e.roll))
             .sum()
     }
 
@@ -1037,7 +1058,7 @@ impl BattleState {
     pub fn dice_cost_delta(&self, side_idx: usize) -> i32 {
         self.dice_effects
             .iter()
-            .map(|e| dice_effect::cost_delta(e.stage, e.roll))
+            .map(|e| dice_effect::cost_delta_with_rules(self.rules_for_side(side_idx), e.stage, e.roll))
             .sum()
     }
 
@@ -1045,7 +1066,7 @@ impl BattleState {
     pub fn dice_hit_delta(&self, side_idx: usize) -> i32 {
         self.dice_effects
             .iter()
-            .map(|e| dice_effect::hit_delta(e.stage, e.roll))
+            .map(|e| dice_effect::hit_delta_with_rules(self.rules_for_side(side_idx), e.stage, e.roll))
             .sum()
     }
 
@@ -1053,7 +1074,7 @@ impl BattleState {
     pub fn dice_life_steal(&self, side_idx: usize) -> f64 {
         self.dice_effects
             .iter()
-            .map(|e| dice_effect::life_steal(e.stage, e.roll))
+            .map(|e| dice_effect::life_steal_with_rules(self.rules_for_side(side_idx), e.stage, e.roll))
             .sum()
     }
 }
@@ -1238,5 +1259,13 @@ impl BattleSide {
             inherited_permanent_cost_reduction: None,
             pending_switch_out_reason: None,
         }
+    }
+}
+
+impl BattleState {
+    pub(crate) fn rules_for_side(&self, side: usize) -> &crate::balance::BattleRules {
+        static ORIGINAL: crate::balance::BattleRules = crate::balance::BattleRules::UPSTREAM;
+        self.sides.get(side).and_then(|s| s.pets.get(s.current_idx))
+            .map(|p| p.parameter_rules()).unwrap_or(&ORIGINAL)
     }
 }

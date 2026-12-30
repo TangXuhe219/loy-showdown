@@ -8,7 +8,8 @@ use crate::models::pet_battle_state::PetBattleState;
 /// 使用实际能耗为 3 的技能后，双攻与双防永久 +20%（累积型，上限 50 层）。
 /// 与「鼓气」同型，仅 is_permanent 不同（换人保留 vs 换人清空）。
 /// 属性落点：[Trait::get_conditional_stat_bonus] 的 `attack` + `defense` 通道。
-pub struct SanGuZuoQiTrait;
+pub struct SanGuZuoQiTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub SanGuZuoQiTrait);
 
 impl SanGuZuoQiTrait {
     /// 每层攻防加成倍率（0.20 = +20%）。
@@ -22,6 +23,7 @@ impl SanGuZuoQiTrait {
 }
 
 impl Trait for SanGuZuoQiTrait {
+    crate::balance::bind_handler!();
     fn is_permanent(&self) -> bool {
         true
     }
@@ -36,12 +38,12 @@ impl Trait for SanGuZuoQiTrait {
         _actual_damage: i32,
     ) {
         // 仅当本次技能的实际有效能耗 == 3 时触发
-        if _effective_cost != Self::TARGET_COST { return; }
+        if _effective_cost != ctx.battle_rules().param_i32(800, Self::TARGET_COST) { return; }
 
         let current = ctx.get_trait_buff_stacks(attacker_idx, Self::BUFF_KEY);
-        if current >= Self::MAX_STACKS { return; }
+        if current >= ctx.battle_rules().param_i32(799, Self::MAX_STACKS) { return; }
 
-        ctx.add_trait_buff(attacker_idx, Self::BUFF_KEY, current + 1);
+        ctx.add_trait_buff(attacker_idx, Self::BUFF_KEY, current + ctx.battle_rules().param_i32(665, 1));
     }
 
     /// 攻防通道（`attack` 双攻 / `defense` 双防）：每层 +20%（永久累积）。
@@ -55,6 +57,6 @@ impl Trait for SanGuZuoQiTrait {
             .copied()
             .unwrap_or(0)
             .max(0);
-        stacks as f64 * Self::BONUS_PER_STACK
+        stacks as f64 * self.bound_rules().param_f64(205, Self::BONUS_PER_STACK)
     }
 }

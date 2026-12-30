@@ -31,8 +31,9 @@ impl Trait for WangZiDeNuoYanTrait {
         }
         ctx.add_trait_buff(side_idx, Self::GAIN_TURN_KEY, turn);
         let current = ctx.get_trait_buff_stacks(side_idx, Self::COST_KEY);
-        ctx.add_trait_buff(side_idx, Self::COST_KEY, current + 1);
-        ctx.add_log("    [王子的诺言] 获得增益 → 全技能能耗 -1".to_string());
+        ctx.add_trait_buff(side_idx, Self::COST_KEY, current + ctx.battle_rules().param_i32(709, 1));
+        ctx.add_log(format!("    [王子的诺言] 获得增益 → 全技能能耗 -{v0}",
+                v0 = ctx.battle_rules().param_i32(709, 1)));
     }
 
     fn on_stat_buff_lost(
@@ -51,8 +52,9 @@ impl Trait for WangZiDeNuoYanTrait {
         }
         ctx.add_trait_buff(side_idx, Self::LOSS_TURN_KEY, turn);
         let current = ctx.get_trait_buff_stacks(side_idx, Self::COST_KEY);
-        ctx.add_trait_buff(side_idx, Self::COST_KEY, current - 1);
-        ctx.add_log("    [王子的诺言] 获得减益 → 全技能能耗 +1".to_string());
+        ctx.add_trait_buff(side_idx, Self::COST_KEY, current - ctx.battle_rules().param_i32(562, 1));
+        ctx.add_log(format!("    [王子的诺言] 获得减益 → 全技能能耗 +{v0}",
+                v0 = ctx.battle_rules().param_i32(562, 1)));
     }
 }
 

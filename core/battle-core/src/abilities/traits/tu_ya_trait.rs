@@ -5,13 +5,15 @@ use crate::models::battle_state::BattleState;
 /// 涂鸦 — 使用非本系技能时威力 +50%（官方文本）。
 ///
 /// 走 `get_power_modifier`（实战伤害路径唯一消费的特性百分比通道）。
-pub struct TuYaTrait;
+pub struct TuYaTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub TuYaTrait);
 
 impl TuYaTrait {
     pub const POWER_BONUS: f64 = 0.5;
 }
 
 impl Trait for TuYaTrait {
+    crate::balance::bind_handler!();
     fn get_power_modifier(
         &self,
         state: &BattleState,
@@ -25,7 +27,7 @@ impl Trait for TuYaTrait {
         if pet.spec.types.iter().any(|t| t == &skill.r#type) {
             0.0
         } else {
-            Self::POWER_BONUS
+            self.bound_rules().param_f64(223, Self::POWER_BONUS)
         }
     }
 }

@@ -33,12 +33,12 @@ impl Trait for FanLaJiTongTrait {
         let Some(source) = ctx.get_last_used_skill_of(enemy_idx) else {
             return;
         };
-        let filled = ctx.fill_empty_skill_slots(side_idx, pet_idx, &source, Self::COST_REDUCTION);
+        let filled = ctx.fill_empty_skill_slots(side_idx, pet_idx, &source, ctx.battle_rules().param_i32(513, Self::COST_REDUCTION));
         if filled > 0 {
             if let Some(name) = ctx.get_pet_name(side_idx, pet_idx) {
                 ctx.add_log(format!(
                     "    [翻垃圾桶] {} 入场，{} 个空槽变为「{}」（能耗-{}）",
-                    name, filled, source.name, Self::COST_REDUCTION
+                    name, filled, source.name, ctx.battle_rules().param_i32(513, Self::COST_REDUCTION)
                 ));
             }
         }

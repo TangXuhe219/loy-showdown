@@ -17,7 +17,8 @@ use crate::abilities::ability_hooks::DamageSource;
 use crate::models::battle_state::BattleState;
 use crate::models::pet_battle_state::PetBattleState;
 
-pub struct ShengLongDeShouHuTrait;
+pub struct ShengLongDeShouHuTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub ShengLongDeShouHuTrait);
 
 impl ShengLongDeShouHuTrait {
     /// 特性展示名。
@@ -31,6 +32,7 @@ impl ShengLongDeShouHuTrait {
 }
 
 impl Trait for ShengLongDeShouHuTrait {
+    crate::balance::bind_handler!();
     fn get_conditional_stat_bonus_with_state(
         &self,
         _state: &BattleState,
@@ -45,7 +47,7 @@ impl Trait for ShengLongDeShouHuTrait {
         // 不读事件计数（那时特性还是心愿，通知通道收不到），直接按当前战斗内
         // 有效等级与静态等级的差算；`battle_level()` 已钳 [1, 99]。
         let gained = (pet.battle_level() - pet.spec.level).max(0);
-        Self::ATK_PER_LEVEL * gained as f64
+        self.bound_rules().param_f64(209, Self::ATK_PER_LEVEL) * gained as f64
     }
 
     fn get_incoming_damage_modifier(
@@ -57,10 +59,10 @@ impl Trait for ShengLongDeShouHuTrait {
         _effective_cost: i32,
     ) -> f64 {
         let pet = state.sides[defender_idx].current_pet();
-        if pet.battle_level() < Self::FRAGILE_LEVEL_THRESHOLD {
-            Self::FRAGILE_MULTIPLIER
+        if pet.battle_level() < self.bound_rules().param_i32(805, Self::FRAGILE_LEVEL_THRESHOLD) {
+            self.bound_rules().param_f64(210, Self::FRAGILE_MULTIPLIER)
         } else {
-            1.0
+            self.bound_rules().param_f64(180, 1.0)
         }
     }
 }
