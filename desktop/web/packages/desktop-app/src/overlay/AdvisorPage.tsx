@@ -590,27 +590,19 @@ export function buildAdvisorPageModel(input: {
   }
   // ADR-590：对手倾向有界剥削——只在门控放行（偏移已生效）时占一行；观测不足/预算
   // 压死时不占版面（避免前 3 回合常态噪音；契约块已结构化落盘供对账）。
+  // 用户口径（2026-12-31）：UI 不暴露内部参数（三轴百分比/强度/预算），只给一句
+  // 白话主轴判定——技术细节进 evidence 悬停提示，数据本身在 bounded_exploit 契约块。
   if (a.boundedExploit?.gateStatus === 'gate_open') {
     const be = a.boundedExploit;
-    const pct = (v: number) => Math.round(v * 100);
+    const axisLabel =
+      be.pivotAxis >= be.aggressiveAxis && be.pivotAxis >= be.conservativeAxis
+        ? '换人'
+        : be.aggressiveAxis >= be.conservativeAxis
+          ? '激进'
+          : '保守';
     tendencies.push({
-      text: `针对偏移生效：激进${pct(be.aggressiveAxis)}%/保守${pct(be.conservativeAxis)}%/换人${pct(be.pivotAxis)}%（强度 ${pct(be.lambda)}%·预算 ${pct(be.budget)}%）`,
-      evidence: ['引擎：有界剥削（预算刹车+置信门控）'],
-    });
-  }
-  // ADR-584 P1 后段：均衡安全底展示块（纯展示、无决策权）——门控放行时占一行。
-  if (a.equityFloor?.gateStatus === 'gate_open') {
-    const ef = a.equityFloor;
-    const clsLabel: Record<string, string> = {
-      attack: '攻击',
-      defense: '防御',
-      status: '状态',
-      charge: '聚能',
-      switch: '换人',
-    };
-    tendencies.push({
-      text: `均衡底偏移：偏${clsLabel[ef.topClass] || ef.topClass}类（强度 ${Math.round(ef.lambda * 100)}%）`,
-      evidence: ['引擎：GTO 均衡安全底读数'],
+      text: `对面打法偏${axisLabel}，建议已针对性调整`,
+      evidence: ['引擎：有界剥削（预算刹车+置信门控，识别=倾向后验派生）'],
     });
   }
   if (a.tendency) {
