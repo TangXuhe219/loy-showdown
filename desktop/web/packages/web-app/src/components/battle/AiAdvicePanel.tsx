@@ -383,18 +383,22 @@ export function AiAdvicePanel({
                   {advice.enemyTendency.suggestion}
                 </div>
                 {/* ADR-590：有界剥削读数——只在门控放行（偏移生效）时占一行；观测不足
-                    /预算压死时不占版面（契约块数据在 JSON 供对账，避免常态噪音）。 */}
-                {advice.boundedExploit?.gateStatus === 'gate_open' && (
-                  <div style={{ fontSize: 11, color: colors.textTertiary, lineHeight: 1.5 }}>
-                    {t('ai_advice_bounded_exploit_active', {
-                      aggressive: Math.round(advice.boundedExploit.aggressiveAxis * 100),
-                      conservative: Math.round(advice.boundedExploit.conservativeAxis * 100),
-                      pivot: Math.round(advice.boundedExploit.pivotAxis * 100),
-                      lambda: Math.round(advice.boundedExploit.lambda * 100),
-                      budget: Math.round(advice.boundedExploit.budget * 100),
-                    })}
-                  </div>
-                )}
+                    /预算压死时不占版面（契约块数据在 JSON 供对账，避免常态噪音）。
+                    用户口径（2026-12-31）：UI 只给白话主轴判定，不暴露内部参数。 */}
+                {advice.boundedExploit?.gateStatus === 'gate_open' && (() => {
+                  const be = advice.boundedExploit;
+                  const axisKey =
+                    be.pivotAxis >= be.aggressiveAxis && be.pivotAxis >= be.conservativeAxis
+                      ? 'pivot'
+                      : be.aggressiveAxis >= be.conservativeAxis
+                        ? 'aggressive'
+                        : 'conservative';
+                  return (
+                    <div style={{ fontSize: 11, color: colors.textTertiary, lineHeight: 1.5 }}>
+                      {t('ai_advice_bounded_exploit_active', { axis: t(`ai_advice_axis_${axisKey}`) })}
+                    </div>
+                  );
+                })()}
               </div>
             )}
           </SectionCard>
