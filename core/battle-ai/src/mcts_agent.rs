@@ -154,6 +154,27 @@ impl PlanPriorConfig {
     }
 }
 
+// The tree owns its state clones. Reuse the same immutable rule object on
+// simulation, forced-switch resume and tactical probes; never select a process default.
+// B2-16（#618）：仿真引擎从状态克隆携带的 parameter_source 继承同一规则对象，
+// 与根对局规则保持一致（混合规则队由 consistent_rules 在开树时拒绝）。
+fn inherited_engine(engine: BattleEngine, state: &BattleState) -> BattleEngine {
+    match state.sides.iter().flat_map(|s| &s.pets).find_map(|p| p.parameter_source.as_ref()) {
+        Some(rules) => engine.with_rules(rules.clone()),
+        None => engine,
+    }
+}
+
+fn consistent_rules(state: &BattleState) -> bool {
+    let mut pets = state.sides.iter().flat_map(|s| &s.pets);
+    let Some(first) = pets.next() else { return true; };
+    pets.all(|p| match (&first.parameter_source, &p.parameter_source) {
+        (None, None) => true,
+        (Some(a), Some(b)) => std::sync::Arc::ptr_eq(a, b),
+        _ => false,
+    })
+}
+
 pub struct SearchTree {
     arena: Vec<MctsNode>,
     rng: SimpleRng,
@@ -183,6 +204,13 @@ pub struct SearchTree {
 }
 
 impl SearchTree {
+    /// Include this identity when caching results outside the tree.
+    pub fn rules_pin(&self) -> Option<battle_core::rules_snapshot::RulesPin> {
+        let state = &self.arena.first()?.state;
+        let rules = state.sides.iter().flat_map(|s| &s.pets).find_map(|p| p.parameter_source.as_ref())?;
+        battle_core::rules_snapshot::RulesPin::capture(rules).ok()
+    }
+
     fn new(
         state: BattleState,
         side_idx: usize,
@@ -1058,6 +1086,7 @@ impl MctsAgent {
         rng: SimpleRng,
         plan_hint: Option<&PlanPriorHint>,
     ) -> Option<SearchTree> {
+        if !consistent_rules(state) { return None; }
         let root_actions = self.generate_legal_actions(state, side_idx);
         if root_actions.is_empty() {
             return None;
@@ -1418,7 +1447,7 @@ impl MctsAgent {
                         BattleAction::SwitchPet { pet_index, .. } => *pet_index,
                         _ => alive.first().copied().unwrap_or(0),
                     };
-                    let engine = self.sim_engine();
+                    let engine = inherited_engine(self.sim_engine(), &new_state);
                     let again = crate::forced_switch::resume_with_choice(
                         &engine,
                         &mut new_state,
@@ -1690,7 +1719,7 @@ impl MctsAgent {
     ) -> Option<(BattleAction, BattleAction)> {
         let opp_side_idx = if my_side_idx == 0 { 1 } else { 0 };
 
-        let engine = self.sim_engine();
+        let engine = inherited_engine(self.sim_engine(), state);
 
         // 执行 preAction（传动 + 复活扫描等）
         if engine.execute_pre_action(state) {
@@ -1830,11 +1859,11 @@ impl MctsAgent {
         let my_pet = &state.sides[side_idx].current_pet();
         let opp_pet = &state.sides[opp_side_idx].current_pet();
 
-        let engine = BattleEngine::new(
+        let engine = inherited_engine(BattleEngine::new(
             None,  // ability_hooks: None = 引擎默认 TraitAwareHooks（特性感知）
             None,  // faint_handler: 引擎默认
             self.type_resolver,
-        );
+        ), state);
 
         for action in actions {
             let BattleAction::UseSkill { skill_index, .. } = action else { continue };
@@ -1885,11 +1914,11 @@ impl MctsAgent {
         let my_pet = my_side.current_pet();
         let opp_pet = &state.sides[opp_side_idx].current_pet();
 
-        let engine = BattleEngine::new(
+        let engine = inherited_engine(BattleEngine::new(
             None,  // ability_hooks
             None,  // faint_handler
             self.type_resolver,
-        );
+        ), state);
 
         // 检查对方是否能击杀我方当前精灵（扫描对方 runtime_skills：含聚能/特性授予技）
         let opp_runtime = opp_pet.runtime_skills();
@@ -2647,6 +2676,35 @@ mod tests {
 
     /// ADR-460 D3 验收：同种子下「分 10 步、每步 100 次」与「一次 1000 次」根层统计
     /// **逐值相等**（循环内无墙钟、RNG 随树保存、分步边界不消耗随机数）。
+    #[test]
+    fn tree_isolates_versioned_roots_and_rejects_mixed_teams() {
+        use battle_core::balance::BattleRules;
+        let make = |name, snow| std::sync::Arc::new(BattleRules::load(
+            name, BattleRules::LAYOUT,
+            &[(BattleRules::SNOW_KEY, snow), ("status.burn_decay_divisor", 3),
+              ("status.poison_base_ticks", 2)],
+            &[("status.parasite_tick_damage", 0.11), ("status.burn_tick_damage", 0.12),
+              ("status.poison_tick_damage", 0.13)],
+        ).unwrap());
+        let agent = MctsAgent::new(Box::new(RandomOpponentSampler::new()), None, 20, 10, |_a, _t| 1.0);
+        let mut state = multi_action_state();
+        let first = make("first", 3);
+        let second = make("second", 4);
+        let mut pins = Vec::new();
+        for rules in [&first, &second, &first] {
+            agent.sim_engine().with_rules(rules.clone()).bind_state_parameters(&mut state);
+            let mut tree = agent.open_tree(&state, 0, SimpleRng::from_seed(460)).unwrap();
+            agent.iterate_tree(&mut tree);
+            let pin = tree.rules_pin().unwrap();
+            pin.verify(rules).unwrap();
+            pins.push(pin);
+        }
+        assert_eq!(pins[0], pins[2]);
+        assert_ne!(pins[0], pins[1]);
+        state.sides[0].pets[0].parameter_source = None;
+        assert!(agent.open_tree(&state, 0, SimpleRng::from_seed(460)).is_none());
+    }
+
     #[test]
     fn test_tree_step_split_equals_single_run() {
         let state = multi_action_state();
