@@ -14,7 +14,7 @@
  * ✅ 符合 L1-003（仅 UI 编排）、L1-005（经 API/store）、L1-014（全局 Host）
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { colors, spacing, typography, borderRadius } from '@loyshowdown/shared-ui';
 import { BATTLE_RECORD_SAVED_EVENT, getBattleRecord } from '../../data/battleRecordStore';
@@ -23,19 +23,18 @@ import { useAuthStore } from '../../stores/authStore';
 import { useBattleSettingsStore } from '../../stores/battleSettingsStore';
 import { PRIVACY_POLICY_VERSION, usePrivacyConsentStore } from '../../stores/privacyConsentStore';
 import { BATTLE_SUMMARY_ASK_DISMISSED_EVENT, hasAskedBattleSummary } from '../../service/battleSummaryAsk';
-import { feedbackApi } from '../../api/feedback';
 import {
-  buildFeedbackSubmissionText,
   buildPostBattleFeedbackQuestion,
   buildRecordFeedbackQuestion,
   readPostBattleDivergenceTurns,
   isFeedbackPromptEligible,
   loadPostBattleFeedbackState,
-  noteFeedbackDeclined,
+  loadPendingFeedback,
   noteFeedbackPromptShown,
-  noteFeedbackSubmitted,
+  savePendingFeedback,
   type PostBattleFeedbackQuestion,
 } from '../../service/postBattleFeedback';
+import { declinePostBattleFeedback, submitPostBattleFeedback } from '../../service/postBattleFeedbackSubmit';
 
 type Phase = 'invite' | 'question' | 'thanks';
 
@@ -75,6 +74,7 @@ function ModalShell({ children, testId }: { children: ReactNode; testId: string 
 export default function PostBattleFeedbackHost() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const location = useLocation();
   const [phase, setPhase] = useState<Phase | null>(null);
   const [question, setQuestion] = useState<PostBattleFeedbackQuestion | null>(null);
   const [answer, setAnswer] = useState('');
@@ -147,6 +147,8 @@ export default function PostBattleFeedbackHost() {
       const account = useAuthStore.getState().account;
       if (!account) return;
       if (!canPromptNow()) return;
+      // 2026-12-30：已有待答反馈（未答完的旧问题）⇒ 不叠加新邀请，先答完旧的
+      if (loadPendingFeedback(account.id)) return;
       const now = Date.now();
       if (!isFeedbackPromptEligible(loadPostBattleFeedbackState(account.id), now)) return;
       const auto = useBattleSettingsStore.getState().autoBattleSummary;
@@ -187,6 +189,27 @@ export default function PostBattleFeedbackHost() {
     };
   }, [tryStartForBattle, refreshQuestionFromSummary]);
 
+  // 2026-12-30 恢复待答反馈（「回看记录后回不去」修复）：路由变化/首挂载时，若存在
+  // 未过期 pending 且当前不在该对局的详情页（详情页由页面内答题卡承接，避免双 UI），
+  // 就把问题弹窗恢复出来（回填草稿）。恢复不走 isFeedbackPromptEligible——是同一次
+  // 提问的续答，不是新邀请。刷新/重启应用后同样生效（pending 在 localStorage）。
+  useEffect(() => {
+    if (phaseRef.current !== null) return;
+    const account = useAuthStore.getState().account;
+    if (!account) return;
+    const pending = loadPendingFeedback(account.id);
+    if (!pending) return;
+    if (location.pathname === `/battles/${encodeURIComponent(pending.question.battleId)}`) return;
+    accountIdRef.current = account.id;
+    currentBattleRef.current = pending.question.battleId;
+    preparedRef.current = pending.question;
+    promptedBattlesRef.current.add(pending.question.battleId);
+    setQuestion(pending.question);
+    setAnswer(pending.answerDraft);
+    setError(null);
+    setPhase('question');
+  }, [location.pathname]);
+
   const closePrompt = useCallback(() => {
     setPhase(null);
     setQuestion(null);
@@ -200,17 +223,33 @@ export default function PostBattleFeedbackHost() {
 
   const handleDecline = useCallback(() => {
     const accountId = accountIdRef.current;
-    if (accountId) noteFeedbackDeclined(accountId, Date.now());
+    if (accountId) declinePostBattleFeedback(accountId);
     closePrompt();
   }, [closePrompt]);
 
   const handleAccept = useCallback(() => {
     const q = preparedRef.current;
-    if (q) setQuestion(q);
+    if (q) {
+      setQuestion(q);
+      // 2026-12-30：接受即落 pending——此后回看跳详情页 / 关应用重开都能续答
+      const accountId = accountIdRef.current;
+      if (accountId) savePendingFeedback(accountId, q, '');
+    }
     setPhase('question');
   }, []);
 
   const questionText = question ? t(question.questionKey, question.questionParams) : '';
+
+  /** 输入即同步草稿到 pending（卡片/弹窗两个 UI 共用同一份，跳转与恢复无缝续答）。 */
+  const handleAnswerChange = useCallback(
+    (value: string) => {
+      setAnswer(value);
+      const accountId = accountIdRef.current;
+      const q = question;
+      if (accountId && q) savePendingFeedback(accountId, q, value);
+    },
+    [question],
+  );
 
   const handleSubmit = useCallback(async () => {
     const q = question;
@@ -219,33 +258,22 @@ export default function PostBattleFeedbackHost() {
     if (!q || !accountId || !text || submitting) return;
     setSubmitting(true);
     setError(null);
-    try {
-      const qText = t(q.questionKey, q.questionParams);
-      const description = buildFeedbackSubmissionText(q, qText, text);
-      await feedbackApi.submitFeedback({
-        feedback_type: 'other',
-        description,
-        env_info: JSON.stringify({
-          source: 'post_battle_feedback',
-          battleId: q.battleId,
-          turnStart: q.turnStart,
-          turnEnd: q.turnEnd,
-          questionSource: q.source,
-          questionKey: q.questionKey,
-        }),
-      });
-      noteFeedbackSubmitted(accountId, Date.now());
+    const result = await submitPostBattleFeedback(accountId, q, t(q.questionKey, q.questionParams), text);
+    setSubmitting(false);
+    if (result === 'submitted') {
       setPhase('thanks');
-    } catch {
+    } else {
       setError(t('post_battle_feedback_error'));
-    } finally {
-      setSubmitting(false);
     }
   }, [answer, question, submitting, t]);
 
   const handleViewRecord = useCallback(() => {
     const q = question;
     if (!q) return;
+    // 2026-12-30：回看前把草稿写回 pending（**不清 pending**）⇒ 详情页答题卡/后续恢复可续答；
+    // 旧实现 closePrompt 直接销毁问题态 + 频率门已写 7 天 ⇒ 用户看完回放再也无法作答。
+    const accountId = accountIdRef.current;
+    if (accountId) savePendingFeedback(accountId, q, answerRef.current);
     closePrompt();
     navigate(`/battles/${encodeURIComponent(q.battleId)}?${q.linkQuery}`);
   }, [closePrompt, navigate, question]);
@@ -349,7 +377,7 @@ export default function PostBattleFeedbackHost() {
         <textarea
           data-testid="post_battle_feedback_answer"
           value={answer}
-          onChange={(e) => setAnswer(e.target.value)}
+          onChange={(e) => handleAnswerChange(e.target.value)}
           placeholder={t('post_battle_feedback_placeholder')}
           maxLength={500}
           style={{

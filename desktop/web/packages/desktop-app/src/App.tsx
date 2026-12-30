@@ -175,6 +175,8 @@ import BattleSummaryHost from '@web/components/battle/BattleSummaryHost';
 import PrivacyPolicyReconsentGate from '@web/components/legal/PrivacyPolicyReconsentGate';
 // 2026-12-25：对局结束后的轻量反馈抽样（与 Web 同源组件）
 import PostBattleFeedbackHost from '@web/components/battle/PostBattleFeedbackHost';
+// 2026-12-30：详情页答题卡（与 Web 同源；回看记录后可边看回放边答）
+import PostBattleFeedbackAnswerCard from '@web/components/battle/PostBattleFeedbackAnswerCard';
 // ADR-079：开发进度公告弹窗（复用 @web 组件；管理端公告打「开发进度」标签即弹，可关闭）
 import DevProgressPopup from '@web/components/DevProgressPopup';
 // ADR-075/115：每日合并推题弹窗（特性快评 + 技能分校准；复用 @web 组件，自管拉取与
@@ -770,6 +772,7 @@ export default function App() {
       <BattleSummaryHost />
       <PrivacyPolicyReconsentGate />
       <PostBattleFeedbackHost />
+      <PostBattleFeedbackAnswerCard />
       {/* ADR-079：开发进度公告弹窗（公开端自管拉取，命中「开发进度」标签且未关闭过才弹）；
           文章详情页不弹（全屏遮罩盖住正文，ADR-191 修订） */}
       {!articleDetailRoute && <DevProgressPopup />}

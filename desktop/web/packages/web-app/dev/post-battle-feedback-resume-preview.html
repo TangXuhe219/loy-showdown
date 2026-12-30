@@ -1,0 +1,308 @@
+<!doctype html>
+<!--
+  赛后反馈「回看记录后回不去」修复 · UI 预览（开发预览页，不进构建）。
+
+  修复内容（2026-12-30 批）：
+  - 问题弹窗点「回看这局第 N 回合的记录」→ 对局详情页右下角出现可收起答题卡（边看回放边答）；
+  - 答到一半离开详情页 / 关掉应用 → 72h 内任何页面自动恢复问题弹窗（草稿回填）；
+  - 提交成功 → toast + 卡片消失（弹窗路径为感谢页）。
+
+  覆盖 5 态（本页全部静态堆叠展示；真实实现中卡片/弹窗为 position:fixed 右下/居中，
+  本预览在带框视口内用绝对定位示意其真实落点）：
+  ① 问题弹窗（问题阶段） ② 详情页 + 展开答题卡 ③ 答题卡收起态
+  ④ 离开详情页 → 恢复弹窗（草稿回填） ⑤ 提交成功（卡片 toast / 弹窗感谢页）
+
+  设计令牌取自 packages/design-tokens/tokens.json（浅色档，与 ADR-523 预览同源复制）。
+  待确认项见文件尾注释。
+-->
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>赛后反馈续答（答题卡 + 自动恢复）· 预览（2026-12-30）</title>
+    <style>
+      :root {
+        --bg: #fbf8f3;
+        --surface: #ffffff;
+        --surface-2: rgba(0, 0, 0, 0.05);
+        --text: rgba(0, 0, 0, 0.89);
+        --text-2: rgba(0, 0, 0, 0.6);
+        --text-3: rgba(0, 0, 0, 0.4);
+        --primary: #5e7ea2;
+        --primary-hover: #4f6b8c;
+        --primary-soft: rgba(94, 126, 162, 0.1);
+        --border: rgba(0, 0, 0, 0.2);
+        --radius-xl: 20px;
+        --radius-ctrl: 12px;
+        --shadow-card: 0 10px 30px rgba(0, 0, 0, 0.18);
+        --shadow-pill: 0 6px 18px rgba(0, 0, 0, 0.22);
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        padding: 24px 16px 64px;
+        background: var(--bg);
+        color: var(--text);
+        font-family: 'HarmonyOS Sans', 'Noto Sans SC', system-ui, -apple-system, 'Segoe UI', sans-serif;
+      }
+      .shell { max-width: 900px; margin: 0 auto; }
+      h1 { font-size: 20px; margin: 0 0 4px; }
+      .sub { color: var(--text-2); font-size: 12px; margin-bottom: 24px; }
+      h2 { font-size: 15px; margin: 32px 0 8px; }
+      .note { color: var(--text-3); font-size: 12px; margin: 0 0 8px; }
+
+      /* 带框视口：示意真实窗口；悬浮元素在其内绝对定位 */
+      .viewport {
+        position: relative;
+        height: 380px;
+        background: var(--bg);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        overflow: hidden;
+      }
+      .viewport .page { padding: 16px; }
+
+      /* ── 弹窗（ModalShell 复刻：fixed 遮罩 + 居中 420 卡） ── */
+      .modal-mask {
+        position: absolute;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.45);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+      }
+      .modal-card {
+        width: 100%;
+        max-width: 420px;
+        background: var(--surface);
+        border-radius: var(--radius-xl);
+        box-shadow: var(--shadow-card);
+        padding: 24px;
+      }
+      .modal-title { font-size: 17px; font-weight: 700; margin: 0; }
+      .modal-body { color: var(--text-2); font-size: 13px; line-height: 1.7; margin-top: 8px; }
+      .btn-row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+      .btn-ghost {
+        border: none; background: transparent; color: var(--text-2);
+        font-size: 13px; cursor: pointer; padding: 8px 12px; border-radius: var(--radius-ctrl);
+      }
+      .btn-primary {
+        border: none; background: var(--primary); color: #fff;
+        font-size: 13px; font-weight: 600; cursor: pointer; padding: 8px 16px; border-radius: var(--radius-ctrl);
+      }
+      .hint { color: var(--text-3); font-size: 11px; margin-top: 8px; }
+
+      /* ── 问题块（弹窗/卡片同源样式） ── */
+      .question-box {
+        margin-top: 8px; padding: 12px;
+        border-radius: var(--radius-ctrl);
+        background: var(--surface-2);
+        font-size: 13px; line-height: 1.65;
+        white-space: pre-wrap;
+      }
+      .question-tag { color: var(--primary); font-weight: 600; font-size: 11px; margin-bottom: 4px; }
+      .view-link {
+        display: inline-block; margin-top: 8px;
+        color: var(--primary-hover); font-size: 11px; cursor: pointer; text-decoration: underline;
+      }
+      textarea.mock {
+        width: 100%; min-height: 72px; margin-top: 8px; padding: 10px 12px;
+        border: 1px solid var(--border); border-radius: var(--radius-ctrl);
+        background: var(--surface); color: var(--text);
+        font-size: 13px; font-family: inherit; resize: vertical;
+      }
+
+      /* ── 详情页示意（回放区/总结区骨架） ── */
+      .mock-page-title { font-size: 18px; font-weight: 700; margin: 0 0 12px; }
+      .mock-block {
+        background: var(--surface);
+        border-radius: var(--radius-xl);
+        padding: 14px 16px;
+        margin-bottom: 12px;
+      }
+      .mock-block .t { font-weight: 600; font-size: 13px; margin-bottom: 8px; }
+      .mock-replay {
+        height: 90px; border-radius: var(--radius-ctrl);
+        background: var(--primary-soft);
+        display: flex; align-items: center; justify-content: center;
+        color: var(--primary); font-size: 12px;
+      }
+
+      /* ── 答题卡（fixed 右下复刻：视口内绝对定位） ── */
+      .answer-card {
+        position: absolute;
+        right: 16px; bottom: 16px;
+        width: 360px; max-width: calc(100% - 32px);
+        background: var(--surface);
+        border-radius: var(--radius-xl);
+        box-shadow: var(--shadow-card);
+        padding: 16px;
+      }
+      .answer-card .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+      .answer-card .head .title { font-size: 17px; font-weight: 700; }
+      .icon-btn {
+        display: inline-flex; align-items: center; justify-content: center;
+        width: 40px; height: 40px; border: none; background: transparent;
+        color: var(--text-2); cursor: pointer; border-radius: var(--radius-ctrl); font-size: 16px;
+      }
+      .card-hint { color: var(--text-3); font-size: 11px; margin-top: 8px; }
+      .answer-card .btn-row { margin-top: 12px; }
+      .btn-disabled { opacity: 0.6; cursor: default; }
+
+      /* 收起态药丸 */
+      .pill {
+        position: absolute;
+        right: 16px; bottom: 16px;
+        display: inline-flex; align-items: center; gap: 4px;
+        min-height: 40px; padding: 8px 12px;
+        border: none; background: var(--primary); color: #fff;
+        font-size: 13px; font-weight: 600; cursor: pointer;
+        border-radius: 999px; box-shadow: var(--shadow-pill);
+      }
+
+      /* toast */
+      .toast {
+        position: absolute;
+        right: 16px; bottom: 16px;
+        background: var(--surface); color: var(--text);
+        border-radius: var(--radius-ctrl);
+        box-shadow: var(--shadow-card);
+        padding: 12px 16px; font-size: 13px;
+        border-left: 4px solid var(--primary);
+      }
+      .legend { font-size: 12px; color: var(--text-2); margin-top: 8px; }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <h1>赛后反馈续答（答题卡 + 自动恢复）· 预览</h1>
+      <div class="sub">
+        2026-12-30 批 · 对应组件 PostBattleFeedbackHost / PostBattleFeedbackAnswerCard · 令牌浅色档 ·
+        真实实现悬浮元素为 position:fixed（弹窗居中、卡片右下），本页在带框视口内示意
+      </div>
+
+      <h2>① 问题弹窗（问题阶段 · 含「回看记录」链接）</h2>
+      <p class="note">改动前：点链接直接销毁问题态跳详情页。改动后：跳转前把问题+草稿落 pending。</p>
+      <div class="viewport">
+        <div class="modal-mask">
+          <div class="modal-card">
+            <div class="modal-title">关于这局的一个小问题</div>
+            <div class="question-box">
+              <div class="question-tag">来自本局对局记录 · 6–7</div>
+              第 6–7 回合你连续换人（换上·恶魔红钻），当时是在做什么布局吗？
+            </div>
+            <span class="view-link">回看这局第 6–7 回合的记录 →</span>
+            <textarea class="mock" placeholder="随便说说当时怎么想的就行，比如：想先吃对方技能再反打 / 想留着能量等下一回合…"></textarea>
+            <div class="btn-row">
+              <button class="btn-ghost">跳过</button>
+              <button class="btn-primary btn-disabled">提交</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <h2>② 详情页 + 展开答题卡（点「回看记录」跳转后）</h2>
+      <p class="note">右下角悬浮卡，不挡回放操作；草稿输入即同步 pending（与弹窗共用同一份）。</p>
+      <div class="viewport">
+        <div class="page">
+          <div class="mock-page-title">对局详情</div>
+          <div class="mock-block">
+            <div class="t">对局回放</div>
+            <div class="mock-replay">回放画面（第 6 回合）</div>
+          </div>
+          <div class="mock-block">
+            <div class="t">对局总结</div>
+            <div style="color: var(--text-2); font-size: 12px;">…总结正文示意…</div>
+          </div>
+        </div>
+        <div class="answer-card">
+          <div class="head">
+            <div class="title">回到刚才的问题</div>
+            <button class="icon-btn" title="收起答题卡">▾</button>
+          </div>
+          <div class="question-box">
+            <div class="question-tag">来自本局对局记录 · 6–7</div>
+            第 6–7 回合你连续换人（换上·恶魔红钻），当时是在做什么布局吗？
+          </div>
+          <div class="card-hint">可以边看回放边答，答完点提交；去别的页面也会自动把问题带过去。</div>
+          <textarea class="mock" placeholder="随便说说当时怎么想的就行…">想保住残血核心，先把对面爆发位换下场</textarea>
+          <div class="btn-row">
+            <button class="btn-ghost">跳过</button>
+            <button class="btn-primary">提交</button>
+          </div>
+        </div>
+      </div>
+
+      <h2>③ 答题卡收起态</h2>
+      <p class="note">点卡片右上角 ▾ 收起成小药丸；点药丸展开回 ②。</p>
+      <div class="viewport">
+        <div class="page">
+          <div class="mock-page-title">对局详情</div>
+          <div class="mock-block">
+            <div class="t">对局回放</div>
+            <div class="mock-replay">回放画面（自由查看）</div>
+          </div>
+        </div>
+        <button class="pill">▴ 回到刚才的问题</button>
+      </div>
+
+      <h2>④ 离开详情页 → 恢复弹窗（草稿回填）</h2>
+      <p class="note">答到一半去了别的页面（或重启应用）：72 小时内任何页面自动把问题弹窗恢复出来，
+        已打的草稿不丢；若正在该对局详情页则由答题卡承接（弹窗/卡片不同屏）。</p>
+      <div class="viewport">
+        <div class="page">
+          <div class="mock-page-title">对战记录（其他页面示意）</div>
+          <div class="mock-block">
+            <div style="color: var(--text-2); font-size: 12px;">…列表内容示意…</div>
+          </div>
+        </div>
+        <div class="modal-mask">
+          <div class="modal-card">
+            <div class="modal-title">关于这局的一个小问题</div>
+            <div class="question-box">
+              <div class="question-tag">来自本局对局记录 · 6–7</div>
+              第 6–7 回合你连续换人（换上·恶魔红钻），当时是在做什么布局吗？
+            </div>
+            <span class="view-link">回看这局第 6–7 回合的记录 →</span>
+            <textarea class="mock">想保住残血核心，先把对面爆发位换下场</textarea>
+            <div class="btn-row">
+              <button class="btn-ghost">跳过</button>
+              <button class="btn-primary">提交</button>
+            </div>
+            <div class="hint">点「跳过」按拒绝计数降低后续频率；超过 72 小时未答自动作废。</div>
+          </div>
+        </div>
+      </div>
+
+      <h2>⑤ 提交成功</h2>
+      <p class="note">弹窗路径 = 感谢页；答题卡路径 = toast + 卡片消失（两种都展示）。</p>
+      <div style="display: flex; gap: 16px; flex-wrap: wrap;">
+        <div class="viewport" style="flex: 1 1 320px; min-width: 300px;">
+          <div class="modal-mask">
+            <div class="modal-card">
+              <div class="modal-title">谢谢你的反馈</div>
+              <div class="modal-body">已经收到。它会帮助我们改进 AI 对玩家想法的理解。</div>
+              <div class="btn-row">
+                <button class="btn-primary">好的</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="viewport" style="flex: 1 1 320px; min-width: 300px;">
+          <div class="page">
+            <div class="mock-page-title">对局详情</div>
+            <div class="mock-block"><div class="t">对局回放</div><div class="mock-replay">回放画面</div></div>
+          </div>
+          <div class="toast">✓ 谢谢你的反馈</div>
+        </div>
+      </div>
+      <div class="legend">左：Host 弹窗提交成功（thanks 页）· 右：详情页答题卡提交成功（toast，卡片消失）</div>
+    </div>
+  </body>
+  <!--
+    待用户确认项：
+    1. 答题卡宽度 360 / 右下落点是否符合预期；
+    2. 收起药丸配色（当前主色实底）；
+    3. 恢复弹窗是否需要「不再恢复」类入口（当前仅跳过=降频、72h 过期作废）。
+  -->
+</html>
