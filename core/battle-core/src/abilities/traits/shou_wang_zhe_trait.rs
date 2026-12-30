@@ -15,8 +15,9 @@ impl Trait for ShouWangZheTrait {
         if ctx.get_current_hp(opponent_idx) <= 0 {
             return;
         }
-        ctx.add_moe_stacks(opponent_idx, 1);
-        ctx.add_log("    [守望者] 防御应对成功，敌方获得 1 层萌化".to_string());
+        ctx.add_moe_stacks(opponent_idx, ctx.battle_rules().param_i32(286, 1));
+        ctx.add_log(format!("    [守望者] 防御应对成功，敌方获得 {v0} 层萌化",
+                v0 = ctx.battle_rules().param_i32(286, 1)));
     }
 }
 

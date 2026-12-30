@@ -51,6 +51,9 @@ impl SkillFaceSource {
 /// HP、能量、能力等级、状态效果、特性增益、首领化标记、萌化退化层数。
 #[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
 pub struct PetBattleState {
+    /// Runtime-only reference. Reattach through BattleEngine after decoding a snapshot.
+    #[serde(skip)]
+    pub parameter_source: Option<std::sync::Arc<crate::balance::BattleRules>>,
     /// 静态规格（不可变）。
     pub spec: BattlePetSpec,
     /// 实例唯一 ID（运行时标识）。
@@ -481,9 +484,9 @@ impl PetBattleState {
             return 0;
         }
         // 保留1HP机制
-        if self.retain_hp_this_turn && amount >= self.current_hp && self.current_hp > 1 {
-            let actual = self.current_hp - 1;
-            self.current_hp = 1;
+        if self.retain_hp_this_turn && amount >= self.current_hp && self.current_hp > self.parameter_rules().param_i32(527, 1) {
+            let actual = self.current_hp - self.parameter_rules().param_i32(527, 1);
+            self.current_hp = self.parameter_rules().param_i32(527, 1);
             return actual;
         }
         let actual = if amount < self.current_hp { amount } else { self.current_hp };
@@ -534,7 +537,7 @@ impl PetBattleState {
             return 0;
         }
         if self.trait_buffs.contains_key("伪造账单") {
-            self.take_damage(amount.saturating_mul(2));
+            self.take_damage(amount.saturating_mul(self.parameter_rules().param_i32(857, 2)));
             return 0;
         }
         let actual = if (self.max_hp - self.current_hp) < amount {
@@ -601,7 +604,7 @@ impl PetBattleState {
     ///
     /// 返回 `None` 表示**不需要重算**（`battle_level == spec.level`）。
     pub fn stats_at_battle_level(&self) -> Option<damage_core::PetStats> {
-        use damage_core::cultivation::{growth_bonus, Cultivation};
+        use damage_core::cultivation::growth_bonus;
         use damage_core::{PetStats, StatType};
 
         let target = self.battle_level();
@@ -656,8 +659,9 @@ impl PetBattleState {
                     ivs.speed,
                 );
                 let nature = damage_core::parse_nature_modifier(self.spec.nature_name.as_deref());
-                let cultivation = Cultivation::new(target, damage_core::cultivation::PVP_STANDARD_STAGE);
-                return Some(damage_core::calculate_pet_stats_at(
+                let mut cultivation = self.parameter_rules().pvp_cultivation();
+                cultivation.level = target;
+                return Some(damage_core::calculate_pet_stats_with_formula(self.parameter_rules().stat_formula(),
                     &base,
                     &formula_ivs,
                     &nature,
@@ -667,7 +671,7 @@ impl PetBattleState {
             }
         }
         // 成长项按 PVP 标准（与快照面板同口径；突破/成长属配置，不随战斗内等级变化）。
-        let cultivation = Cultivation::pvp();
+        let cultivation = self.parameter_rules().pvp_cultivation();
         let from = self.spec.level as f64;
         let to = target as f64;
         let panel = &self.spec.stats;
@@ -678,11 +682,11 @@ impl PetBattleState {
             let pre = value as f64 - growth; // = before(L1) × 性格
             let pre2 = if is_hp {
                 // 减去等级与常数项（乘性格前），按 (L+25) 缩放，再加回目标等级的对应项。
-                let tail = from + 10.0;
-                (pre - tail) * ((to + 25.0) / (from + 25.0)) + (to + 10.0)
+                let tail = from + self.parameter_rules().param_f64(247, 10.0);
+                (pre - tail) * ((to + self.parameter_rules().param_f64(245, 25.0)) / (from + self.parameter_rules().param_f64(245, 25.0))) + (to + self.parameter_rules().param_f64(247, 10.0))
             } else {
-                let tail = 10.0;
-                (pre - tail) * ((to + 50.0) / (from + 50.0)) + tail
+                let tail = self.parameter_rules().param_f64(247, 10.0);
+                (pre - tail) * ((to + self.parameter_rules().param_f64(246, 50.0)) / (from + self.parameter_rules().param_f64(246, 50.0))) + tail
             };
             let out = (pre2 + growth).round() as i32;
             out.max(1)
@@ -769,7 +773,10 @@ impl PetBattleState {
                 // 速度：固定值 +10/层（halved 时减半——棱镜球/绝缘球，~/ 语义=向零截断）
                 BuffKey::Typed { buff_type: BuffType::Speed, halved, .. }
                 | BuffKey::Positive { positive_type: PositiveBuffType::SpeedUp, halved, .. } => {
-                    speed_stage_flat += speed_stage_flat_delta(stacks, *halved);
+                    // B2-12/13：每层固定值→槽 846（legacy 10）、减半除数→槽 856（legacy 2），
+                    // legacy 下与 speed_stage_flat_delta 单点恒等（ADR-588）。
+                    let delta = (self.parameter_rules().param_i32(846, 10) as i64) * stacks as i64;
+                    speed_stage_flat += if *halved { delta / (self.parameter_rules().param_i32(856, 2) as i64) } else { delta };
                 }
                 BuffKey::Negative {
                     negative_type: NegativeBuffType::AttackDown,
@@ -800,7 +807,8 @@ impl PetBattleState {
                     ..
                 } => {
                     // 速度减益：固定值 -10/层（对齐 Dart，无 halved 通道）
-                    speed_stage_flat += speed_stage_flat_delta(-stacks, false);
+                    // B2-13：速度减益同走槽 846（legacy 10，无 halved 通道）。
+                    speed_stage_flat -= (self.parameter_rules().param_i32(846, 10) as i64) * stacks as i64;
                 }
                 _ => {}
             }
@@ -827,7 +835,7 @@ impl PetBattleState {
         // 加法合并**后再过一次正/负映射；旧实现把双攻通道与物攻通道分别算倍率再相乘，
         // 导致「渗透 + 物攻等级提升」等组合被算成 (1+0.8)×(1+0.8)=3.24 而非 2.6。
         let stat_net_delta = |stacks: i64, stats: &[&str]| -> f64 {
-            let buff_delta = 0.10 * stacks as f64;
+            let buff_delta = self.parameter_rules().param_f64(177, 0.10) * stacks as f64;
             let conditional_delta: f64 = stats.iter().map(|stat| conditional_stat_bonus(stat)).sum();
             buff_delta + conditional_delta
         };
@@ -859,9 +867,9 @@ impl PetBattleState {
             .trait_buffs
             .iter()
             .map(|(k, &v)| match k.as_str() {
-                "预警" | "先知" | "哨兵" => 50 * v as i64,
-                "变形活画" => 5 * v as i64,
-                "烈冰钻_速度" => 75 * v as i64,
+                "预警" | "先知" | "哨兵" => (self.parameter_rules().param_i32(460, 50) as i64) * v as i64,
+                "变形活画" => (self.parameter_rules().param_i32(850, 5) as i64) * v as i64,
+                "烈冰钻_速度" => (self.parameter_rules().param_i32(847, 75) as i64) * v as i64,
                 _ => 0,
             })
             .sum();
@@ -995,10 +1003,10 @@ impl PetBattleState {
     pub fn life_steal_rate(&self) -> f64 {
         let mut rate = 0.0;
         if let Some(&stacks) = self.trait_buffs.get("渴求") {
-            rate += 0.5 * stacks as f64;
+            rate += self.parameter_rules().param_f64(248, 0.5) * stacks as f64;
         }
         if let Some(&stacks) = self.trait_buffs.get("贪得无厌") {
-            rate += 0.5 * stacks as f64;
+            rate += self.parameter_rules().param_f64(256, 0.5) * stacks as f64;
         }
         if let Some(&percent) = self.trait_buffs.get("契约的形状-暗星球") {
             rate += percent as f64 / 100.0;
@@ -1006,7 +1014,7 @@ impl PetBattleState {
         // 「贪婪」类技能通道(每层 10%;贪婪 = 10 层 = 100%)
         // 2026-09-24 修复:此前「贪婪」键无任何消费方,效果从未生效(CORR-BATTLE-011)
         if let Some(&stacks) = self.trait_buffs.get("贪婪") {
-            rate += 0.10 * stacks as f64;
+            rate += self.parameter_rules().param_f64(253, 0.10) * stacks as f64;
         }
         // 能力等级 buff 通道（buffs + 常驻增/减益三表，与 effective_stats 同遍历口径）
         for (key, entry) in self
@@ -1020,7 +1028,7 @@ impl PetBattleState {
                 BuffKey::Typed { buff_type: BuffType::Vampirism, .. }
                     | BuffKey::Positive { positive_type: PositiveBuffType::Vampirism, .. }
             ) {
-                rate += 0.10 * entry.stacks as f64;
+                rate += self.parameter_rules().param_f64(254, 0.10) * entry.stacks as f64;
             }
         }
         rate
@@ -1036,7 +1044,7 @@ impl PetBattleState {
             .filter(|s| s.r#type == crate::models::status_effect::StatusType::Freeze)
             .map(|s| s.stacks)
             .sum();
-        ((self.max_hp as i64) * (stacks as i64) * 5 / 100) as i32
+        self.parameter_rules().freeze_line(self.max_hp, stacks)
     }
 
     /// buff 类固定威力加成（对齐 Dart powerFlatDelta）。
@@ -1066,13 +1074,13 @@ impl PetBattleState {
             .chain(self.permanent_buffs.iter())
             .chain(self.permanent_debuffs.iter())
         {
-            let per_stack = 10 * entry.stacks;
+            let per_stack = self.parameter_rules().param_i32(845, 10) * entry.stacks;
             total += match key {
                 BuffKey::Typed { buff_type: BuffType::Power, halved, .. } => {
-                    if *halved { per_stack / 2 } else { per_stack }
+                    if *halved { per_stack / self.parameter_rules().param_i32(856, 2) } else { per_stack }
                 }
                 BuffKey::Positive { positive_type: PositiveBuffType::PowerUp, halved, .. } => {
-                    if *halved { per_stack / 2 } else { per_stack }
+                    if *halved { per_stack / self.parameter_rules().param_i32(856, 2) } else { per_stack }
                 }
                 BuffKey::Negative { negative_type: super::buff::NegativeBuffType::PowerDown, .. } => {
                     // 减益条目的 stacks 本身为负（apply_buff 有符号叠加），
@@ -1415,7 +1423,7 @@ impl PetBattleState {
     pub fn water_wing_discount(&self) -> i32 {
         self.trait_buffs.get("水翼推进")
             .or_else(|| self.trait_buffs.get("水翼飞升"))
-            .copied().unwrap_or(0).clamp(0, 99)
+            .copied().unwrap_or(0).clamp(0, self.parameter_rules().param_i32(860, 99))
     }
 
     /// **携带**技能里的 0 能耗数量（「贮藏」消费；单源实现，L1-016）。
@@ -1853,11 +1861,11 @@ impl PetBattleState {
             ivs.speed,
         );
         let nature = damage_core::parse_nature_modifier(self.spec.nature_name.as_deref());
-        let stats = damage_core::calculate_pet_stats_at(
+        let stats = damage_core::calculate_pet_stats_with_formula(self.parameter_rules().stat_formula(),
             &base,
             &formula_ivs,
             &nature,
-            damage_core::cultivation::Cultivation::pvp(),
+            self.parameter_rules().pvp_cultivation(),
             damage_core::RoundingMode::Normal,
         );
         self.spec.stats = crate::models::battle_pet_spec::PetStatsSpec {
@@ -2291,10 +2299,12 @@ impl PetBattleState {
         let base = damage_core::PetBaseStats::new(
             s.hp, s.attack, s.magic_attack, s.defense, s.magic_defense, s.speed,
         );
-        let stats = damage_core::calculate_pet_stats(
+        let stats = damage_core::calculate_pet_stats_with_formula(
+            self.parameter_rules().stat_formula(),
             &base,
             &damage_core::IndividualValues::balanced_max(),
             &damage_core::NatureModifier::neutral(),
+            self.parameter_rules().pvp_cultivation(),
             damage_core::RoundingMode::Normal,
         );
         self.max_hp = stats.hp.max(1);
@@ -2339,6 +2349,7 @@ impl PetBattleState {
             permanent_buffs: HashMap::new(),
             permanent_debuffs: HashMap::new(),
             moe_stacks: 0, induction_stacks: 0,
+            parameter_source: None,
             freeze_energy_cost_delta_this_turn: 0,
             retains_leader_traits: false,
             evolution_stage_index: None,
@@ -2458,16 +2469,16 @@ impl PetBattleState {
     /// 钳 [1, 99]。
     pub fn battle_level(&self) -> i32 {
         if let Some(truth) = self.level_truth {
-            return truth.clamp(Self::LEVEL_MIN, Self::LEVEL_MAX);
+            return truth.clamp(Self::LEVEL_MIN, self.parameter_rules().param_i32(851, Self::LEVEL_MAX));
         }
         let base = self.level_override.unwrap_or(self.spec.level);
-        (base - Self::LEVEL_PER_DOWN_STACK * self.level_down_stacks)
-            .clamp(Self::LEVEL_MIN, Self::LEVEL_MAX)
+        (base - self.parameter_rules().param_i32(852, Self::LEVEL_PER_DOWN_STACK) * self.level_down_stacks)
+            .clamp(Self::LEVEL_MIN, self.parameter_rules().param_i32(851, Self::LEVEL_MAX))
     }
 
     /// 降级层总降幅（等级点数；供显示/日志）。
     pub fn level_down_total(&self) -> i32 {
-        Self::LEVEL_PER_DOWN_STACK * self.level_down_stacks
+        self.parameter_rules().param_i32(852, Self::LEVEL_PER_DOWN_STACK) * self.level_down_stacks
     }
 }
 
@@ -3673,5 +3684,12 @@ mod level_stat_recompute_tests {
         assert!(pet.apply_observed_leader_form("溶解腐蚀"));
         assert_eq!(pet.spec.base_stats, base, "脏 base 不替换原种族值");
         assert_eq!(pet.spec.stats, old_stats, "脏 base 不重算面板");
+    }
+}
+
+impl PetBattleState {
+    pub(crate) fn parameter_rules(&self) -> &crate::balance::BattleRules {
+        static ORIGINAL: crate::balance::BattleRules = crate::balance::BattleRules::UPSTREAM;
+        self.parameter_source.as_deref().unwrap_or(&ORIGINAL)
     }
 }

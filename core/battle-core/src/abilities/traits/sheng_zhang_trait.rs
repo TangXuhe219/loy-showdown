@@ -16,7 +16,7 @@ impl ShengZhangTrait {
 impl Trait for ShengZhangTrait {
     fn on_turn_end(&self, ctx: &mut dyn EffectContext, side_idx: usize) {
         if ctx.get_current_hp(side_idx) >= ctx.get_max_hp(side_idx) { return; }
-        let heal = (ctx.get_max_hp(side_idx) as f64 * Self::HEAL_RATIO) as i32;
+        let heal = (ctx.get_max_hp(side_idx) as f64 * ctx.battle_rules().param_f64(213, Self::HEAL_RATIO)) as i32;
         if heal > 0 {
             ctx.heal(side_idx, heal);
         }

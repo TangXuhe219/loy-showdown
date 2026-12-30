@@ -12,13 +12,13 @@ use super::battle_engine::BattleEngine;
 /// `base = floor(maxHp × 3% × 层数)`；`damage = floor(base × 属性克制 × 受方减免)`。
 /// 毒印与中毒各自独立按本方层数调用（次数由 `1 + get_poison_tick_extra_count` 控制）。
 /// 状态结算预览（`crate::status_preview`）复用本函数，禁止另写一份公式。
-pub(crate) fn poison_tick_damage(
+pub(crate) fn poison_tick_damage(rules: &crate::balance::BattleRules,
     max_hp: i32,
     stacks: i32,
     type_modifier: f64,
     incoming_modifier: f64,
 ) -> i32 {
-    let base = (max_hp as f64 * 0.03 * stacks as f64).floor() as i32;
+    let base = (max_hp as f64 * rules.poison_tick_damage() * stacks as f64).floor() as i32;
     (base as f64 * type_modifier * incoming_modifier).floor() as i32
 }
 
@@ -32,21 +32,21 @@ pub(crate) fn poison_tick_damage(
 /// 再 round）给 142/70/28，两处差 1 ⇒ 旧「先 floor 基数再四舍五入」被协议判别推翻。
 /// 层数重施语义同局实锚：引燃重施=刷新到 10 层（非叠加：5+10 后 tick 仍 143）。
 /// 毒/寄生维持各自既有公式不动（本判别只覆盖灼烧）。
-pub(crate) fn burn_tick_damage(
+pub(crate) fn burn_tick_damage(rules: &crate::balance::BattleRules,
     max_hp: i32,
     stacks: i32,
     type_modifier: f64,
     incoming_modifier: f64,
 ) -> i32 {
-    (max_hp as f64 * 0.02 * stacks as f64 * type_modifier * incoming_modifier).floor() as i32
+    (max_hp as f64 * rules.burn_tick_damage() * stacks as f64 * type_modifier * incoming_modifier).floor() as i32
 }
 
 /// 寄生单次 tick 伤害（**公式单点**，ADR-456 P0）。
 ///
 /// `base = floor(maxHp × 2% × 层数)`；`damage = floor(base × 受方减免)`。
 /// 寄生**不参与**属性克制（现有实现即如此），仅按受方减免结算。
-pub(crate) fn parasite_tick_damage(max_hp: i32, stacks: i32, incoming_modifier: f64) -> i32 {
-    let base = (max_hp as f64 * 0.02 * stacks as f64).floor() as i32;
+pub(crate) fn parasite_tick_damage(rules: &crate::balance::BattleRules, max_hp: i32, stacks: i32, incoming_modifier: f64) -> i32 {
+    let base = (max_hp as f64 * rules.parasite_tick_damage() * stacks as f64).floor() as i32;
     (base as f64 * incoming_modifier).floor() as i32
 }
 
@@ -220,7 +220,7 @@ impl TurnEndPhaseResolver {
         for side in &mut state.sides {
             for pet in &mut side.pets {
                 if std::mem::take(&mut pet.blood_guard_this_turn) && !pet.fainted && pet.current_hp == 0 {
-                    pet.current_hp = 1;
+                    pet.current_hp = engine.rules().param_i32(472, 1);
                 }
             }
         }
@@ -367,7 +367,7 @@ impl TurnEndPhaseResolver {
         // 经拦截链结算（与共鸣阶段即时部分同通道）；换下场经 clear_trait_buffs
         // 清除（2026-09-15 用户口径：换下场即失效，再次上场不恢复）。
         if state.sides[side_idx].current_pet().photosynthesis_hot_turns > 0 {
-            let heal_amount = (state.sides[side_idx].current_pet().max_hp as f64 * 0.15) as i32;
+            let heal_amount = (state.sides[side_idx].current_pet().max_hp as f64 * engine.rules().param_f64(165, 0.15)) as i32;
             let mut actual = 0;
             if heal_amount > 0 {
                 engine.ability_hooks.with_energy_and_heal_callback(state, side_idx, &mut |st| {
@@ -437,17 +437,17 @@ impl TurnEndPhaseResolver {
         if mark_stacks > 0 {
             // 中毒印记伤害（'poison' 系克制 + 偏振减免）
             let extra_count = engine.ability_hooks.get_poison_tick_extra_count(state, side_idx);
-            let total_ticks = 1 + extra_count;
+            let total_ticks = engine.rules().poison_base_ticks() + extra_count;
             for _ in 0..total_ticks {
                 if state.sides[side_idx].current_pet().fainted {
                     break;
                 }
                 let (damage, type_modifier, modifier) = {
                     let pet = state.sides[side_idx].current_pet();
-                    let type_modifier = (engine.type_resolver)("poison", &pet.spec.types);
+                    let type_modifier = engine.type_multiplier("poison", &pet.spec.types);
                     let modifier = engine.ability_hooks.get_incoming_damage_modifier(
                         state, side_idx, "poison", DamageSource::StatusTick, 0);
-                    (poison_tick_damage(pet.max_hp, mark_stacks, type_modifier, modifier), type_modifier, modifier)
+                    (poison_tick_damage(engine.rules(), pet.max_hp, mark_stacks, type_modifier, modifier), type_modifier, modifier)
                 };
                 let actual = state.sides[side_idx].current_pet_mut().take_damage(damage);
                 let name = state.sides[side_idx].current_pet().spec.name.clone();
@@ -489,17 +489,17 @@ impl TurnEndPhaseResolver {
         if status_stacks > 0 && !state.sides[side_idx].current_pet().fainted {
             // 中毒状态伤害（'poison' 系克制 + 偏振减免，不衰减）
             let extra_count = engine.ability_hooks.get_poison_tick_extra_count(state, side_idx);
-            let total_ticks = 1 + extra_count;
+            let total_ticks = engine.rules().poison_base_ticks() + extra_count;
             for _ in 0..total_ticks {
                 if state.sides[side_idx].current_pet().fainted {
                     break;
                 }
                 let (damage, type_modifier, modifier) = {
                     let pet = state.sides[side_idx].current_pet();
-                    let type_modifier = (engine.type_resolver)("poison", &pet.spec.types);
+                    let type_modifier = engine.type_multiplier("poison", &pet.spec.types);
                     let modifier = engine.ability_hooks.get_incoming_damage_modifier(
                         state, side_idx, "poison", DamageSource::StatusTick, 0);
-                    (poison_tick_damage(pet.max_hp, status_stacks, type_modifier, modifier), type_modifier, modifier)
+                    (poison_tick_damage(engine.rules(), pet.max_hp, status_stacks, type_modifier, modifier), type_modifier, modifier)
                 };
                 let actual = state.sides[side_idx].current_pet_mut().take_damage(damage);
                 let name = state.sides[side_idx].current_pet().spec.name.clone();
@@ -557,7 +557,7 @@ impl TurnEndPhaseResolver {
             let pet = state.sides[side_idx].current_pet();
             let modifier = engine.ability_hooks.get_incoming_damage_modifier(
                 state, side_idx, "grass", DamageSource::StatusTick, 0);
-            (parasite_tick_damage(pet.max_hp, parasite_stacks, modifier), modifier)
+            (parasite_tick_damage(engine.rules(), pet.max_hp, parasite_stacks, modifier), modifier)
         };
         let actual = state.sides[side_idx].current_pet_mut().take_damage(damage);
         let name = state.sides[side_idx].current_pet().spec.name.clone();
@@ -646,10 +646,10 @@ impl TurnEndPhaseResolver {
         }
         let (damage, type_modifier, modifier) = {
             let pet = state.sides[side_idx].current_pet();
-            let type_modifier = (engine.type_resolver)("fire", &pet.spec.types);
+            let type_modifier = engine.type_multiplier("fire", &pet.spec.types);
             let modifier = engine.ability_hooks.get_incoming_damage_modifier(
                 state, side_idx, "fire", DamageSource::StatusTick, 0);
-            (burn_tick_damage(pet.max_hp, burn_stacks, type_modifier, modifier), type_modifier, modifier)
+            (burn_tick_damage(engine.rules(), pet.max_hp, burn_stacks, type_modifier, modifier), type_modifier, modifier)
         };
         let actual = state.sides[side_idx].current_pet_mut().take_damage(damage);
         let name = state.sides[side_idx].current_pet().spec.name.clone();
@@ -686,11 +686,11 @@ impl TurnEndPhaseResolver {
         let opponent_idx = state.opponent_index(side_idx);
 
         // 层数减半（向下取整），onBurnTick 钩子可修改衰减结果
-        let default_decayed = burn_stacks / 2;
+        let default_decayed = burn_stacks / engine.rules().burn_decay_divisor();
         let mut new_stacks = engine.ability_hooks.on_burn_tick(state, side_idx, burn_stacks, default_decayed);
         let active = |name: &str| state.sides.iter().any(|side| !side.current_pet().fainted
             && side.current_pet().spec.trait_name.as_deref() == Some(name));
-        if active("煤渣草") { new_stacks = burn_stacks * 2; }
+        if active("煤渣草") { new_stacks = burn_stacks * engine.rules().param_i32(485, 2); }
         if new_stacks < burn_stacks && active("焰色反应") && !state.sides[side_idx].current_pet().fainted {
             state.sides[side_idx].current_pet_mut().add_status(StatusType::Poison, burn_stacks - new_stacks);
         }
@@ -759,14 +759,15 @@ impl TurnEndPhaseResolver {
                     }
                     // 统一施加漏斗（CORR-BATTLE-012）：冰系精灵免疫冻结
                     // （官方 desc_3007「冰系精灵免疫此效果」），免疫时漏斗记日志。
+                    let added = engine.rules().snow_freeze_stacks();
                     let applied = crate::engine::effect_context::apply_status_checked(
-                        state, side_idx, StatusType::Freeze, 2,
+                        state, side_idx, StatusType::Freeze, added,
                     );
                     if applied {
                         let stacks = state.sides[side_idx].current_pet().status_stacks(StatusType::Freeze);
                         state.add_log(format!(
-                            "  {} 受雪天影响，冻结+2 (层数:{})",
-                            pet_name, stacks
+                            "  {} 受雪天影响，冻结+{} (层数:{})",
+                            pet_name, added, stacks
                         ));
                         state.add_event(BattleEvent::StatusApplied {
                             pet_id: state.sides[side_idx].current_pet().spec.id.clone(),
@@ -784,20 +785,19 @@ impl TurnEndPhaseResolver {
                     let pet_name = state.sides[side_idx].current_pet().spec.name.clone();
                     // 集中化施加漏斗（印记替换/吟游之弦共存策略统一收口，
                     // 同 EffectContext::add_mark；回合末无 EffectContext，直呼同构三步）。
-                    state.apply_mark(side_idx, MarkType::ElectricInduction, 1);
+                    state.apply_mark(side_idx, MarkType::ElectricInduction, engine.rules().param_i32(705, 1));
                     state.add_event(BattleEvent::MarkApplied {
                         player_id: state.sides[side_idx].player_id().to_string(),
                         mark_type: crate::engine::effect_context::mark_type_str(
                             MarkType::ElectricInduction,
                         )
                         .to_string(),
-                        stacks: 1,
+                        stacks: engine.rules().param_i32(705, 1),
                     });
                     let stacks = state.sides[side_idx].stacks_of(MarkType::ElectricInduction);
-                    state.add_log(format!(
-                        "  {} 受雷鸣影响，引电+1 (层数:{})",
-                        pet_name, stacks
-                    ));
+                    state.add_log(format!("  {} 受雷鸣影响，引电+{v0} (层数:{})",
+                        pet_name, stacks,
+                v0 = engine.rules().param_i32(705, 1)));
                     crate::engine::mark_effect_resolver::MarkEffectResolver::apply_induction_burst_if_due(
                         state, side_idx,
                     );
@@ -1234,6 +1234,360 @@ mod tests {
         )
     }
 
+    #[test]
+    fn nested_contexts_keep_their_own_rules() {
+        use crate::abilities::{TraitAwareHooks, TraitRegistry};
+        use crate::engine::effect_context::EffectContext;
+        use crate::engine::skill_effect_handler::SkillEffectHandler;
+        use crate::models::battle_skill_spec::BattleSkillSpec;
+        use std::sync::Arc;
+
+        struct Probe;
+        impl crate::abilities::r#trait::Trait for Probe {
+            fn on_turn_end(&self, ctx: &mut dyn EffectContext, _: usize) {
+                assert_eq!(ctx.battle_rules().version(), Some("outer"));
+                let nested = engine_with_traits().with_rules(Arc::new(
+                    crate::balance::sample("inner", 4, "", 0.0, 0),
+                ));
+                assert_eq!(nested.rules().snow_freeze_stacks(), 4);
+                assert_eq!(ctx.snow_freeze_stacks(), 7);
+                ctx.add_log("outer-hook".into());
+            }
+        }
+        impl crate::abilities::skill_effect::SkillEffect for Probe {
+            fn apply_status_effect(&self, ctx: &mut dyn EffectContext, _: usize, _: &BattleSkillSpec) {
+                assert_eq!(ctx.battle_rules().version(), Some("outer"));
+                assert_eq!(ctx.snow_freeze_stacks(), 7);
+                ctx.add_log("outer-skill".into());
+            }
+        }
+        let hooks = || {
+            let mut registry = TraitRegistry::new();
+            registry.register("probe", Box::new(Probe));
+            Box::new(TraitAwareHooks::new(registry))
+        };
+        let mut engine = BattleEngine::new(
+            Some(hooks()),
+            Some(crate::engine::faint_handler::FaintHandler::new(hooks())),
+            |_, _| 1.0,
+        ).with_rules(Arc::new(crate::balance::sample("outer", 7, "", 0.0, 0)));
+        let mut state = create_test_state();
+        state.sides[0].current_pet_mut().spec.trait_name = Some("probe".into());
+        engine.ability_hooks.on_turn_end(&mut state, 0);
+        engine.faint_handler.ability_hooks.on_turn_end(&mut state, 0);
+        let skill = BattleSkillSpec::willpower_strike("probe".into(), "ice", 1, 1);
+        engine.skill_effect_registry.register(&skill.name, Box::new(Probe));
+        SkillEffectHandler::handle_status_effect(&mut state, &engine.skill_effect_registry, 0, &skill);
+        assert_eq!(state.log.iter().filter(|s| s.as_str() == "outer-hook").count(), 2);
+        assert!(state.log.iter().any(|s| s == "outer-skill"));
+    }
+
+    #[test]
+    fn array_bound_pet_and_preview_use_same_threshold_after_restore() {
+        use crate::parameters::{Parameters, SCHEMA};
+        use crate::abilities::trait_speed_preview::trait_speed_bonus_preview_with_rules;
+        use std::sync::Arc;
+        let (mut ints, rates) = crate::parameters::tests::inputs();
+        for (key, value) in [("status.freeze_percent", 13), ("alert.speed", 42),
+                             ("SkillEffectRegistry.default_registry.毒针.1", 7)] {
+            ints.iter_mut().find(|r| r.0 == key).unwrap().1 = value;
+        }
+        let params = Parameters::load(SCHEMA, &ints, &rates).unwrap();
+        let rules = Arc::new(crate::balance::sample("pet", 2, "", 0.0, 0)
+            .with_parameters(params).unwrap());
+        let engine = engine_with_traits().with_rules(rules.clone());
+        let mut state = create_test_state();
+        state.weather = Weather::Snow;
+        state.weather_turns = 2;
+        let pet = state.sides[0].current_pet_mut();
+        pet.max_hp = 100;
+        pet.current_hp = 100;
+        engine.bind_state_parameters(&mut state);
+        let preview = crate::status_preview::preview_status_settlement(&state, &engine, 0, None);
+        assert_eq!(preview.freeze.line_after_weather, 26);
+        TurnEndPhaseResolver::apply_side_weather(&mut state, &engine, 0);
+        let pet = state.sides[0].current_pet();
+        assert_eq!(pet.freeze_death_floor(), 26);
+        assert_eq!(trait_speed_bonus_preview_with_rules("哨兵", &rules)[0].flat_value, Some(42));
+        let mut poison = create_test_state();
+        let spec = crate::models::battle_skill_spec::BattleSkillSpec {
+            name: "毒针".into(), ..Default::default()
+        };
+        crate::engine::skill_effect_handler::SkillEffectHandler::handle_after_damage(
+            &mut poison, &engine.skill_effect_registry, 0, 1, &spec,
+            &crate::models::damage_result::DamageResult::new(0, 0, 0, 1.0, 1, 0),
+        );
+        assert_eq!(poison.sides[1].current_pet().status_stacks(StatusType::Poison), 7);
+        let bytes = serde_json::to_vec(&state).unwrap();
+        let mut restored: BattleState = serde_json::from_slice(&bytes).unwrap();
+        assert!(restored.sides[0].current_pet().parameter_source.is_none());
+        engine.bind_state_parameters(&mut restored);
+        assert_eq!(restored.sides[0].current_pet().freeze_death_floor(), 26);
+        engine_with_traits().bind_state_parameters(&mut restored);
+        assert_eq!(restored.sides[0].current_pet().freeze_death_floor(), 10);
+    }
+
+    #[test]
+    fn named_status_amounts_reach_skills_counters_and_traits() {
+        use crate::balance::{sample, STATUS_FIELDS};
+        use crate::engine::skill_effect_handler::SkillEffectHandler;
+        use crate::models::battle_skill_spec::BattleSkillSpec;
+        use crate::models::damage_result::DamageResult;
+        let base = || sample("status", 2, "", 0.0, 0);
+        let mut rows = std::array::from_fn::<_, { STATUS_FIELDS.len() }, _>(|i| {
+            (STATUS_FIELDS[i], 11 + i as i32)
+        });
+        assert!(base().with_status_amounts(&rows[1..]).is_err());
+        let id = base().with_status_amounts(&rows).unwrap().identity();
+        assert_ne!(base().identity().layout, id.layout);
+        let mut invalid = rows;
+        invalid[0].1 = 0;
+        assert!(base().with_status_amounts(&invalid).is_err());
+        invalid[0] = rows[1];
+        assert!(base().with_status_amounts(&invalid).is_err());
+        rows.reverse();
+        let rules = base().with_status_amounts(&rows).unwrap();
+        assert_eq!(rules.identity(), id);
+        let custom = engine_with_traits().with_rules(std::sync::Arc::new(rules));
+        let legacy = engine_with_traits();
+        for (name, kind, old, new) in [
+            ("冰点", StatusType::Freeze, 5, 11),
+            ("引燃", StatusType::Burn, 10, 13),
+            ("毒孢子", StatusType::Poison, 5, 14),
+            ("打喷嚏", StatusType::Freeze, 1, 15),
+            ("孢子", StatusType::Parasite, 3, 16),
+        ] {
+            for (engine, expected) in [(&legacy, old), (&custom, new), (&legacy, old)] {
+                let mut state = create_test_state();
+                let spec = BattleSkillSpec { name: name.into(), ..Default::default() };
+                let registry = &engine.skill_effect_registry;
+                SkillEffectHandler::handle_status_effect(&mut state, registry, 0, &spec);
+                assert_eq!(state.sides[1].current_pet().status_stacks(kind), expected, "{name}");
+                assert_eq!(state.sides[0].current_pet().status_stacks(kind), 0);
+                if name == "冰点" {
+                    SkillEffectHandler::handle_counter_success(&mut state, registry, 0, 1,
+                        &spec, &DamageResult::new(0, 0, 0, 1.0, 1, 0));
+                    let extra = if expected == old { 5 } else { 12 };
+                    assert_eq!(state.sides[1].current_pet().status_stacks(kind), expected + extra);
+                }
+            }
+        }
+        let mut state = create_test_state();
+        state.sides[0].current_pet_mut().spec.trait_name = Some("冰封".into());
+        custom.dispatch_turn_start(&mut state, 0);
+        assert_eq!(state.sides[1].current_pet().status_stacks(StatusType::Freeze), 17);
+    }
+
+
+    #[test]
+    fn matrix_identity_and_burn_preview_follow_the_battle() {
+        use damage_core::ElementType;
+        use crate::balance::BattleRules;
+        let ints = [(BattleRules::SNOW_KEY, 2), ("status.burn_decay_divisor", 2),
+            ("status.poison_base_ticks", 1)];
+        let rates = [("status.burn_tick_damage", 0.05), ("status.poison_tick_damage", 0.03),
+            ("status.parasite_tick_damage", 0.02)];
+        let mut rows: Vec<_> = ElementType::ALL.into_iter().flat_map(|a|
+            ElementType::ALL.into_iter().map(move |d| (a, d, 1.0))).collect();
+        let load = |rows: &[(ElementType, ElementType, f64)]|
+            BattleRules::load_with_matrix("v", BattleRules::MATRIX_LAYOUT, &ints, &rates, rows);
+        assert!(load(&rows[1..]).is_err());
+        assert!(BattleRules::load("v", BattleRules::MATRIX_LAYOUT, &ints, &rates).is_err());
+        let first = load(&rows).unwrap();
+        let id = first.identity();
+        rows.reverse();
+        assert_eq!(id, load(&rows).unwrap().identity());
+        rows.iter_mut().find(|r| r.0 == ElementType::Fire && r.1 == ElementType::Normal).unwrap().2 = 1.5;
+        let second = load(&rows).unwrap();
+        assert_eq!(id.layout, second.identity().layout);
+        assert!(second.verify("v", id).is_err());
+        let run = |engine: &BattleEngine| {
+            let mut state = create_test_state();
+            state.sides[0].current_pet_mut().add_status(StatusType::Burn, 4);
+            let preview = crate::status_preview::preview_status_settlement(&state, engine, 0, None);
+            let row = preview.statuses.iter().find(|s| s.kind == "burn").unwrap();
+            TurnEndPhaseResolver::apply_burn_tick(&mut state, engine, 0);
+            assert_eq!(row.total, 100 - state.sides[0].current_pet().current_hp);
+            row.total
+        };
+        let a = engine_with_traits().with_rules(std::sync::Arc::new(first));
+        let b = engine_with_traits().with_rules(std::sync::Arc::new(second));
+        assert_eq!((run(&a), run(&b), run(&a)), (20, 30, 20));
+    }
+
+    #[test]
+    fn snow_preview_matches_weather_tick() {
+        let engine = engine_with_traits();
+        let mut base = create_test_state();
+        base.weather = Weather::Snow;
+        base.weather_turns = 1;
+        base.sides[0].current_pet_mut().add_status(StatusType::Freeze, 1);
+
+        let check = |state: &mut BattleState| {
+            let preview = crate::status_preview::preview_status_settlement(state, &engine, 0, None);
+            assert!(preview.ok);
+            let before = state.sides[0].current_pet().status_stacks(StatusType::Freeze);
+            let marks = state.sides[0].stacks_of(MarkType::Meteor);
+            TurnEndPhaseResolver::apply_side_weather(state, &engine, 0);
+            let side = &state.sides[0];
+            let pet = side.current_pet();
+            assert_eq!(
+                preview.freeze.weather_add,
+                pet.status_stacks(StatusType::Freeze) - before
+            );
+            assert_eq!(
+                preview.freeze.weather_replaced_by_meteor,
+                side.stacks_of(MarkType::Meteor) - marks
+            );
+            assert_eq!(preview.freeze.line_after_weather, pet.freeze_death_floor());
+        };
+
+        check(&mut base.clone());
+        let mut ice = base.clone();
+        ice.sides[0].current_pet_mut().spec.types = vec!["ice".to_string()];
+        check(&mut ice);
+        let mut meteor = base.clone();
+        meteor.sides[1].current_pet_mut().spec.trait_name = Some("环天顶弧".to_string());
+        check(&mut meteor);
+        let mut expired = base.clone();
+        expired.weather_turns = 0;
+        check(&mut expired);
+        let mut clear = base.clone();
+        clear.weather = Weather::None;
+        check(&mut clear);
+        let mut absent = base.clone();
+        absent.sides[0].current_pet_mut().is_off_field = true;
+        check(&mut absent);
+        let mut fainted = base.clone();
+        fainted.sides[0].current_pet_mut().fainted = true;
+        fainted.sides[0].current_pet_mut().current_hp = 0;
+        check(&mut fainted);
+        base.sides[0].skip_to_end = true;
+        check(&mut base);
+    }
+
+
+    #[test]
+    fn versioned_parasite_preview_matches_tick() {
+        let rules = crate::balance::sample("custom", 2, "status.parasite_tick_damage", 0.05, 0);
+        let engine = engine_with_traits().with_rules(std::sync::Arc::new(rules));
+        let mut state = create_test_state();
+        state.sides[0].current_pet_mut().add_status(StatusType::Parasite, 4);
+        let preview = crate::status_preview::preview_status_settlement(&state, &engine, 0, None);
+        let row = preview.statuses.iter().find(|row| row.kind == "parasite").unwrap();
+        assert_eq!(row.per_layer, 5);
+        assert_eq!(row.per_tick, 20);
+        assert_eq!(row.total, 20);
+        TurnEndPhaseResolver::apply_parasite_tick(&mut state, &engine, 0);
+        let pet = state.sides[0].current_pet();
+        assert_eq!(pet.current_hp, 100 - row.total);
+    }
+
+
+    #[test]
+    fn versioned_burn_preview_matches_tick() {
+        let rules = crate::balance::sample("custom", 2, "status.burn_tick_damage", 0.05, 3);
+        let engine = engine_with_traits().with_rules(std::sync::Arc::new(rules));
+        let mut state = create_test_state();
+        state.sides[0].current_pet_mut().add_status(StatusType::Burn, 4);
+        let preview = crate::status_preview::preview_status_settlement(&state, &engine, 0, None);
+        let row = preview.statuses.iter().find(|row| row.kind == "burn").unwrap();
+        assert_eq!(row.per_layer, 5);
+        assert_eq!(row.per_tick, 20);
+        assert_eq!(row.total, 20);
+        TurnEndPhaseResolver::apply_burn_tick(&mut state, &engine, 0);
+        let pet = state.sides[0].current_pet();
+        assert_eq!(pet.current_hp, 100 - row.total);
+        assert_eq!(preview.burn_decay_to, 1);
+        assert_eq!(pet.status_stacks(StatusType::Burn), 1);
+    }
+
+
+    #[test]
+    fn versioned_poison_preview_matches_tick() {
+        let rules = crate::balance::sample("custom", 2, "status.poison_tick_damage", 0.05, 2);
+        let engine = engine_with_traits().with_rules(std::sync::Arc::new(rules));
+        let mut state = create_test_state();
+        state.sides[0].current_pet_mut().add_status(StatusType::Poison, 4);
+        let preview = crate::status_preview::preview_status_settlement(&state, &engine, 0, None);
+        let row = preview.statuses.iter().find(|row| row.kind == "poison").unwrap();
+        assert_eq!(row.per_layer, 5);
+        assert_eq!(row.per_tick, 20);
+        assert_eq!(row.total, 40);
+        TurnEndPhaseResolver::apply_poison_damage(&mut state, &engine, 0);
+        let pet = state.sides[0].current_pet();
+        assert_eq!(pet.current_hp, 100 - row.total);
+    }
+
+    #[test]
+    fn snow_versions_isolate_preview_tick_and_sentinel() {
+        use crate::balance::BattleRules;
+        use std::sync::Arc;
+
+        fn rules(version: &str, stacks: i32) -> Arc<BattleRules> {
+            Arc::new(crate::balance::sample(version, stacks, "", 0.0, 0))
+        }
+
+        fn run(engine: &BattleEngine) -> (i32, i32, i32, bool) {
+            let mut state = create_test_state();
+            state.weather = Weather::Snow;
+            state.weather_turns = 1;
+            let pet = state.sides[0].current_pet_mut();
+            pet.spec.trait_name = Some("哨兵".to_string());
+            pet.add_status(StatusType::Freeze, 1);
+            // 100 HP 受 85 伤害后剩 15。三层冻结刚好存活，四层则进入冻毙线。
+            state.phase_context.predicted_max_incoming_damage[0] = 85;
+            engine.dispatch_turn_start(&mut state, 0);
+            let triggered = state.sides[0].current_pet().trait_buffs.contains_key("哨兵");
+            let preview = crate::status_preview::preview_status_settlement(&state, engine, 0, None);
+            assert!(preview.ok);
+            TurnEndPhaseResolver::apply_side_weather(&mut state, engine, 0);
+            let pet = state.sides[0].current_pet();
+            assert_eq!(preview.freeze.line_after_weather, pet.freeze_death_floor());
+            (
+                preview.freeze.weather_add,
+                pet.status_stacks(StatusType::Freeze),
+                preview.freeze.line_after_weather,
+                triggered,
+            )
+        }
+
+        let a = rules("A", 2);
+        let b = rules("B", 3);
+        let first = engine_with_traits().with_rules(Arc::clone(&a));
+        let second = engine_with_traits().with_rules(Arc::clone(&b));
+        assert_eq!(first.rules().version(), Some("A"));
+        assert_eq!(second.rules().version(), Some("B"));
+        let baseline = run(&engine_with_traits());
+        assert_eq!(baseline, (2, 3, 15, false));
+        assert_eq!(run(&first), baseline);
+        assert_eq!(run(&second), (3, 4, 20, true));
+        assert_eq!(run(&first), baseline);
+        std::thread::scope(|scope| {
+            let worker = scope.spawn(move || run(&engine_with_traits().with_rules(a)));
+            assert_eq!(run(&engine_with_traits().with_rules(b)), (3, 4, 20, true));
+            assert_eq!(worker.join().unwrap(), baseline);
+        });
+    }
+
+    #[test]
+    fn snow_threat_matches_preview_at_freeze_boundary() {
+        use crate::engine::effect_context::{EffectContext, EngineContext};
+        let engine = engine_with_traits();
+        let mut state = create_test_state();
+        state.weather = Weather::Snow;
+        state.weather_turns = 1;
+        state.sides[0].current_pet_mut().add_status(StatusType::Freeze, 1);
+        let preview = crate::status_preview::preview_status_settlement(&state, &engine, 0, None);
+        let boundary = state.sides[0].current_pet().current_hp - preview.freeze.line_after_weather;
+        // 剩余生命恰好等于冻毙线时存活，再多受一点伤害才触发致死预判。
+        for (damage, lethal) in [(boundary, false), (boundary + 1, true)] {
+            state.phase_context.predicted_max_incoming_damage[0] = damage;
+            let ctx = EngineContext::new(&mut state, 0, 1);
+            assert_eq!(ctx.would_incoming_damage_defeat(0), lethal);
+        }
+    }
+
     /// 环天顶弧（ADR-202 B3）：雪天回合末，持有者的**对侧**不获冻结，改为
     /// +3 层星陨印记；持有者自身侧照常走冻结流程（冰系免疫由漏斗承担）。
     #[test]
@@ -1478,13 +1832,13 @@ mod tests {
     #[test]
     fn test_burn_tick_end_floor_matches_protocol_samples() {
         // 判别样本①：S=10 → 143（floor(359×0.02×10×2.0)=143.6→143；旧公式 142）
-        assert_eq!(burn_tick_damage(359, 10, 2.0, 1.0), 143);
+        assert_eq!(burn_tick_damage(&crate::balance::BattleRules::UPSTREAM, 359, 10, 2.0, 1.0), 143);
         // 判别样本②：衰减 S=5 → 71（floor(71.8)=71；旧公式 70）
-        assert_eq!(burn_tick_damage(359, 5, 2.0, 1.0), 71);
+        assert_eq!(burn_tick_damage(&crate::balance::BattleRules::UPSTREAM, 359, 5, 2.0, 1.0), 71);
         // 判别样本③：衰减 S=2 → 28（floor(28.72)=28；两公式巧合同值）
-        assert_eq!(burn_tick_damage(359, 2, 2.0, 1.0), 28);
+        assert_eq!(burn_tick_damage(&crate::balance::BattleRules::UPSTREAM, 359, 2, 2.0, 1.0), 28);
         // 中性克制回归：floor(475×0.02×1×1.0)=floor(9.5)=9（与旧公式同值）
-        assert_eq!(burn_tick_damage(475, 1, 1.0, 1.0), 9);
+        assert_eq!(burn_tick_damage(&crate::balance::BattleRules::UPSTREAM, 475, 1, 1.0, 1.0), 9);
     }
 
     /// W48：眩晕（具备回合末清除资格）→ StatusCleared。

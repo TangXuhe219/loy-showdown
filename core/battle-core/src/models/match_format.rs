@@ -251,3 +251,12 @@ mod tests {
         assert_eq!(GameTurnMode::Unknown.max_turns(), RULE_MAX_TURNS);
     }
 }
+
+impl GameTurnMode {
+    pub fn max_turns_with_rules(self, rules: &crate::balance::BattleRules) -> i32 {
+        match self {
+            GameTurnMode::Ranked => rules.param_i32(909, RANKED_MAX_TURNS),
+            _ => rules.param_i32(556, self.max_turns()),
+        }
+    }
+}

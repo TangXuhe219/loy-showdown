@@ -16,8 +16,8 @@ impl Trait for DiMaiKuiZengTrait {
     fn on_leader_transform(&self, ctx: &mut dyn EffectContext, side_idx: usize) {
         // 首领化瞬间回复 10 能量（上限 energy_cap）
         let before = ctx.get_energy(side_idx);
-        let target = before + 10;
-        let energy_cap = 10;
+        let target = before + ctx.battle_rules().param_i32(586, 10);
+        let energy_cap = ctx.battle_rules().param_i32(510, 10);
         let clamped = target.min(energy_cap);
         let gained = clamped - before;
         if gained > 0 {
@@ -29,7 +29,7 @@ impl Trait for DiMaiKuiZengTrait {
         slot: usize, _: usize, skill: &BattleSkillSpec, _: f64) {
         if ctx.has_pet_ever_entered(side, slot) { return; }
         if skill.r#type == "ground" {
-            ctx.gain_energy_by_pet_idx(side, slot, Self::ENERGY_GAIN_PER_TRIGGER);
+            ctx.gain_energy_by_pet_idx(side, slot, ctx.battle_rules().param_i32(497, Self::ENERGY_GAIN_PER_TRIGGER));
         }
     }
 }

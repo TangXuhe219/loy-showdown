@@ -34,7 +34,7 @@ impl Trait for ZhuaDaoNiLeTrait {
         if ctx.get_current_hp(opponent_idx) <= 0 {
             return;
         }
-        ctx.add_status(opponent_idx, StatusType::Freeze, Self::ENTRY_FREEZE_STACKS);
+        ctx.add_status(opponent_idx, StatusType::Freeze, ctx.battle_rules().param_i32(840, Self::ENTRY_FREEZE_STACKS));
         // 特性施加的冻结伴随一次能耗 +1（不走差分通知，显式触发防双计）
         ZhuoMiCangTrait::apply_freeze_cost(ctx, side_idx);
     }

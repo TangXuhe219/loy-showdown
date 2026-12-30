@@ -144,7 +144,7 @@ impl FaintHandler {
             let defer = matches!(state.current_turn_phase, TurnPhase::Skill | TurnPhase::TurnEnd);
             let mut outstanding = 0;
             if !already_accounted {
-                let actual_loss = (1 - reduction + extra_loss).clamp(0, 999);
+                let actual_loss = (state.sides[side_idx].current_pet().parameter_rules().param_i32(890, 1) - reduction + extra_loss).clamp(0, 999);
                 // Non-terminal skill exits finish before the survivor's end effects.
                 if state.current_turn_phase == TurnPhase::Skill && actual_loss > 0
                     && state.sides[side_idx].lives > actual_loss

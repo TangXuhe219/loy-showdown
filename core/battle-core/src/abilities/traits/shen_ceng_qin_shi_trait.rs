@@ -31,19 +31,18 @@ impl Trait for ShenCengQinShiTrait {
     ) {
         let opp = 1 - side_idx;
         let mark_stacks = ctx.get_mark_stacks(opp, MarkType::Poison);
-        let stacks = mark_stacks * 2;
+        let stacks = mark_stacks * ctx.battle_rules().param_i32(274, 2);
         if stacks <= 0 {
             return;
         }
         ctx.add_status(opp, StatusType::Poison, stacks);
-        ctx.add_log(format!(
-            "  [{}] {} 使用技能：{} 获得中毒 {} 层（中毒印记 {}×2）",
+        ctx.add_log(format!("  [{}] {} 使用技能：{} 获得中毒 {} 层（中毒印记 {}×{v0}）",
             Self::TRAIT_NAME,
             ctx.get_current_pet_name(side_idx).unwrap_or_default(),
             ctx.get_current_pet_name(opp).unwrap_or_default(),
             stacks,
-            mark_stacks
-        ));
+            mark_stacks,
+                v0 = ctx.battle_rules().param_i32(274, 2)));
     }
 }
 

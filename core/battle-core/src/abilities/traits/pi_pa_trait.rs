@@ -23,7 +23,7 @@ impl Trait for PiPaTrait {
             ctx.add_trait_buff(side, "噼啪噼啪_首次行动", turn);
         }
         if ctx.get_trait_buff_stacks(side, "噼啪噼啪_首次行动") == turn {
-            ctx.gain_energy(side, 2);
+            ctx.gain_energy(side, ctx.battle_rules().param_i32(223, 2));
         }
     }
 }

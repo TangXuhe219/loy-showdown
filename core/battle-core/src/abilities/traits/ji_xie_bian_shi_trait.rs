@@ -11,7 +11,7 @@ impl Trait for JiXieBianShiTrait {
             return;
         }
         for skill_id in &changed {
-            ctx.add_mechanical_variant_reduction(side_idx, skill_id, 1);
+            ctx.add_mechanical_variant_reduction(side_idx, skill_id, ctx.battle_rules().param_i32(633, 1));
         }
     }
 }

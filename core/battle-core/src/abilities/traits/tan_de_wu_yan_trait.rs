@@ -58,7 +58,7 @@ impl Trait for TanDeWuYanTrait {
         }
         let max_hp = ctx.get_max_hp(side_idx);
         // 每 5% maxHp 为一步（防御性兜底：maxHp 过小时跳过）
-        let step_size = (max_hp as f64 * Self::OVERFLOW_STEP_PERCENT).floor() as i32;
+        let step_size = (max_hp as f64 * ctx.battle_rules().param_f64(220, Self::OVERFLOW_STEP_PERCENT)).floor() as i32;
         if step_size <= 0 {
             return;
         }
@@ -68,7 +68,7 @@ impl Trait for TanDeWuYanTrait {
         }
         // 累加到物攻加成（百分比整数）：每步 +10（10% 物攻）
         let current = ctx.get_trait_buff_stacks(side_idx, Self::ATTACK_BONUS_KEY);
-        let added = steps * Self::ATTACK_BONUS_PER_STEP;
+        let added = steps * ctx.battle_rules().param_i32(814, Self::ATTACK_BONUS_PER_STEP);
         ctx.add_trait_buff(side_idx, Self::ATTACK_BONUS_KEY, current + added);
     }
 

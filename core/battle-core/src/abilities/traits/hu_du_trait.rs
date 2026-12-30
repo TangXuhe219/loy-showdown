@@ -14,7 +14,8 @@ use crate::abilities::rule_capability::RuleCapability;
 use crate::models::battle_state::BattleState;
 use crate::models::pet_battle_state::PetBattleState;
 
-pub struct HuDuTrait;
+pub struct HuDuTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub HuDuTrait);
 
 impl HuDuTrait {
     /// 双防加成（+50%）。
@@ -33,6 +34,7 @@ impl HuDuTrait {
 }
 
 impl Trait for HuDuTrait {
+    crate::balance::bind_handler!();
     /// 双防加成通道（`defense` 双防）：队伍存在萌化精灵时 +50%。
     fn get_conditional_stat_bonus_with_state(
         &self,
@@ -45,7 +47,7 @@ impl Trait for HuDuTrait {
             return 0.0;
         }
         if Self::team_has_moe(state, side_idx) {
-            Self::BONUS
+            self.bound_rules().param_f64(154, Self::BONUS)
         } else {
             0.0
         }
@@ -58,7 +60,7 @@ impl Trait for HuDuTrait {
         _pet: &PetBattleState,
     ) -> Option<String> {
         if Self::team_has_moe(state, side_idx) {
-            Some("双防+50%（队伍存在萌化）".to_string())
+            Some(format!("双防+{}%（队伍存在萌化）", ((self.bound_rules().param_f64(154, Self::BONUS)) * 100.0).round() as i64))
         } else {
             None
         }
@@ -70,7 +72,7 @@ impl Trait for HuDuTrait {
     fn rule_capabilities(&self) -> Vec<RuleCapability> {
         vec![RuleCapability::StatScaling {
             resource: "team_moe".to_string(),
-            per_stack: Self::BONUS,
+            per_stack: self.bound_rules().param_f64(154, Self::BONUS),
             channels: vec!["defense".to_string()],
             at_start: "needs_setup".to_string(),
         }]

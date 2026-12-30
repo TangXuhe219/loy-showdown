@@ -1,4 +1,6 @@
 use crate::abilities::ability_hooks::AbilityHooks;
+use crate::balance::BattleRules;
+use std::sync::Arc;
 use crate::abilities::skill_effect_registry::SkillEffectRegistry;
 use crate::abilities::trait_aware_hooks::TraitAwareHooks;
 use crate::abilities::trait_registry::TraitRegistry;
@@ -35,6 +37,7 @@ pub type TypeEffectivenessResolverFn = fn(&str, &[String]) -> f64;
 ///   2.5 回合末效果判定
 ///   2.6 回合+1，循环直到一方 4 点生命格扣至 0
 pub struct BattleEngine {
+    rules: Arc<BattleRules>,
     /// 特性触发框架（MVP 默认空实现）。
     pub ability_hooks: Box<dyn AbilityHooks>,
     /// 阵亡公共流程处理器。
@@ -75,12 +78,43 @@ impl BattleEngine {
         });
 
         Self {
+            rules: Arc::new(BattleRules::UPSTREAM),
             ability_hooks: hooks,
             faint_handler: handler,
             type_resolver,
             skill_effect_registry: SkillEffectRegistry::default_registry(),
             transmission_calculator: TransmissionCalculator::default(),
         }
+    }
+
+    /// 在创建对局或批次时绑定，已有引擎和其他线程不受影响。
+    pub fn with_rules(mut self, rules: Arc<BattleRules>) -> Self {
+        self.ability_hooks.bind_battle_rules(Arc::clone(&rules));
+        self.faint_handler.ability_hooks.bind_battle_rules(Arc::clone(&rules));
+        self.skill_effect_registry.bind_parameters(Arc::clone(&rules));
+        self.rules = rules;
+        self
+    }
+
+    pub fn rules(&self) -> &BattleRules {
+        &self.rules
+    }
+
+    /// Resolve from this battle's matrix. Older layouts keep the injected resolver.
+    /// Untyped attacks and targets follow the boundary's neutral-element semantics.
+    pub fn type_multiplier(&self, attack: &str, defenders: &[String]) -> f64 {
+        use damage_core::ElementType;
+        let Some(matrix) = self.rules().type_matrix() else {
+            return (self.type_resolver)(attack, defenders);
+        };
+        let Some(attack) = ElementType::from_name(attack) else {
+            return 1.0;
+        };
+        matrix.multiplier(attack, defenders.iter().filter_map(|d| ElementType::from_name(d)))
+    }
+
+    pub(crate) fn dispatch_turn_start(&self, state: &mut BattleState, side: usize) {
+        self.ability_hooks.on_turn_start_with_rules(state, side, self.rules());
     }
 
     /// 计算精灵的实时有效速度（含能力等级 buff + 减速印记 + 条件被动）。
@@ -378,11 +412,11 @@ impl BattleEngine {
         // 克制倍率：外部 override 优先，否则用注入的 type_resolver（ffi 接真实克制表）
         let type_modifier = match type_modifier_override {
             Some(m) => m,
-            None => (self.type_resolver)(&skill.r#type, &defender.spec.types),
+            None => self.type_multiplier(&skill.r#type, &defender.spec.types),
         };
         // 本系加成：技能属性 ∈ 攻击者属性 → 1.25（洛克王国规则）
         let same_type = if attacker.spec.types.iter().any(|t| t == &skill.r#type) {
-            1.25
+            self.rules().param_f64(146, 1.25)
         } else {
             1.0
         };
@@ -390,7 +424,7 @@ impl BattleEngine {
         let incoming_damage_modifier = if incoming_damage_modifier <= 0.0 {
             0.0
         } else {
-            incoming_damage_modifier.max(0.01)
+            incoming_damage_modifier.max(self.rules().param_f64(137, 0.01))
         };
         let context = BattleContext::new(
             // 战斗内等级（ADR-202 B3）：优先运行时覆写（恶龙的奢望/荒芜之噬的
@@ -405,7 +439,7 @@ impl BattleEngine {
             incoming_damage_modifier,
             RoundingMode::Normal,
         );
-        let result = damage_core::calculate_damage(
+        let result = damage_core::calculate_damage_with_formula(self.rules().damage_formula(),
             &attacker_stats,
             &defender_stats,
             &Skill::new(
@@ -473,6 +507,7 @@ impl BattleEngine {
     ///   跳过回合日志/首回合入场/1.5~1.9（已执行，PreTurnPhaseResolver
     ///   skip_turn_start=true 整体跳过，避免重复触发回合开始特性）。
     pub fn execute_pre_action(&self, state: &mut BattleState) -> bool {
+        self.bind_state_parameters(state);
         let round = state.turn;
         let out = self.execute_pre_action_inner(state);
         Self::note_death_rounds(state, round);
@@ -523,12 +558,12 @@ impl BattleEngine {
                     .complete_faint_switch(state, side_idx, candidates[0]);
             }
         }
-        if state.turn > crate::models::match_format::RULE_MAX_TURNS {
+        if state.turn > self.rules().param_i32(556, crate::models::match_format::RULE_MAX_TURNS) {
             // 达到规则回合上限（ADR-298 D1：50，全模式统一）：按生命格判定胜负。
             // 注意不是 MAX_TURNS（200 = 纯死锁兜底，正常永远晚于本分支）。
             state.add_log(format!(
                 "⚠️ 达到规则回合上限 {}，按生命格判定胜负",
-                crate::models::match_format::RULE_MAX_TURNS
+                self.rules().param_i32(556, crate::models::match_format::RULE_MAX_TURNS)
             ));
             let lives0 = state.sides[0].lives;
             let lives1 = state.sides[1].lives;
@@ -664,6 +699,7 @@ impl BattleEngine {
         action0: BattleAction,
         action1: BattleAction,
     ) -> Option<usize> {
+        self.bind_state_parameters(state);
         let round = state.turn;
         let out = self.execute_turn_inner(state, action0, action1);
         Self::note_death_rounds(state, round);
@@ -1358,6 +1394,7 @@ mod tests {
             permanent_buffs: HashMap::new(),
             permanent_debuffs: HashMap::new(),
             moe_stacks: 0, induction_stacks: 0,
+            parameter_source: None,
             freeze_energy_cost_delta_this_turn: 0,
             retains_leader_traits: false,
             evolution_stage_index: None,
@@ -2375,4 +2412,41 @@ mod tests {
         assert!(d20 < d60, "物防候选应随等级下降（受伤变高）：{d20} vs {d60}");
     }
 
+}
+impl BattleEngine {
+    /// Attach or clear versioned pet data before standalone queries or after a restore.
+    pub fn bind_state_parameters(&self, state: &mut BattleState) {
+        for pet in state.sides.iter_mut().flat_map(|side| &mut side.pets) {
+            if self.rules.version().is_some() {
+                if !pet.parameter_source.as_ref().is_some_and(|old| Arc::ptr_eq(old, &self.rules)) {
+                    pet.parameter_source = Some(Arc::clone(&self.rules));
+                }
+            } else {
+                pet.parameter_source = None;
+            }
+        }
+    }
+}
+
+impl BattleEngine {
+    /// Initialize a fresh team only. Restores must preserve counters from the snapshot.
+    pub fn side_for_format(
+        &self,
+        team: crate::models::battle_team_spec::BattleTeamSpec,
+        mut pets: Vec<crate::models::pet_battle_state::PetBattleState>,
+        format: crate::models::match_format::MatchFormat,
+    ) -> crate::models::battle_state::BattleSide {
+        use crate::models::match_format::MatchFormat;
+        let lives = match format {
+            MatchFormat::Singles66 => self.rules().param_i32(907, format.initial_lives()),
+            MatchFormat::Draft3v3 => self.rules().param_i32(908, format.initial_lives()),
+        };
+        for pet in &mut pets {
+            pet.parameter_source = self.rules.version().is_some().then(|| self.rules.clone());
+        }
+        let mut side = crate::models::battle_state::BattleSide::new_with_lives(team, pets, lives);
+        side.resonance_uses_left = super::resonance_phase_resolver::resonance_max_uses_with_rules(
+            self.rules(), side.team_spec.resonance_magic.as_deref());
+        side
+    }
 }

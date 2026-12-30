@@ -16,8 +16,10 @@ use crate::models::status_effect::StatusType;
 /// （2026-10-19 补的威力翻倍本身是有效的，但层数一直没落地）。
 /// - 基础：`apply_after_damage` 施加 2 层冻结；
 /// - 应对成功：`apply_on_counter_success` **额外** 2 层（合计 4 层，文本为「额外」）。
-pub struct GunXueQiuSkillEffect;
+pub struct GunXueQiuSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub GunXueQiuSkillEffect);
 impl SkillEffect for GunXueQiuSkillEffect {
+    crate::balance::bind_handler!();
     fn apply_after_damage(
         &self,
         ctx: &mut dyn EffectContext,
@@ -26,7 +28,7 @@ impl SkillEffect for GunXueQiuSkillEffect {
         _skill: &BattleSkillSpec,
         _result: &DamageResult,
     ) {
-        ctx.add_status(defender_idx, StatusType::Freeze, 2);
+        ctx.add_status(defender_idx, StatusType::Freeze, ctx.battle_rules().param_i32(108, 2));
     }
 
     fn apply_on_counter_success(
@@ -37,7 +39,7 @@ impl SkillEffect for GunXueQiuSkillEffect {
         _skill: &BattleSkillSpec,
         _result: &DamageResult,
     ) {
-        ctx.add_status(defender_idx, StatusType::Freeze, 2);
+        ctx.add_status(defender_idx, StatusType::Freeze, ctx.battle_rules().param_i32(109, 2));
     }
 
     /// 官方文本（种子库 description）：「应对状态：额外获得2层，本次技能威力翻倍。」
@@ -51,7 +53,7 @@ impl SkillEffect for GunXueQiuSkillEffect {
         _attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) -> f64 {
-        1.0
+        self.bound_rules().param_f64(174, 1.0)
     }
 }
 

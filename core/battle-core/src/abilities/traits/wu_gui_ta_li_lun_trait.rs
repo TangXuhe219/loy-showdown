@@ -8,7 +8,8 @@ use crate::models::team_mark::MarkType;
 /// 描述来源：seed.db `traits` 表（玳龟/玳塔特性，Bwiki 实页核验 2026-09-15，ADR-042 批次 2）。
 ///
 /// 一次技能按完整连击段数累计，含致命连击。
-pub struct WuGuiTaLiLunTrait;
+pub struct WuGuiTaLiLunTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub WuGuiTaLiLunTrait);
 
 impl WuGuiTaLiLunTrait {
     /// 每次受击给敌方叠加的星陨层数。
@@ -16,6 +17,7 @@ impl WuGuiTaLiLunTrait {
 }
 
 impl Trait for WuGuiTaLiLunTrait {
+    crate::balance::bind_handler!();
     fn on_after_taking_damage_mut(
         &self,
         state: &mut BattleState,
@@ -30,7 +32,7 @@ impl Trait for WuGuiTaLiLunTrait {
         if damage <= 0 {
             return;
         }
-        let stacks = Self::METEOR_STACKS_PER_HIT * hit_count.max(1);
+        let stacks = self.bound_rules().param_i32(822, Self::METEOR_STACKS_PER_HIT) * hit_count.max(1);
         state.sides[attacker_idx].add_mark(MarkType::Meteor, stacks);
         let holder = state.sides[defender_idx].current_pet().spec.name.clone();
         state.add_log(format!(

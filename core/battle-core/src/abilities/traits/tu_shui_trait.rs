@@ -34,12 +34,16 @@ impl Trait for TuShuiTrait {
         }
         let opp = 1 - side_idx;
         // 双攻 +10% / 双防 -10%（±1 层 = ±10%，apply_buff 漏斗统一写 buffs）
-        ctx.apply_buff(opp, "attack", 1);
-        ctx.apply_buff(opp, "magicAttack", 1);
-        ctx.apply_buff(opp, "defense", -1);
-        ctx.apply_buff(opp, "magicDefense", -1);
+        ctx.apply_buff(opp, "attack", ctx.battle_rules().param_i32(348, 1));
+        ctx.apply_buff(opp, "magicAttack", ctx.battle_rules().param_i32(349, 1));
+        ctx.apply_buff(opp, "defense", -ctx.battle_rules().param_i32(350, 1));
+        ctx.apply_buff(opp, "magicDefense", -ctx.battle_rules().param_i32(351, 1));
+        let v0 = ctx.battle_rules().stat_percent(ctx.battle_rules().param_i32(348, 1));
+        let v1 = ctx.battle_rules().stat_percent(ctx.battle_rules().param_i32(349, 1));
+        let v2 = ctx.battle_rules().stat_percent(ctx.battle_rules().param_i32(350, 1));
+        let v3 = ctx.battle_rules().stat_percent(ctx.battle_rules().param_i32(351, 1));
         ctx.add_log(format!(
-            "  [{}] {} 使用水弹：{} 双攻+10%、双防-10%",
+            "  [{}] {} 使用水弹：{} 物攻+{v0}%、魔攻+{v1}%、物防-{v2}%、魔防-{v3}%",
             Self::TRAIT_NAME,
             ctx.get_current_pet_name(side_idx).unwrap_or_default(),
             ctx.get_current_pet_name(opp).unwrap_or_default()

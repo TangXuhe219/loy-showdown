@@ -124,6 +124,18 @@ pub fn reverse_single_stat_at(
     iv_max: i32,
     cultivation: crate::cultivation::Cultivation,
 ) -> Vec<StatCandidate> {
+    reverse_single_stat_at_with_formula(crate::StatFormula::LEGACY, stat, base_stat, observed_total, rounding_mode, iv_max, cultivation)
+}
+
+pub fn reverse_single_stat_at_with_formula(
+    formula: crate::StatFormula,
+    stat: StatType,
+    base_stat: i32,
+    observed_total: i32,
+    rounding_mode: RoundingMode,
+    iv_max: i32,
+    cultivation: crate::cultivation::Cultivation,
+) -> Vec<StatCandidate> {
     assert!(base_stat > 0, "种族值必须大于 0");
     assert!(iv_max >= 0, "个体值上限不能为负");
     let probe_base = make_base(stat, base_stat);
@@ -139,7 +151,7 @@ pub fn reverse_single_stat_at(
         let nature = direction_probe_nature(stat, direction);
         for &iv in &domain {
             let ivs = make_ivs(stat, iv);
-            let calc = calculate_pet_stats_at(&probe_base, &ivs, &nature, cultivation, rounding_mode);
+            let calc = crate::calculate_pet_stats_with_formula(formula, &probe_base, &ivs, &nature, cultivation, rounding_mode);
             if total_stat_of(&calc, stat) == observed_total {
                 out.push(StatCandidate { iv, direction });
             }
@@ -169,9 +181,22 @@ pub fn reverse_pet_stats_at(
     iv_max: i32,
     cultivation: crate::cultivation::Cultivation,
 ) -> Vec<NatureSolution> {
+    reverse_pet_stats_at_with_formula(crate::StatFormula::LEGACY, 3, base, observed, rounding_mode, iv_max, cultivation)
+}
+
+pub fn reverse_pet_stats_at_with_formula(
+    formula: crate::StatFormula,
+    max_nonzero: usize,
+    base: &PetBaseStats,
+    observed: &PetStats,
+    rounding_mode: RoundingMode,
+    iv_max: i32,
+    cultivation: crate::cultivation::Cultivation,
+) -> Vec<NatureSolution> {
     let mut per_stat: Vec<Vec<StatCandidate>> = Vec::with_capacity(STAT_ORDER.len());
     for &stat in &STAT_ORDER {
-        let cands = reverse_single_stat_at(
+        let cands = reverse_single_stat_at_with_formula(
+            formula,
             stat,
             base_stat_of(base, stat),
             total_stat_of(observed, stat),
@@ -201,7 +226,7 @@ pub fn reverse_pet_stats_at(
             }
             per_ivs[i] = matching;
         }
-        if consistent && enforce_max_nonzero_iv(&mut per_ivs) {
+        if consistent && enforce_limit(&mut per_ivs, max_nonzero) {
             out.push(NatureSolution {
                 nature,
                 per_stat_ivs: per_ivs,
@@ -221,16 +246,21 @@ pub fn reverse_pet_stats_at(
 /// **未覆盖部分**（仍按包络放宽，登记 `DBT-ENGINE-041`）：`< 3` 维被强制非零时，
 /// 无法在逐维表示里判定「哪一维要归零」，包络会包含 4~6 维非零的组合。
 /// 收敛路径 = 解集改为联合枚举（≤3 约束下每性格约 1545 条组合，规模可接受）。
+#[cfg(test)]
 fn enforce_max_nonzero_iv(per_ivs: &mut [Vec<i32>; 6]) -> bool {
-    const MAX_NONZERO: usize = 3;
+    enforce_limit(per_ivs, 3)
+}
+
+fn enforce_limit(per_ivs: &mut [Vec<i32>; 6], max_nonzero: usize) -> bool {
+    if !(1..=6).contains(&max_nonzero) { return false; }
     let forced_nonzero = per_ivs
         .iter()
         .filter(|set| !set.is_empty() && !set.contains(&0))
         .count();
-    if forced_nonzero > MAX_NONZERO {
+    if forced_nonzero > max_nonzero {
         return false;
     }
-    if forced_nonzero == MAX_NONZERO {
+    if forced_nonzero == max_nonzero {
         for set in per_ivs.iter_mut() {
             if set.contains(&0) {
                 set.retain(|&v| v == 0);

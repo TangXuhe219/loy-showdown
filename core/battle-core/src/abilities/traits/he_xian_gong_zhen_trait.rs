@@ -4,7 +4,8 @@ use crate::models::pet_battle_state::PetBattleState;
 use crate::models::team_mark::MarkType;
 
 /// 和弦共振 — 双方场上每有 1 种不同的印记，自己获得魔攻 +50%（官方文本）。
-pub struct HeXianGongZhenTrait;
+pub struct HeXianGongZhenTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub HeXianGongZhenTrait);
 
 impl HeXianGongZhenTrait {
     pub const MAGIC_ATTACK_BONUS_PER_MARK_TYPE: f64 = 0.5;
@@ -29,6 +30,7 @@ impl HeXianGongZhenTrait {
 }
 
 impl Trait for HeXianGongZhenTrait {
+    crate::balance::bind_handler!();
     fn get_conditional_stat_bonus_with_state(
         &self,
         state: &BattleState,
@@ -53,7 +55,7 @@ impl Trait for HeXianGongZhenTrait {
             .copied()
             .unwrap_or(0)
             .max(0) as usize;
-        Self::MAGIC_ATTACK_BONUS_PER_MARK_TYPE * distinct.max(synced) as f64
+        self.bound_rules().param_f64(266, Self::MAGIC_ATTACK_BONUS_PER_MARK_TYPE) * distinct.max(synced) as f64
     }
 }
 

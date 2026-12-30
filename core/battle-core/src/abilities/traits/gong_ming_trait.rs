@@ -3,7 +3,8 @@ use crate::models::battle_skill_spec::BattleSkillSpec;
 use crate::models::battle_state::BattleState;
 
 /// 共鸣 — 携带的「虫鸣」技能威力 +20（固定值，官方文本）。
-pub struct GongMingTrait;
+pub struct GongMingTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub GongMingTrait);
 
 impl GongMingTrait {
     pub const POWER_BONUS: i32 = 20;
@@ -11,6 +12,7 @@ impl GongMingTrait {
 }
 
 impl Trait for GongMingTrait {
+    crate::balance::bind_handler!();
     fn get_fixed_power_modifier(
         &self,
         _state: &BattleState,
@@ -18,7 +20,7 @@ impl Trait for GongMingTrait {
         skill: &BattleSkillSpec,
     ) -> i32 {
         if skill.name == Self::SKILL_NAME {
-            Self::POWER_BONUS
+            self.bound_rules().param_i32(524, Self::POWER_BONUS)
         } else {
             0
         }

@@ -31,7 +31,8 @@ use crate::models::battle_state::BattleState;
 /// - **速度**：回合开始 `layers = 敌方基础层 + (对手也带本特性 ? 我方基础层 : 0)`
 ///   （回声只补一次），写入自身 `trait_buffs["变形活画"]`，由 `effective_stats` 的
 ///   +5/层 固定值通道消费；回合末清除、换人清除、可驱散。
-pub struct BianXingHuoHuaTrait;
+pub struct BianXingHuoHuaTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub BianXingHuoHuaTrait);
 
 impl BianXingHuoHuaTrait {
     /// 敌方当前增益层数（单点：`PetBattleState::gain_layer_stacks`）。
@@ -41,13 +42,14 @@ impl BianXingHuoHuaTrait {
 }
 
 impl Trait for BianXingHuoHuaTrait {
+    crate::balance::bind_handler!();
     fn get_power_percent_delta(
         &self,
         state: &BattleState,
         side_idx: usize,
         _skill: &BattleSkillSpec,
     ) -> f64 {
-        Self::enemy_gain_layers(state, side_idx) as f64 * 0.10
+        Self::enemy_gain_layers(state, side_idx) as f64 * self.bound_rules().param_f64(4, 0.10)
     }
 
     fn on_turn_start(&self, ctx: &mut dyn EffectContext, side_idx: usize) {

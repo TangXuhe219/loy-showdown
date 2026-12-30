@@ -5,7 +5,8 @@ use crate::models::pet_battle_state::PetBattleState;
 
 /// 猫精灵的礼物 — 己方精灵每完整使用 1 次「选择」技能（「明」「暗」各 1 次），
 /// 自己入场时获得物攻 +40%（官方文本）。
-pub struct MaoJingLingDeLiWuTrait;
+pub struct MaoJingLingDeLiWuTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub MaoJingLingDeLiWuTrait);
 
 impl MaoJingLingDeLiWuTrait {
     pub const KEY: &'static str = "猫精灵的礼物";
@@ -13,6 +14,7 @@ impl MaoJingLingDeLiWuTrait {
 }
 
 impl Trait for MaoJingLingDeLiWuTrait {
+    crate::balance::bind_handler!();
     fn on_switch_in(
         &self,
         ctx: &mut dyn EffectContext,
@@ -26,7 +28,7 @@ impl Trait for MaoJingLingDeLiWuTrait {
             ctx.add_log(format!(
                 "    [猫精灵的礼物] 己方完整使用选择技能 {} 次 → 物攻 +{}%",
                 count,
-                (Self::ATTACK_BONUS_PER_USE * count as f64 * 100.0) as i32
+                (ctx.battle_rules().param_f64(159, Self::ATTACK_BONUS_PER_USE) * count as f64 * 100.0) as i32
             ));
         }
     }
@@ -42,7 +44,7 @@ impl Trait for MaoJingLingDeLiWuTrait {
             return 0.0;
         }
         let count = pet.trait_buffs.get(Self::KEY).copied().unwrap_or(0);
-        Self::ATTACK_BONUS_PER_USE * count.max(0) as f64
+        self.bound_rules().param_f64(159, Self::ATTACK_BONUS_PER_USE) * count.max(0) as f64
     }
 }
 

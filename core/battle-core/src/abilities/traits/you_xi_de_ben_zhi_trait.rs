@@ -71,7 +71,7 @@ impl Trait for YouXiDeBenZhiTrait {
             "  [{}] 入场掷骰：{roll}/{} —— {}",
             Self::TRAIT_NAME,
             max,
-            dice_effect::effect_brief(stage, roll)
+            dice_effect::effect_brief_with_rules(ctx.battle_rules(), stage, roll)
         ));
     }
 }
@@ -108,15 +108,15 @@ impl YouXiDeBenZhiTrait {
                 // 一阶 1 点 / 二阶 11 点：回合结束场上所有精灵回复 10% 生命
                 (dice_effect::STAGE1, 1) | (dice_effect::STAGE2, 11) => {
                     for side in 0..2 {
-                        Self::turn_end_heal(state, engine, side, 0.10, &entry);
+                        Self::turn_end_heal(state, engine, side, engine.rules().param_f64(114, 0.10), &entry);
                     }
                 }
                 // 二阶 1 点 大失败：自己减 20% 血 2 能量，对手回 10% 血 1 能量
                 (dice_effect::STAGE2, 1) => {
-                    Self::turn_end_damage(state, entry.holder_side, 0.20, &entry);
-                    Self::turn_end_lose_energy(state, entry.holder_side, 2);
-                    Self::turn_end_heal(state, engine, opp, 0.10, &entry);
-                    Self::turn_end_gain_energy(state, opp, 1);
+                    Self::turn_end_damage(state, entry.holder_side, engine.rules().param_f64(115, 0.20), &entry);
+                    Self::turn_end_lose_energy(state, entry.holder_side, engine.rules().param_i32(421, 2));
+                    Self::turn_end_heal(state, engine, opp, engine.rules().param_f64(116, 0.10), &entry);
+                    Self::turn_end_gain_energy(state, opp, engine.rules().param_i32(501, 1));
                 }
                 // 二阶 6 点 冰：回合结束对手 2 冻结
                 (dice_effect::STAGE2, 6) => {
@@ -125,43 +125,40 @@ impl YouXiDeBenZhiTrait {
                             state,
                             opp,
                             StatusType::Freeze,
-                            2,
+                            engine.rules().param_i32(729, 2),
                         );
-                        state.add_log(format!(
-                            "  [{}] 冰点数：{} 获得 2 层冻结",
+                        state.add_log(format!("  [{}] 冰点数：{} 获得 {v0} 层冻结",
                             Self::TRAIT_NAME,
-                            state.sides[opp].current_pet().spec.name
-                        ));
-                        Self::emit_effect_event(state, &holder_id, "回合结束对手+2冻结");
+                            state.sides[opp].current_pet().spec.name,
+                v0 = engine.rules().param_i32(729, 2)));
+                        Self::emit_effect_event(state, &holder_id, &format!("回合结束对手+{}冻结", engine.rules().param_i32(729, 2)));
                     }
                 }
                 // 二阶 10 点 幽：回合结束双方在场精灵失去 2 能量
                 (dice_effect::STAGE2, 10) => {
                     for side in 0..2 {
-                        Self::turn_end_lose_energy(state, side, 2);
+                        Self::turn_end_lose_energy(state, side, engine.rules().param_i32(422, 2));
                     }
-                    state.add_log(format!(
-                        "  [{}] 幽点数：双方在场精灵失去 2 能量",
-                        Self::TRAIT_NAME
-                    ));
-                    Self::emit_effect_event(state, &holder_id, "回合结束双方-2能量");
+                    state.add_log(format!("  [{}] 幽点数：双方在场精灵失去 {v0} 能量",
+                        Self::TRAIT_NAME,
+                v0 = engine.rules().param_i32(422, 2)));
+                    Self::emit_effect_event(state, &holder_id, &format!("回合结束双方-{}能量", engine.rules().param_i32(422, 2)));
                 }
                 // 二阶 19 点 幻：回合结束敌方获得 2 层星陨印记
                 (dice_effect::STAGE2, 19) => {
-                    state.apply_mark(opp, MarkType::Meteor, 2);
-                    state.add_log(format!(
-                        "  [{}] 幻点数：{} 获得 2 层星陨印记",
+                    state.apply_mark(opp, MarkType::Meteor, engine.rules().param_i32(730, 2));
+                    state.add_log(format!("  [{}] 幻点数：{} 获得 {v0} 层星陨印记",
                         Self::TRAIT_NAME,
-                        state.sides[opp].player_name()
-                    ));
-                    Self::emit_effect_event(state, &holder_id, "回合结束敌方+2星陨");
+                        state.sides[opp].player_name(),
+                v0 = engine.rules().param_i32(730, 2)));
+                    Self::emit_effect_event(state, &holder_id, &format!("回合结束敌方+{}星陨", engine.rules().param_i32(730, 2)));
                 }
                 // 二阶 20 点 大成功：自己回 20% 血 2 能量，对手扣 10% 血 1 能量
                 (dice_effect::STAGE2, 20) => {
-                    Self::turn_end_heal(state, engine, entry.holder_side, 0.20, &entry);
-                    Self::turn_end_gain_energy(state, entry.holder_side, 2);
-                    Self::turn_end_damage(state, opp, 0.10, &entry);
-                    Self::turn_end_lose_energy(state, opp, 1);
+                    Self::turn_end_heal(state, engine, entry.holder_side, engine.rules().param_f64(117, 0.20), &entry);
+                    Self::turn_end_gain_energy(state, entry.holder_side, engine.rules().param_i32(423, 2));
+                    Self::turn_end_damage(state, opp, engine.rules().param_f64(118, 0.10), &entry);
+                    Self::turn_end_lose_energy(state, opp, engine.rules().param_i32(502, 1));
                 }
                 _ => {}
             }
@@ -220,32 +217,34 @@ impl YouXiDeBenZhiTrait {
             .unwrap_or_default();
         match entry.roll {
             3 => {
+                let count = state.rules_for_side(actor_idx).param_i32(915, 6);
                 crate::engine::effect_context::apply_status_checked(
                     state,
                     opp,
                     StatusType::Burn,
-                    6,
+                    count,
                 );
                 state.add_log(format!(
-                    "  [{}] 火点数：{} 获得 6 层灼烧",
+                    "  [{}] 火点数：{} 获得 {count} 层灼烧",
                     Self::TRAIT_NAME,
                     state.sides[opp].current_pet().spec.name
                 ));
-                Self::emit_effect_event(state, &holder_id, "行动后对手+6灼烧");
+                Self::emit_effect_event(state, &holder_id, &format!("行动后对手+{count}灼烧"));
             }
             7 => {
+                let count = state.rules_for_side(actor_idx).param_i32(916, 2);
                 crate::engine::effect_context::apply_status_checked(
                     state,
                     opp,
                     StatusType::Poison,
-                    2,
+                    count,
                 );
                 state.add_log(format!(
-                    "  [{}] 毒点数：{} 获得 2 层中毒",
+                    "  [{}] 毒点数：{} 获得 {count} 层中毒",
                     Self::TRAIT_NAME,
                     state.sides[opp].current_pet().spec.name
                 ));
-                Self::emit_effect_event(state, &holder_id, "行动后对手+2中毒");
+                Self::emit_effect_event(state, &holder_id, &format!("行动后对手+{count}中毒"));
             }
             _ => {}
         }

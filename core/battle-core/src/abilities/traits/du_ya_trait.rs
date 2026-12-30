@@ -31,6 +31,7 @@ impl Trait for DuYaTrait {
         }
 
         // 额外追加 2 层中毒
-        ctx.add_status(opponent_idx, StatusType::Poison, Self::EXTRA_STACKS);
+        let stacks = ctx.battle_rules().param_i32(507, Self::EXTRA_STACKS);
+        ctx.add_status(opponent_idx, StatusType::Poison, stacks);
     }
 }

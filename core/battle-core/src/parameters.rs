@@ -1273,6 +1273,9 @@ const DIFFERENCE_CUTS: &[usize] = &[204, 190, 191, 192, 193];
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::balance::{sample, BattleRules};
+    use crate::abilities::skill_effect_registry::SkillEffectRegistry;
+    use std::sync::Arc;
 
     pub(crate) fn inputs() -> (Vec<(&'static str, i32)>, Vec<(&'static str, f64)>) {
         let mut ints: Vec<_> = INTEGERS.iter().map(|&(key, lo, _)| (key, lo)).collect();
@@ -1300,6 +1303,41 @@ pub(crate) mod tests {
             rates[0].1 = invalid;
             assert!(Parameters::load(SCHEMA, &ints, &rates).is_err());
         }
+    }
+
+    #[test]
+    fn masks_and_field_modifiers_follow_the_bound_version() {
+        use crate::abilities::trait_registry::TraitRegistry;
+        use crate::models::battle_state::BattleState;
+        use crate::models::dice_effect;
+        use crate::models::match_format::GameTurnMode;
+        let (mut ints, rates) = inputs();
+        for (name, value) in [
+            ("slot_mask.XiangXinLi", 10), ("transmission.XiangXinLi", 5),
+            ("pvp.dice_effect.hit_delta.1", 4), ("wish.power", 77),
+            ("match_format.ranked_max_turns", 37), ("pvp.stars", 4), ("pvp.growth", 17),
+        ] {
+            ints.iter_mut().find(|v| v.0 == name).unwrap().1 = value;
+        }
+        let parameters = Parameters::load(SCHEMA, &ints, &rates).unwrap();
+        let rules = Arc::new(sample("trial", 3, "", 0.0, 0).with_parameters(parameters).unwrap());
+        let mut registry = TraitRegistry::default_registry();
+        registry.bind_parameters(rules.clone());
+        let handler = registry.resolve("向心力").unwrap();
+        let overrides = handler.get_transmission_overrides(&BattleState::default(), 0).unwrap();
+        assert_eq!(overrides.len(), 2);
+        assert_eq!(overrides.get(&1), Some(&5));
+        assert_eq!(overrides.get(&3), Some(&5));
+        assert!(!crate::balance::matches_slot(None, 15));
+        assert!(!crate::balance::matches_slot(Some(4), 15));
+        let cultivation = rules.pvp_cultivation();
+        assert_eq!((cultivation.breakthrough_stage, cultivation.growth_level), (4, 17));
+        assert_eq!(GameTurnMode::Ranked.max_turns_with_rules(&rules), 37);
+        assert_eq!(dice_effect::hit_delta_with_rules(&rules, 2, 5), -4);
+        assert_eq!(dice_effect::hit_delta(2, 5), -2);
+        let mut spec = crate::models::battle_skill_spec::BattleSkillSpec::default();
+        rules.apply_wish_fields(&mut spec);
+        assert_eq!(spec.power, 77);
     }
 
     #[test]
@@ -1335,6 +1373,57 @@ pub(crate) mod tests {
             }
             rates[i].1 = lo;
         }
+    }
+
+    #[test]
+    fn registry_rebinding_is_local_and_changes_snapshot_identity() {
+        let make = |rate| {
+            let (mut ints, mut rates) = inputs();
+            rates.iter_mut().find(|x| x.0 == "AnTuXiSkillEffect.lifesteal_rate.factor.1").unwrap().1 = rate;
+            let load = |i: &[(&str, i32)], f: &[(&str, f64)]| {
+                let values = Parameters::load(SCHEMA, i, f).unwrap();
+                sample("test", 2, "", 0.0, 0).with_parameters(values).unwrap()
+            };
+            let expected = load(&ints, &rates).identity();
+            ints.reverse();
+            rates.reverse();
+            let rules = load(&ints, &rates);
+            assert_eq!(rules.identity(), expected);
+            Arc::new(rules)
+        };
+        let a = make(0.25);
+        let b = make(0.75);
+        let pin = crate::rules_snapshot::RulesPin::capture(&a).unwrap();
+        assert!(pin.verify(&b).is_err());
+        let read = |reg: &SkillEffectRegistry| reg.resolve("暗突袭").unwrap().lifesteal_rate();
+        let mut reg = SkillEffectRegistry::for_rules(&a);
+        assert_eq!(read(&reg), 0.25);
+        let second = SkillEffectRegistry::for_rules(&b);
+        reg.bind_parameters(b);
+        assert_eq!(read(&reg), 0.75);
+        reg.bind_parameters(Arc::new(BattleRules::UPSTREAM));
+        assert_eq!(read(&reg), 0.5);
+        assert_eq!(read(&second), 0.75);
+    }
+
+    #[test]
+    fn versioned_choice_text_follows_active_cost_and_power() {
+        use crate::models::skill_choice::SkillChoice;
+        let (mut ints, rates) = inputs();
+        ints.iter_mut().find(|r| r.0 == "remaining_skill_effects_2..devotion_hits_per_stack").unwrap().1 = 6;
+        ints.iter_mut().find(|r| r.0 == "remaining_skill_effects_2..devotion_power_per_stack").unwrap().1 = 45;
+        ints[578].1 = 3;
+        ints[26].1 = 37;
+        let values = Parameters::load(SCHEMA, &ints, &rates).unwrap();
+        let rules = sample("test", 3, "", 0.0, 0).with_parameters(values).unwrap();
+        let mut reg = SkillEffectRegistry::default_registry();
+        reg.bind_parameters(Arc::new(rules));
+        let wing = reg.resolve("振翅").unwrap();
+        assert_eq!(wing.get_choice_description(SkillChoice::Light).unwrap(), "己方获得1次奉献：连击+6");
+        assert_eq!(wing.get_choice_description(SkillChoice::Dark).unwrap(), "己方获得1次奉献：威力+45");
+        let effect = reg.resolve("超声波").unwrap();
+        assert_eq!(effect.get_choice_description(SkillChoice::Light).unwrap(), "本次能耗-3");
+        assert_eq!(effect.get_choice_description(SkillChoice::Dark).unwrap(), "应对防御时全技能威力永久+37");
     }
 
     #[test]
@@ -1378,5 +1467,15 @@ pub(crate) mod tests {
         ints[845].1 = 2;
         ints[924].1 = 1;
         assert!(Parameters::load(SCHEMA, &ints, &rates).is_err());
+    }
+
+    #[test]
+    fn proposal_only_mechanisms_cannot_be_enabled_by_a_data_update() {
+        for key in ["armor.include_overkill", "poison_fang.mode", "snow.per_freeze_mode", "ultrasound.base_power"] {
+            let (mut ints, rates) = inputs();
+            ints.iter_mut().find(|r| r.0 == key).unwrap().1 = 1;
+            let params = Parameters::load(SCHEMA, &ints, &rates).unwrap();
+            assert!(sample("test", 2, "", 0.0, 0).with_parameters(params).is_err(), "{key}");
+        }
     }
 }

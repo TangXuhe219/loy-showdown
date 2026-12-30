@@ -7,7 +7,8 @@ use crate::models::pet_battle_state::PetBattleState;
 ///
 /// 场下累积计数器（永久，换人保留，无上限）。属性落点：
 /// [Trait::get_conditional_stat_bonus] 的 `attack`（双攻）+ `defense`（双防）通道。
-pub struct ShenTouTrait;
+pub struct ShenTouTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub ShenTouTrait);
 
 impl ShenTouTrait {
     /// traitBuffs 中存储层数的 key。
@@ -17,12 +18,13 @@ impl ShenTouTrait {
 }
 
 impl Trait for ShenTouTrait {
+    crate::balance::bind_handler!();
     fn is_permanent(&self) -> bool { true }
 
     fn on_ally_after_skill_damage(&self, ctx: &mut dyn EffectContext, _side_idx: usize, my_idx: usize, _defender_idx: usize, skill: &BattleSkillSpec, _type_modifier: f64) {
         if skill.r#type != "fighting" && skill.r#type != "ground" { return; }
         let current = ctx.get_trait_buff_stacks_by_pet_idx(_side_idx, my_idx, Self::BUFF_KEY);
-        ctx.set_trait_buff_by_pet_idx(_side_idx, my_idx, Self::BUFF_KEY, current + 1);
+        ctx.set_trait_buff_by_pet_idx(_side_idx, my_idx, Self::BUFF_KEY, current + ctx.battle_rules().param_i32(676, 1));
     }
 
     /// 攻防通道（`attack` 双攻 / `defense` 双防）：每层 +5%（永久累积）。
@@ -36,6 +38,6 @@ impl Trait for ShenTouTrait {
             .copied()
             .unwrap_or(0)
             .max(0);
-        stacks as f64 * Self::BONUS_PER_STACK
+        stacks as f64 * self.bound_rules().param_f64(208, Self::BONUS_PER_STACK)
     }
 }

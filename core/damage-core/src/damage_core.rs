@@ -543,17 +543,53 @@ pub fn calculate_pet_stats_at(
     cultivation: crate::cultivation::Cultivation,
     rounding_mode: RoundingMode,
 ) -> PetStats {
+    calculate_pet_stats_with_formula(StatFormula::LEGACY, base_stats, individual_values, nature, cultivation, rounding_mode)
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct StatFormula {
+    offsets: [f32; 3],
+    scale: [i32; 2],
+    divisors: [f32; 4],
+}
+
+impl StatFormula {
+    pub const LEGACY: Self = Self {
+        offsets: [25.0, 50.0, 10.0],
+        scale: [2, 2],
+        divisors: [100.0, 100.0, 200.0, 200.0],
+    };
+
+    /// Offsets are HP, non-HP and final. Divisors are base and IV for HP, then non-HP.
+    pub fn new(offsets: [f32; 3], scale: [i32; 2], divisors: [f32; 4]) -> Result<Self, &'static str> {
+        if !offsets.iter().all(|v| (0.000001..=10000.0).contains(v))
+            || !scale.iter().all(|v| (1..=100).contains(v))
+            || !divisors.iter().all(|v| (1.0..=10000.0).contains(v)) {
+            return Err("invalid stat coefficients");
+        }
+        Ok(Self { offsets, scale, divisors })
+    }
+}
+
+pub fn calculate_pet_stats_with_formula(
+    formula: StatFormula,
+    base_stats: &PetBaseStats,
+    individual_values: &IndividualValues,
+    nature: &NatureModifier,
+    cultivation: crate::cultivation::Cultivation,
+    rounding_mode: RoundingMode,
+) -> PetStats {
     validate_base_stats(base_stats);
     validate_individual_values(individual_values);
     validate_cultivation(&cultivation);
 
     PetStats::new(
-        stat_value(base_stats.hp, individual_values.hp, nature.modifier_for(StatType::Hp), cultivation, StatType::Hp, rounding_mode),
-        stat_value(base_stats.attack, individual_values.attack, nature.modifier_for(StatType::Attack), cultivation, StatType::Attack, rounding_mode),
-        stat_value(base_stats.magic_attack, individual_values.magic_attack, nature.modifier_for(StatType::MagicAttack), cultivation, StatType::MagicAttack, rounding_mode),
-        stat_value(base_stats.defense, individual_values.defense, nature.modifier_for(StatType::Defense), cultivation, StatType::Defense, rounding_mode),
-        stat_value(base_stats.magic_defense, individual_values.magic_defense, nature.modifier_for(StatType::MagicDefense), cultivation, StatType::MagicDefense, rounding_mode),
-        stat_value(base_stats.speed, individual_values.speed, nature.modifier_for(StatType::Speed), cultivation, StatType::Speed, rounding_mode),
+        stat_value(formula, base_stats.hp, individual_values.hp, nature.modifier_for(StatType::Hp), cultivation, StatType::Hp, rounding_mode),
+        stat_value(formula, base_stats.attack, individual_values.attack, nature.modifier_for(StatType::Attack), cultivation, StatType::Attack, rounding_mode),
+        stat_value(formula, base_stats.magic_attack, individual_values.magic_attack, nature.modifier_for(StatType::MagicAttack), cultivation, StatType::MagicAttack, rounding_mode),
+        stat_value(formula, base_stats.defense, individual_values.defense, nature.modifier_for(StatType::Defense), cultivation, StatType::Defense, rounding_mode),
+        stat_value(formula, base_stats.magic_defense, individual_values.magic_defense, nature.modifier_for(StatType::MagicDefense), cultivation, StatType::MagicDefense, rounding_mode),
+        stat_value(formula, base_stats.speed, individual_values.speed, nature.modifier_for(StatType::Speed), cultivation, StatType::Speed, rounding_mode),
     )
 }
 
@@ -578,6 +614,10 @@ pub fn calculate_pet_stats_from_raw(
 /// - 抵抗效果乘法叠加：每抵抗一次 ×50%
 /// - 克制与抵抗同时存在时，先加法叠加克制，再乘法叠加抵抗
 pub fn calculate_type_modifier(effects: &[TypeEffectiveness]) -> f64 {
+    calculate_type_modifier_with_rules(0.5, effects)
+}
+
+pub fn calculate_type_modifier_with_rules(resistance: f64, effects: &[TypeEffectiveness]) -> f64 {
     let weak_count = effects.iter().filter(|e| **e == TypeEffectiveness::Weak).count();
     let resist_count = effects.iter().filter(|e| **e == TypeEffectiveness::Resist).count();
 
@@ -586,7 +626,7 @@ pub fn calculate_type_modifier(effects: &[TypeEffectiveness]) -> f64 {
 
     // 抵抗乘法叠加：每抵抗一次 ×50%
     for _ in 0..resist_count {
-        modifier *= 0.5;
+        modifier *= resistance;
     }
 
     modifier
@@ -604,13 +644,18 @@ pub fn calculate_type_modifier(effects: &[TypeEffectiveness]) -> f64 {
 ///
 /// 返回 `None` = 无法 KO（伤害 ≤ 0 或 HP ≤ 0，对应原实现的 `Infinity`）。
 pub fn ko_turns_with_focus(best_damage: i32, defender_hp: i32, energy_cost: i32) -> Option<u32> {
+    ko_turns_with_focus_with_rules(10, 5.0, best_damage, defender_hp, energy_cost)
+}
+
+pub fn ko_turns_with_focus_with_rules(energy: i32, recovery: f64, best_damage: i32, defender_hp: i32, energy_cost: i32) -> Option<u32> {
     if best_damage <= 0 || defender_hp <= 0 {
         return None;
     }
     let cost = energy_cost.max(0) as i64;
     let raw_turns = (f64::from(defender_hp) / f64::from(best_damage)).ceil() as i64;
     let total_energy_cost = raw_turns * cost;
-    let focus_turns = (i64::from(total_energy_cost - 10).max(0) as f64 / 5.0).ceil() as i64;
+    if energy < 0 || !recovery.is_finite() || recovery < 1.0 { return None; }
+    let focus_turns = ((total_energy_cost - i64::from(energy)).max(0) as f64 / recovery).ceil() as i64;
     u32::try_from(raw_turns + focus_turns).ok()
 }
 
@@ -651,17 +696,43 @@ pub fn calculate_final_modifier(
     result
 }
 
+/// Coefficients shared by projection, execution and observation.
+#[derive(Clone, Copy, Debug)]
+pub struct DamageFormula {
+    rate: f64,
+    offset: f64,
+    divisor: f64,
+    curve: i32,
+}
+
+impl DamageFormula {
+    pub const LEGACY: Self = Self { rate: 45.0, offset: 10.0, divisor: 41.0, curve: 24 };
+
+    pub fn new(rate: f64, offset: f64, divisor: f64, curve: i32) -> Result<Self, &'static str> {
+        if ![rate, offset, divisor].iter().all(|v| (0.000001..=10000.0).contains(v))
+            || !(1..=10000).contains(&curve) {
+            return Err("invalid damage coefficients");
+        }
+        Ok(Self { rate, offset, divisor, curve })
+    }
+
+    pub fn coefficient(self, level: i32) -> f64 {
+        (f64::from(level) * self.rate / 100.0 + self.offset) / self.divisor
+    }
+
+    pub fn mark_power(self, stacks: i32) -> i32 {
+        assert!(stacks >= 0);
+        if stacks == 0 { return 0; }
+        let n = i64::from(stacks);
+        (n * n + i64::from(self.curve) * (n - 1)).min(i64::from(i32::MAX)) as i32
+    }
+}
+
 /// 计算星陨印记威力。
 ///
 /// Power = X² + 24X - 24，X 为星陨印记层数。
 pub fn calculate_starfall_mark_power(stacks: i32) -> i32 {
-    assert!(stacks >= 0, "星陨印记层数不能小于 0");
-
-    if stacks == 0 {
-        return 0;
-    }
-
-    stacks * stacks + 24 * stacks - 24
+    DamageFormula::LEGACY.mark_power(stacks)
 }
 
 /// 伤害等级系数 = (等级×45/100 + 10) / 41。
@@ -671,11 +742,21 @@ pub fn calculate_starfall_mark_power(stacks: i32) -> i32 {
 /// 时按本式外推，收敛路径与数据债登记见 docs/数据债台账.md（下赛季非 60 精灵
 /// 上线后用反解链实测校准）。
 pub fn level_coefficient(level: i32) -> f64 {
-    (f64::from(level) * 45.0 / 100.0 + 10.0) / 41.0
+    DamageFormula::LEGACY.coefficient(level)
 }
 
 /// 计算最终伤害。
 pub fn calculate_damage(
+    attacker: &PetStats,
+    defender: &PetStats,
+    skill: &Skill,
+    context: &BattleContext,
+) -> DamageResult {
+    calculate_damage_with_formula(DamageFormula::LEGACY, attacker, defender, skill, context)
+}
+
+pub fn calculate_damage_with_formula(
+    formula: DamageFormula,
     attacker: &PetStats,
     defender: &PetStats,
     skill: &Skill,
@@ -700,7 +781,7 @@ pub fn calculate_damage(
 
     // base_power_zone <= 0 时返回 0 伤害
     if base_power_zone <= 0 {
-        let level_coefficient = level_coefficient(context.attacker_level);
+        let level_coefficient = formula.coefficient(context.attacker_level);
         return DamageResult {
             damage: 0,
             hp_percent: 0.0,
@@ -727,7 +808,7 @@ pub fn calculate_damage(
 
     // effective_power <= 0 时返回 0 伤害
     if effective_power <= 0 {
-        let level_coefficient = level_coefficient(context.attacker_level);
+        let level_coefficient = formula.coefficient(context.attacker_level);
         return DamageResult {
             damage: 0,
             hp_percent: 0.0,
@@ -752,7 +833,7 @@ pub fn calculate_damage(
         * context.type_modifier
         * context.attack_defense_rank_modifier;
 
-    let level_coefficient = level_coefficient(context.attacker_level);
+    let level_coefficient = formula.coefficient(context.attacker_level);
 
     let raw_damage = attack_value as f64
         * display_power
@@ -801,6 +882,23 @@ pub fn calculate_starfall_mark_explosion(
     type_modifier: f64,
     damage_reduce: f64,
 ) -> StarfallMarkResult {
+    calculate_starfall_mark_explosion_with_formula(DamageFormula::LEGACY, attacker, defender, trigger_category, stacks, attacker_level, attack_increase_rate, defense_decrease_rate, defense_increase_rate, attack_decrease_rate, type_modifier, damage_reduce)
+}
+
+pub fn calculate_starfall_mark_explosion_with_formula(
+    formula: DamageFormula,
+    attacker: &PetStats,
+    defender: &PetStats,
+    trigger_category: SkillCategory,
+    stacks: i32,
+    attacker_level: i32,
+    attack_increase_rate: f64,
+    defense_decrease_rate: f64,
+    defense_increase_rate: f64,
+    attack_decrease_rate: f64,
+    type_modifier: f64,
+    damage_reduce: f64,
+) -> StarfallMarkResult {
     validate_pet_stats(attacker);
     validate_pet_stats(defender);
 
@@ -820,7 +918,7 @@ pub fn calculate_starfall_mark_explosion(
         "星陨印记减伤 DmgReduce 必须在 0 到 1 之间"
     );
 
-    let power = calculate_starfall_mark_power(stacks);
+    let power = formula.mark_power(stacks);
 
     let attack_value = match trigger_category {
         SkillCategory::Physical => attacker.attack,
@@ -839,7 +937,7 @@ pub fn calculate_starfall_mark_explosion(
 
     let attack_defense_rank_modifier = attack_correction / defense_correction;
 
-    let level_coefficient = level_coefficient(attacker_level);
+    let level_coefficient = formula.coefficient(attacker_level);
 
     let raw_damage = power as f64
         * ((attack_value as f64 * attack_correction) / (defense_value as f64 * defense_correction))
@@ -920,6 +1018,7 @@ pub fn calculate_both_directions(
 /// 定案：f32 乘算在 .5 边界错落半点——125×0.9 = 112.49999f32 → 112，实机 113；
 /// 见迪莫觉醒5魔防 163，ADR-290），最后加星级成长值（round-then-add）。
 fn stat_value(
+    formula: StatFormula,
     base_stat: i32,
     formula_iv: i32,
     nature_modifier: f64,
@@ -930,16 +1029,15 @@ fn stat_value(
     // 属性流水线 f32（IEEE-754 binary32），与游戏 float 口径逐位一致。
     // 禁止改成 f64、禁止把 base/iv 合并回单 core、也禁止调换乘除顺序——都会改变 .5 边界落点。
     let level = cultivation.level as f32;
-    let raw = if matches!(stat, StatType::Hp) {
-        let lv = level + 25.0f32;
-        let base_term = (base_stat * 2) as f32 / 100.0f32 * lv;
-        let iv_term = formula_iv as f32 / 100.0f32 * lv;
-        base_term + iv_term + level + 10.0f32
+    let group = usize::from(!matches!(stat, StatType::Hp));
+    let lv = level + formula.offsets[group];
+    let base_term = (i64::from(base_stat) * i64::from(formula.scale[group])) as f32
+        / formula.divisors[group * 2] * lv;
+    let iv_term = formula_iv as f32 / formula.divisors[group * 2 + 1] * lv;
+    let raw = if group == 0 {
+        base_term + iv_term + level + formula.offsets[2]
     } else {
-        let lv = level + 50.0f32;
-        let base_term = (base_stat * 2) as f32 / 200.0f32 * lv;
-        let iv_term = formula_iv as f32 / 200.0f32 * lv;
-        base_term + iv_term + 10.0f32
+        base_term + iv_term + formula.offsets[2]
     };
     let before_nature = round_stat_f32(raw, rounding_mode);
 
@@ -958,12 +1056,12 @@ fn stat_value(
     // 1~5 星非边界值与 f32 逐位一致；对 846 金标准的 ↓性格边界行需复核（见 cargo test）。
     let after_nature = match rounding_mode {
         RoundingMode::Normal => {
-            let scaled = before_nature * (100 + percent);
-            (f64::from(scaled) / 100.0 + 0.5).floor() as i32
+            let scaled = i64::from(before_nature) * i64::from(100 + percent);
+            (scaled as f64 / 100.0 + 0.5).floor() as i32
         }
-        RoundingMode::Floor => (f64::from(before_nature * (100 + percent)) / 100.0).floor() as i32,
+        RoundingMode::Floor => ((i64::from(before_nature) * i64::from(100 + percent)) as f64 / 100.0).floor() as i32,
         RoundingMode::Ceil => {
-            let v = f64::from(before_nature * (100 + percent)) / 100.0;
+            let v = (i64::from(before_nature) * i64::from(100 + percent)) as f64 / 100.0;
             let f = v.floor() as i32;
             if (f64::from(f) - v).abs() > f64::EPSILON {
                 f + 1
@@ -973,7 +1071,7 @@ fn stat_value(
         }
     };
 
-    after_nature + crate::cultivation::growth_bonus(stat, cultivation.growth_level)
+    after_nature.saturating_add(crate::cultivation::growth_bonus(stat, cultivation.growth_level))
 }
 
 /// 属性链取整（f32 口径）：`Normal` = UE4 `RoundToInt` = `floor(x + 0.5)`。
@@ -1302,5 +1400,35 @@ mod tests {
     fn test_calculate_final_modifier() {
         let modifier = calculate_final_modifier(0.2, &[0.7]);
         assert!((modifier - 0.84).abs() < 1e-10);
+    }
+}
+#[cfg(test)]
+mod versioned_formula_tests {
+    use super::*;
+
+    #[test]
+    fn damage_coefficient_and_mark_curve_are_independent() {
+        let custom = DamageFormula::new(20.0, 2.0, 4.0, 3).unwrap();
+        assert_eq!(custom.coefficient(10), 1.0);
+        assert_eq!(custom.mark_power(0), 0);
+        assert_eq!(custom.mark_power(1), 1);
+        assert_eq!(custom.mark_power(3), 15);
+        assert_eq!(level_coefficient(60), 37.0 / 41.0);
+        assert!(DamageFormula::new(1.0, 2.0, 0.0, 3).is_err());
+        assert!(DamageFormula::new(f64::NAN, 2.0, 4.0, 3).is_err());
+    }
+
+    #[test]
+    fn stat_formula_validates_each_denominator_and_distinguishes_hp() {
+        for i in 0..4 {
+            let mut divisors = [20.0; 4];
+            divisors[i] = 0.0;
+            assert!(StatFormula::new([2.0; 3], [1; 2], divisors).is_err());
+        }
+        let formula = StatFormula::new([20.0, 40.0, 3.0], [2, 3], [20.0; 4]).unwrap();
+        let stat = |kind| stat_value(formula, 10, 0, 0.0,
+            crate::cultivation::Cultivation::wild(60), kind, RoundingMode::Normal);
+        assert_eq!(stat(StatType::Hp), 143);
+        assert_eq!(stat(StatType::Attack), 153);
     }
 }

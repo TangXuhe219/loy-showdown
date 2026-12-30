@@ -273,8 +273,34 @@ pub fn drive(
     opts: DriveOptions,
     type_resolver: TypeEffectivenessResolverFn,
 ) -> DriveResult {
+    drive_inner(replay, skills, opts, type_resolver, None)
+}
+
+/// Decode a JSON session only after verifying the host-supplied rules.
+/// The host supplies the corresponding historical skill catalog separately.
+pub fn drive_pinned(
+    snapshot: crate::rules_snapshot::PinnedSnapshot,
+    skills: &BTreeMap<u64, BattleSkillSpec>,
+    opts: DriveOptions,
+    type_resolver: TypeEffectivenessResolverFn,
+    rules: std::sync::Arc<crate::balance::BattleRules>,
+) -> Result<DriveResult, &'static str> {
+    let bytes = snapshot.restore(&rules)?;
+    let replay: SessionReplay = serde_json::from_slice(&bytes)
+        .map_err(|_| "invalid session replay")?;
+    Ok(drive_inner(&replay, skills, opts, type_resolver, Some(rules)))
+}
+
+fn drive_inner(
+    replay: &SessionReplay,
+    skills: &BTreeMap<u64, BattleSkillSpec>,
+    opts: DriveOptions,
+    type_resolver: TypeEffectivenessResolverFn,
+    rules: Option<std::sync::Arc<crate::balance::BattleRules>>,
+) -> DriveResult {
     let mut result = DriveResult::default();
-    let mut state = build_state(replay, skills, &mut result.skill_missing);
+    let level = rules.as_deref().map_or(60, |r| r.param_i32(914, 60));
+    let mut state = build_state_at_level(replay, skills, &mut result.skill_missing, level);
     // ADR-560：回放驱动使用「暂停-恢复」模式（auto_switch=false），由下回合观测
     // 的 on_field（协议接位结果）选择阵亡/技能脱离的替补；旧默认 auto_switch=true
     // 恒选首个存活替补，与真实换人目标不同（Table2 目标错配主因之一）。
@@ -288,6 +314,10 @@ pub fn drive(
         handler
     };
     let engine = BattleEngine::new(None, Some(faint_handler), type_resolver);
+    let engine = match rules {
+        Some(rules) => engine.with_rules(rules),
+        None => engine,
+    };
     let mut truth_dead: BTreeSet<(u8, u8)> = BTreeSet::new();
     let mut previous: Option<&battle_record::session_replay::TurnRecord> = None;
 
@@ -552,11 +582,8 @@ pub fn drive(
                             crate::protocol_effects::protocol_stat_stage_buff(*id)
                         {
                             if matches!(buff_type, crate::models::buff::BuffType::Speed) {
-                                // ADR-588：速度能力等级净层数→固定值走与引擎同源单点。
-                                delta += crate::models::buff::speed_stage_flat_delta(
-                                    dir * (*stacks).clamp(1, 99),
-                                    false,
-                                ) as i32;
+                                // ADR-588 单点→B2-13 槽 846（legacy 10 恒等；引擎侧随链参数化）。
+                                delta += dir * (*stacks).clamp(1, 99) * engine.rules().param_i32(846, 10);
                             }
                         }
                     }
@@ -585,7 +612,7 @@ pub fn drive(
                                 crate::protocol_effects::protocol_mark_type(**id)
                                     == Some(crate::models::team_mark::MarkType::Slow)
                             })
-                            .map(|(_, stacks)| -10 * (*stacks).clamp(1, 99))
+                            .map(|(_, stacks)| -engine.rules().param_i32(855, 10) * (*stacks).clamp(1, 99))
                             .sum()
                     })
                     .unwrap_or(0);
@@ -1065,10 +1092,20 @@ fn fmt_slots(set: &BTreeSet<(u8, u8)>) -> Vec<String> {
 }
 
 /// 引擎态播种：包的 `sides` → `BattleState`（未知字段按契约的 `None` 处理，不猜）。
+#[cfg(test)]
 fn build_state(
     replay: &SessionReplay,
     skills: &BTreeMap<u64, BattleSkillSpec>,
     skill_missing: &mut u64,
+) -> BattleState {
+    build_state_at_level(replay, skills, skill_missing, 60)
+}
+
+fn build_state_at_level(
+    replay: &SessionReplay,
+    skills: &BTreeMap<u64, BattleSkillSpec>,
+    skill_missing: &mut u64,
+    level: i32,
 ) -> BattleState {
     let mut sides = Vec::new();
     for (side, seed) in replay.sides.iter().enumerate() {
@@ -1132,7 +1169,7 @@ fn build_state(
                 // 愿力冲击系别等消费。
                 bloodline_type: pet_seed.bloodline_type.clone(),
                 bloodline_element: pet_seed.bloodline_element.clone(),
-                level: pet_seed.level.unwrap_or(60),
+                level: pet_seed.level.unwrap_or(level),
                 skills: pet_skills,
                 ..Default::default()
             };
@@ -2224,6 +2261,28 @@ mod tests {
         apply_observed(&mut state, &replay.turns[0].observed);
         assert!(!state.sides[0].pets[0].fainted);
         assert_eq!(state.sides[0].pets[0].current_hp, 152);
+    }
+
+    #[test]
+    fn pinned_replay_checks_rules_before_decoding_and_driving() {
+        use crate::balance::sample;
+        use crate::rules_snapshot::PinnedSnapshot;
+        use std::sync::Arc;
+        let rules = Arc::new(sample("one", 2, "", 0.0, 0));
+        let other = Arc::new(sample("two", 2, "", 0.0, 0));
+        let run = |bytes, selected| drive_pinned(
+            PinnedSnapshot::capture(&rules, bytes).unwrap(),
+            &skills(),
+            DriveOptions { anchor: Anchor::None, watch_status: true },
+            |_, _| 1.0,
+            selected,
+        );
+        let bytes = serde_json::to_vec(&replay(1, Some(action(1)), 250)).unwrap();
+        let mismatch = run(bytes.clone(), other.clone()).err().unwrap();
+        assert_eq!(run(vec![], other).err(), Some(mismatch));
+        assert_ne!(mismatch, "invalid session replay");
+        assert_eq!(run(vec![], rules.clone()).err(), Some("invalid session replay"));
+        assert_eq!(run(bytes, rules.clone()).unwrap().turns_compared, 1);
     }
 
     #[test]

@@ -6,7 +6,8 @@ use crate::models::battle_state::BattleState;
 ///
 /// 萌化层数来自 [PetBattleState.moeStacks]，该字段换人后不消失（与精灵绑定）。
 /// 本特性仅在持有者使用连击技能时触发加成，非连击技能无效果。
-pub struct ZiYouPiaoTrait;
+pub struct ZiYouPiaoTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub ZiYouPiaoTrait);
 
 impl ZiYouPiaoTrait {
     /// 每层萌化增加的连击数。
@@ -14,6 +15,7 @@ impl ZiYouPiaoTrait {
 }
 
 impl Trait for ZiYouPiaoTrait {
+    crate::balance::bind_handler!();
     fn get_hit_count(
         &self,
         state: &BattleState,
@@ -32,6 +34,6 @@ impl Trait for ZiYouPiaoTrait {
             return skill.max_hits.unwrap_or(1).max(1);
         }
 
-        skill.max_hits.unwrap_or(1).max(1) + moe_stacks * Self::EXTRA_HITS_PER_MOE
+        skill.max_hits.unwrap_or(1).max(1) + moe_stacks * self.bound_rules().param_i32(843, Self::EXTRA_HITS_PER_MOE)
     }
 }

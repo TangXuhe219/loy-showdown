@@ -13,7 +13,8 @@ use crate::abilities::r#trait::Trait;
 use crate::engine::effect_context::EffectContext;
 use crate::models::pet_battle_state::PetBattleState;
 
-pub struct HuanYaTrait;
+pub struct HuanYaTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub HuanYaTrait);
 
 impl HuanYaTrait {
     /// 已触发标记 key（层数 1 = 已触发）。
@@ -26,12 +27,14 @@ impl HuanYaTrait {
 }
 
 impl Trait for HuanYaTrait {
+    crate::balance::bind_handler!();
     fn is_permanent(&self) -> bool {
         true
     }
 
     fn on_turn_end(&self, ctx: &mut dyn EffectContext, side_idx: usize) {
-        if ctx.get_trait_buff_stacks(side_idx, Self::BUFF_KEY) > 0 {
+        let limit = ctx.battle_rules().param_i32(912, 1);
+        if ctx.get_trait_buff_stacks(side_idx, Self::BUFF_KEY) >= limit {
             return;
         }
         if ctx.get_trait_buff_stacks(side_idx, Self::DISPELLED_KEY) <= 0 {
@@ -39,7 +42,7 @@ impl Trait for HuanYaTrait {
         }
         ctx.add_trait_buff(side_idx, Self::BUFF_KEY, 1);
         ctx.add_trait_buff(side_idx, Self::DISPELLED_KEY, 0);
-        ctx.add_log("  [换牙] 驱散自己的减益 → 物攻永久+50%（最多触发1次）".to_string());
+        ctx.add_log(format!("  [换牙] 驱散自己的减益并获得物攻加成（最多触发{limit}次）"));
     }
 
     /// 物攻加成通道（`physicalAttack` 仅物攻）：触发后 +50%。
@@ -49,7 +52,7 @@ impl Trait for HuanYaTrait {
         }
         let stacks = pet.trait_buffs.get(Self::BUFF_KEY).copied().unwrap_or(0);
         if stacks > 0 {
-            Self::BONUS
+            self.bound_rules().param_f64(155, Self::BONUS) * f64::from(stacks.min(self.bound_rules().param_i32(912, 1)))
         } else {
             0.0
         }

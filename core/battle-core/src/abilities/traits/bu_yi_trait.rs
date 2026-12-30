@@ -6,7 +6,8 @@ use crate::models::battle_state::BattleState;
 ///
 /// 纯查询型特性，不覆写任何生命周期钩子。
 /// 仅覆写 [getPowerModifier]，满足条件时返回 0.3，不满足返回 0.0。
-pub struct BuYiTrait;
+pub struct BuYiTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub BuYiTrait);
 
 impl BuYiTrait {
     /// 无额外效果攻击技能威力+30%。
@@ -14,6 +15,7 @@ impl BuYiTrait {
 }
 
 impl Trait for BuYiTrait {
+    crate::balance::bind_handler!();
     fn get_power_modifier(
         &self,
         _state: &BattleState,
@@ -28,6 +30,6 @@ impl Trait for BuYiTrait {
         if skill.has_additional_effects {
             return 0.0;
         }
-        Self::POWER_BONUS
+        self.bound_rules().param_f64(130, Self::POWER_BONUS)
     }
 }

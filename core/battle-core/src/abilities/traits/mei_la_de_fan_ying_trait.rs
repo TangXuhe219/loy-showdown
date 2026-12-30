@@ -28,7 +28,7 @@ impl Trait for MeiLaDeFanYingTrait {
                             source: Some("美拉德反应".to_string()),
                             from_trait: true,
                         },
-                        2,
+                        ctx.battle_rules().param_i32(655, 2),
                     ),
                     (
                         BuffKey::Typed {
@@ -37,7 +37,7 @@ impl Trait for MeiLaDeFanYingTrait {
                             source: Some("美拉德反应".to_string()),
                             from_trait: true,
                         },
-                        2,
+                        ctx.battle_rules().param_i32(656, 2),
                     ),
                 ]),
                 immune_statuses: [StatusType::Burn].into_iter().collect(),
@@ -46,7 +46,9 @@ impl Trait for MeiLaDeFanYingTrait {
         );
         let old_name = ctx.get_pet_name(side_idx, old_idx).unwrap_or_default();
         ctx.add_log(format!(
-            "  [美拉德反应] {old_name} 离场，新入场精灵获得双攻 +20% 且免疫灼烧"
+            "  [美拉德反应] {old_name} 离场，新入场精灵获得物攻 +{}%、魔攻 +{}% 且免疫灼烧",
+            ctx.battle_rules().stat_percent(ctx.battle_rules().param_i32(655, 2)),
+            ctx.battle_rules().stat_percent(ctx.battle_rules().param_i32(656, 2))
         ));
     }
 }

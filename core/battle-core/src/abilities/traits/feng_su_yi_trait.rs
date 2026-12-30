@@ -22,7 +22,7 @@ impl FengSuYiTrait {
 
 impl Trait for FengSuYiTrait {
     fn on_turn_end(&self, ctx: &mut dyn EffectContext, side_idx: usize) {
-        let marks = ctx.drain_transmission_marks(side_idx, Self::TRANSMISSION_PER_MARK);
+        let marks = ctx.drain_transmission_marks(side_idx, ctx.battle_rules().param_i32(516, Self::TRANSMISSION_PER_MARK));
         if marks > 0 {
             ctx.add_mark(side_idx, MarkType::Wind, marks);
             ctx.add_log(format!(

@@ -34,18 +34,18 @@ impl Trait for BaoLieYuMiTrait {
         }
         match skill.r#type.as_str() {
             "grass" => {
-                ctx.add_status(defender_idx, StatusType::Burn, GRASS_BURN_STACKS);
+                ctx.add_status(defender_idx, StatusType::Burn, ctx.battle_rules().param_i32(467, GRASS_BURN_STACKS));
                 ctx.add_log(format!(
                     "  [爆裂玉米] 草系技能使敌方获得{}层灼烧",
-                    GRASS_BURN_STACKS
+                    ctx.battle_rules().param_i32(467, GRASS_BURN_STACKS)
                 ));
             }
             "fire" => {
                 // 寄生带来源（heal_parasiter 按 spec.id 回复；审计 P0-4）
-                ctx.add_status_with_source(defender_idx, StatusType::Parasite, FIRE_PARASITE_STACKS, attacker_idx);
+                ctx.add_status_with_source(defender_idx, StatusType::Parasite, ctx.battle_rules().param_i32(466, FIRE_PARASITE_STACKS), attacker_idx);
                 ctx.add_log(format!(
                     "  [爆裂玉米] 火系技能使敌方获得{}层寄生",
-                    FIRE_PARASITE_STACKS
+                    ctx.battle_rules().param_i32(466, FIRE_PARASITE_STACKS)
                 ));
             }
             _ => {}

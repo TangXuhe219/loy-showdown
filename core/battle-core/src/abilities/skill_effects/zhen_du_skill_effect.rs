@@ -16,7 +16,8 @@ use crate::models::team_mark::MarkType;
 /// （+40/层）；回放协议「应对！X」变体行直接以变体名结算（未置 counter 标志）走
 /// `get_conditional_fixed_power_bonus`（+40/层），两者互斥不叠加（counter 阶段
 /// conditional 返回 0）。普通施放走 conditional +10/层。
-pub struct ZhenDuSkillEffect;
+pub struct ZhenDuSkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub ZhenDuSkillEffect);
 
 impl ZhenDuSkillEffect {
     fn poison_layers(state: &BattleState, attacker_idx: usize) -> i32 {
@@ -34,6 +35,7 @@ impl ZhenDuSkillEffect {
 }
 
 impl SkillEffect for ZhenDuSkillEffect {
+    crate::balance::bind_handler!();
     fn get_conditional_fixed_power_bonus(
         &self,
         state: &BattleState,
@@ -49,9 +51,9 @@ impl SkillEffect for ZhenDuSkillEffect {
             .name
             .starts_with(BattleSkillSpec::COUNTER_SKILL_PREFIX)
         {
-            40
+            self.bound_rules().param_i32(882, 40)
         } else {
-            10
+            self.bound_rules().param_i32(925, 10)
         };
         per_layer * layers
     }
@@ -62,7 +64,7 @@ impl SkillEffect for ZhenDuSkillEffect {
         attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) -> i32 {
-        40 * Self::poison_layers(state, attacker_idx)
+        self.bound_rules().param_i32(882, 40) * Self::poison_layers(state, attacker_idx)
     }
 }
 
@@ -122,4 +124,23 @@ mod tests {
         });
         assert_eq!(effect.get_counter_success_fixed_power_bonus(&burn_state, 0, &skill), 0);
     }
+
+    #[test]
+    fn versioned_counter_variant_matches_the_callback() {
+        let mut state = create_test_battle_state();
+        state.sides[1].current_pet_mut().add_status(StatusType::Poison, 3);
+        let mut effect = ZhenDuSkillEffect;
+        let (mut ints, rates) = crate::parameters::tests::inputs();
+        ints[882].1 = 23;
+        let values = crate::parameters::Parameters::load(crate::parameters::SCHEMA, &ints, &rates).unwrap();
+        let rules = crate::balance::sample("test", 3, "", 0.0, 0).with_parameters(values).unwrap();
+        effect.bind_parameters(&std::sync::Arc::new(rules));
+        let mut skill = BattleSkillSpec::default();
+        skill.name = format!("{}鸩毒", BattleSkillSpec::COUNTER_SKILL_PREFIX);
+        assert_eq!(effect.get_counter_success_fixed_power_bonus(&state, 0, &skill), 69);
+        assert_eq!(effect.get_conditional_fixed_power_bonus(&state, 0, &skill), 69);
+        state.phase_context.counter_success_side = Some(0);
+        assert_eq!(effect.get_conditional_fixed_power_bonus(&state, 0, &skill), 0);
+    }
+
 }

@@ -9,6 +9,9 @@ use super::rule_capability::RuleCapability;
 ///
 /// 所有方法默认空实现，子类按需覆写。
 pub trait SkillEffect: Send + Sync {
+    /// Called when installing or replacing a battle-specific rule set.
+    fn bind_parameters(&mut self, _rules: &std::sync::Arc<crate::balance::BattleRules>) {}
+
     /// 出手时按全部可用能量支付。
     fn spends_all_energy(&self) -> bool { false }
 

@@ -8,7 +8,8 @@ use crate::models::pet_battle_state::PetBattleState;
 /// `traits.description`，L1-018 / CORR-BATTLE-003）：**不是** +20%（旧实现按参考端
 /// 常量 0.20 写，与官方文本不符，本批按官方文本收敛为 0.30）。
 /// 属性落点：[Trait::get_conditional_stat_bonus] 的 `attack` 通道（双攻）。
-pub struct XuDianChiTrait;
+pub struct XuDianChiTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub XuDianChiTrait);
 
 impl XuDianChiTrait {
     /// 每层双攻加成倍率（0.30 = +30%）。
@@ -20,6 +21,7 @@ impl XuDianChiTrait {
 }
 
 impl Trait for XuDianChiTrait {
+    crate::balance::bind_handler!();
     fn is_permanent(&self) -> bool {
         true
     }
@@ -31,8 +33,8 @@ impl Trait for XuDianChiTrait {
     ) {
         // 记录入场标记，下场时据此叠加层数
         let stacks = ctx.get_trait_buff_stacks_by_pet_idx(side_idx, pet_idx, Self::BUFF_KEY);
-        if stacks < Self::MAX_STACKS {
-            ctx.set_trait_buff_by_pet_idx(side_idx, pet_idx, Self::BUFF_KEY, stacks + 1);
+        if stacks < ctx.battle_rules().param_i32(826, Self::MAX_STACKS) {
+            ctx.set_trait_buff_by_pet_idx(side_idx, pet_idx, Self::BUFF_KEY, stacks + ctx.battle_rules().param_i32(717, 1));
         }
     }
 
@@ -46,6 +48,6 @@ impl Trait for XuDianChiTrait {
             .copied()
             .unwrap_or(0)
             .max(0);
-        stacks as f64 * Self::BONUS_PER_STACK
+        stacks as f64 * self.bound_rules().param_f64(228, Self::BONUS_PER_STACK)
     }
 }

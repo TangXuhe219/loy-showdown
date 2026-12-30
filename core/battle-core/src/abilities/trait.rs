@@ -28,6 +28,9 @@ pub enum EntryType {
 ///
 /// 所有方法默认空实现，子类按需覆写。
 pub trait Trait: Send + Sync {
+    /// Called when installing or replacing a battle-specific rule set.
+    fn bind_parameters(&mut self, _rules: &std::sync::Arc<crate::balance::BattleRules>) {}
+
     /// 该特性的规则能力描述（配置/对局分析消费；默认无）。
     ///
     /// 只描述引擎已实现、可判定的规则；事件型/未验证语义返回空，不臆造。

@@ -92,19 +92,35 @@ impl PreTurnPhaseResolver {
                         },
                     }
                 };
-                if let Some(hp) = revive_hp {
+                if let Some(mut hp) = revive_hp {
                     if hp > 0 {
                         // 正模标本：复活时变为未完虫（克隆源虫静态规格 + 满血上限）
                         let is_transform_revive = transform_spec.is_some();
-                        if let Some(new_spec) = transform_spec {
+                        if let Some(mut new_spec) = transform_spec {
                             // 源虫信息直接取自 gate 返回值（spec 即源虫克隆，max_hp=源虫上限），
                             // 不再二次 find——此前「数组序首个活持有者」与闸的「当前场上」
                             // 在多虫时可能选出不同个体（日志/上限错位）。
                             let player_name = state.sides[side_idx].player_name().to_string();
                             {
                                 let pet = &mut state.sides[side_idx].pets[i];
-                                // 身材近似（CORR-BATTLE-030）：实机 = 虫子种族 × 死者养成
-                                // （性格/个体值/异色），引擎缺死者 IV 分解，按源虫整克隆。
+                                // A form change keeps the recipient's identity. With complete
+                                // catalog inputs, combine the donor form with the recipient's
+                                // cultivation. Old snapshots may only carry a resolved panel.
+                                if engine.rules().has_parameters() {
+                                    new_spec.id.clone_from(&pet.spec.id);
+                                    let mut form = new_spec.clone();
+                                    form.level = pet.battle_level();
+                                    form.ivs = pet.spec.ivs;
+                                    form.nature_name.clone_from(&pet.spec.nature_name);
+                                    if crate::battle_catalog::rebuild_panel(engine.rules(), &mut form).is_ok() {
+                                        // battle_level already includes these adjustments.
+                                        pet.level_truth = None;
+                                        pet.level_override = None;
+                                        pet.level_down_stacks = 0;
+                                        hp = form.stats.hp.max(1);
+                                        new_spec = form;
+                                    }
+                                }
                                 pet.spec = new_spec;
                                 pet.max_hp = hp;
                             }
@@ -388,7 +404,7 @@ impl PreTurnPhaseResolver {
             if state.sides[side_idx].current_pet().fainted {
                 continue;
             }
-            engine.ability_hooks.on_turn_start(state, side_idx);
+            engine.dispatch_turn_start(state, side_idx);
         }
 
         // 特性可能造成伤害，检查阵亡
@@ -481,7 +497,7 @@ pub fn predict_skill_damage(
     let defender = state.sides[defender_idx].current_pet();
 
     // 属性克制 + 防御方特性覆盖
-    let original_modifier = (engine.type_resolver)(&skill.r#type, &defender.spec.types);
+    let original_modifier = engine.type_multiplier(&skill.r#type, &defender.spec.types);
     let type_modifier = engine
         .ability_hooks
         .get_type_modifier_override(
@@ -593,7 +609,7 @@ pub fn predict_skill_damage(
     // trait_power_delta（ADR-561 第一乘区成员），漏入参会误走 flat 截尾。
     let skill_mult = attacker.skill_power_multiplier(skill);
     let (rain_pct, rain_flat) = state.weather.water_power_bonus(
-        skill, trait_fixed_power_delta, power_percent_delta + trait_power_delta, skill_mult,
+        engine.rules(), skill, trait_fixed_power_delta, power_percent_delta + trait_power_delta, skill_mult,
     );
     let single_damage = engine.calculate_skill_damage(
         attacker,
@@ -885,6 +901,49 @@ mod tests {
             .expect("力竭满 1 回合且持有者当场 → 可复活");
         assert_eq!(hp, 100, "复活 HP = 持有者 max_hp");
         assert_eq!(spec.expect("变为未完虫").name, "未完虫");
+    }
+
+    #[test]
+    fn versioned_specimen_keeps_recipient_identity_and_growth() {
+        use crate::models::battle_pet_spec::PetStatsSpec;
+        let mut state = crate::test_helpers::test_helpers::create_test_battle_state();
+        let (mut ints, rates) = crate::parameters::tests::inputs();
+        ints.iter_mut().find(|r| r.0 == "pvp.level").unwrap().1 = 60;
+        ints.iter_mut().find(|r| r.0 == "pet_battle_state.level_max").unwrap().1 = 99;
+        let p = crate::parameters::Parameters::load(crate::parameters::SCHEMA, &ints, &rates).unwrap();
+        let rules = crate::balance::sample("form", 3, "", 0.0, 0).with_parameters(p).unwrap();
+        let engine = BattleEngine::new(None, None, |_, _| 1.0).with_rules(std::sync::Arc::new(rules));
+        let side = &mut state.sides[0];
+        side.pets.truncate(1);
+        side.current_idx = 0;
+        let source = &mut side.pets[0];
+        source.spec.id = "donor".into();
+        source.spec.trait_name = Some("正模标本".into());
+        source.spec.name = "未完虫".into();
+        source.spec.base_stats = PetStatsSpec {
+            hp: 90, attack: 91, magic_attack: 92, defense: 93, magic_defense: 94, speed: 95,
+        };
+        let mut recipient = source.clone();
+        recipient.spec.id = "recipient".into();
+        recipient.spec.trait_name = None;
+        recipient.spec.name = "former".into();
+        recipient.spec.level = 50;
+        recipient.spec.ivs = Some(PetStatsSpec::default());
+        recipient.fainted = true;
+        recipient.fainted_turn = Some(3);
+        recipient.current_hp = 0;
+        recipient.instance_id += 1;
+        side.pets.push(recipient);
+        state.turn = 4;
+        engine.bind_state_parameters(&mut state);
+        PreTurnPhaseResolver::phase_revive_checks(&mut state, &engine);
+        let revived = &state.sides[0].pets[1];
+        assert!(!revived.fainted);
+        assert_eq!(revived.spec.id, "recipient");
+        assert_eq!(revived.spec.name, "未完虫");
+        assert_eq!(revived.spec.level, 50);
+        assert_eq!(revived.max_hp, revived.spec.stats.hp);
+        assert_eq!(revived.current_hp, revived.max_hp);
     }
 
     #[test]

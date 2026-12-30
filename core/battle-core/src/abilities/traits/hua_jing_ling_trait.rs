@@ -13,8 +13,9 @@ impl Trait for HuaJingLingTrait {
     }
 
     fn on_turn_end(&self, ctx: &mut dyn EffectContext, side_idx: usize) {
-        ctx.grant_random_devotion(side_idx, 1);
-        ctx.add_log("    [花精灵] 己方队伍获得 1 次随机奉献".to_string());
+        ctx.grant_random_devotion(side_idx, ctx.battle_rules().param_i32(119, 1));
+        ctx.add_log(format!("    [花精灵] 己方队伍获得 {v0} 次随机奉献",
+                v0 = ctx.battle_rules().param_i32(119, 1)));
     }
 }
 

@@ -7,7 +7,8 @@ use crate::models::battle_state::BattleState;
 /// 每次技能独立判定，不持久化到 traitBuffs。
 /// 先手信息通过 `state.phase_context.current_skill_first_idx` 查询，
 /// 该字段由引擎在技能阶段设置，阶段结束后置 null。
-pub struct ShunFengTrait;
+pub struct ShunFengTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub ShunFengTrait);
 
 impl ShunFengTrait {
     /// 威力提升比例：+50%。
@@ -15,6 +16,7 @@ impl ShunFengTrait {
 }
 
 impl Trait for ShunFengTrait {
+    crate::balance::bind_handler!();
     fn get_power_modifier(
         &self,
         state: &BattleState,
@@ -25,6 +27,6 @@ impl Trait for ShunFengTrait {
         if state.phase_context.current_skill_first_idx != Some(side_idx) {
             return 0.0;
         }
-        Self::POWER_BONUS
+        self.bound_rules().param_f64(217, Self::POWER_BONUS)
     }
 }

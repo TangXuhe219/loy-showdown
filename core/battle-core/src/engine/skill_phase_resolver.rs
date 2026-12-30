@@ -78,8 +78,8 @@ impl SkillPhaseResolver {
         if hp > 0 && damage >= hp {
             if engine.ability_hooks.retains_hp_on_fatal_damage(state, defender) {
                 // Never leave a one-shot survival flag active on a later packet.
-                if hp > 1 {
-                    let lost = state.sides[defender].current_pet_mut().take_damage(hp - 1);
+                if hp > engine.rules().param_i32(527, 1) {
+                    let lost = state.sides[defender].current_pet_mut().take_damage(hp - engine.rules().param_i32(527, 1));
                     engine.ability_hooks.on_fatal_damage_immunized(state, attacker, defender);
                     return (lost, false, true);
                 }
@@ -1177,7 +1177,7 @@ impl SkillPhaseResolver {
                 Some(effect) => {
                     let mut ctx = crate::engine::effect_context::EngineContext::new(
                         state, attacker_idx, defender_idx,
-                    );
+                    ).with_rules(engine.rules());
                     effect.on_energy_shortfall(&mut ctx, attacker_idx, skill, energy_cost, shortfall)
                 }
                 None => false,
@@ -1238,7 +1238,11 @@ impl SkillPhaseResolver {
     /// 同回合**首次施加**印记抑制（`dragon_mark_applied_turn == 当前回合` → 跳过），
     /// 刷新（旧回合号）正常触发。攻击路径与状态/防御路径都调用（龙威即状态 3 费）。
     fn resolve_dragon_mark_buff(state: &mut BattleState, attacker_idx: usize, skill: &BattleSkillSpec) {
-        if state.sides[attacker_idx].current_pet().fainted || skill.energy_cost != 3 {
+        let source = state.sides[attacker_idx].pets.get(state.sides[attacker_idx].current_idx)
+            .and_then(|pet| pet.parameter_source.clone());
+        static ORIGINAL: crate::balance::BattleRules = crate::balance::BattleRules::UPSTREAM;
+        let parameters = source.as_deref().unwrap_or(&ORIGINAL);
+        if state.sides[attacker_idx].current_pet().fainted || skill.energy_cost != parameters.param_i32(486, 3) {
             return;
         }
         if state.sides[attacker_idx]
@@ -1259,10 +1263,10 @@ impl SkillPhaseResolver {
             state,
             attacker_idx,
         );
-        state.add_log(format!(
-            "    [龙噬印记] {} 3费技能触发双攻增益（+4层/各，萌芽加成另计）",
-            state.sides[attacker_idx].current_pet().spec.name
-        ));
+        state.add_log(format!("    [龙噬印记] {} {v0}费技能触发双攻增益（+{v1}层/各，萌芽加成另计）",
+            state.sides[attacker_idx].current_pet().spec.name,
+                v0 = parameters.param_i32(486, 3),
+                v1 = parameters.param_i32(853, 4)));
     }
 
     /// 选择系统步骤 9.5/9.6（对齐 Dart `_executeSkillForSide` 步骤9.5/9.6，DBT-ENGINE-008 ②）：
@@ -1301,8 +1305,8 @@ impl SkillPhaseResolver {
         // 冷却针对全部已释放技能，额外分支不重复计入冷却。
         if engine.ability_hooks.should_cooldown_skill(state, attacker_idx, skill) {
             use crate::engine::effect_context::EffectContext as _;
-            crate::engine::effect_context::EngineContext::new_status(state, attacker_idx)
-                .add_skill_cooldown(attacker_idx, &skill.name, 1);
+            crate::engine::effect_context::EngineContext::new_status(state, attacker_idx).with_rules(engine.rules())
+                .add_skill_cooldown(attacker_idx, &skill.name, engine.rules().param_i32(699, 1));
         }
         let is_choice = is_inherent_choice || granted.is_some();
         if !is_choice {
@@ -1348,7 +1352,7 @@ impl SkillPhaseResolver {
             if let Some(e) = effect_ref.filter(|_| is_inherent_choice) {
                 let target = state.opponent_index(attacker_idx);
                 let counter = state.phase_context.counter_success_side == Some(attacker_idx);
-                let mut ctx = crate::engine::effect_context::EngineContext::new(state, attacker_idx, target);
+                let mut ctx = crate::engine::effect_context::EngineContext::new(state, attacker_idx, target).with_rules(engine.rules());
                 e.on_after_skill_used(&mut ctx, attacker_idx, skill, skill);
                 if counter {
                     let result = crate::models::damage_result::DamageResult::new(0, 0, 0, 1.0, 1, 0);
@@ -1402,7 +1406,7 @@ impl SkillPhaseResolver {
                     let result = crate::models::damage_result::DamageResult::new(0, 0, 0, 1.0, 1, 0);
                     let mut c = crate::engine::effect_context::EngineContext::new(
                         state, attacker_idx, defender_now,
-                    );
+                    ).with_rules(engine.rules());
                     e.apply_after_damage_with_choice(
                         &mut c,
                         attacker_idx,
@@ -1421,7 +1425,7 @@ impl SkillPhaseResolver {
                 if let Some(e) = effect_ref {
                     let mut c = crate::engine::effect_context::EngineContext::new_status(
                         state, attacker_idx,
-                    );
+                    ).with_rules(engine.rules());
                     e.apply_status_effect_with_choice(&mut c, attacker_idx, &skill, extra_choice);
                 }
                 engine.ability_hooks.apply_granted_choice_status_effect(
@@ -1677,7 +1681,7 @@ impl SkillPhaseResolver {
     }
 
     /// ADR-571 D32：消费「应对！捧杀」延迟萌化标记（在目标本次行动伤害结算后）。
-    pub(crate) fn consume_pending_pengsha_moe(state: &mut BattleState, side: usize) {
+    pub(crate) fn consume_pending_pengsha_moe(state: &mut BattleState, side: usize, engine: &BattleEngine) {
         use crate::engine::effect_context::EffectContext;
         let stacks = state
             .sides
@@ -1685,7 +1689,7 @@ impl SkillPhaseResolver {
             .and_then(|sd| sd.current_pet_mut().trait_buffs.remove("_pengsha_pending_moe"))
             .unwrap_or(0);
         if stacks > 0 {
-            let mut ctx = crate::engine::effect_context::EngineContext::new_status(state, side);
+            let mut ctx = crate::engine::effect_context::EngineContext::new_status(state, side).with_rules(engine.rules());
             ctx.add_moe_stacks(side, stacks);
         }
     }
@@ -1697,15 +1701,16 @@ impl SkillPhaseResolver {
     fn release_turbine(state: &mut BattleState, engine: &BattleEngine, side: usize, actor: usize) -> bool {
         let team = &state.sides[side];
         let pet = team.current_pet();
-        if pet.wing_skill_use_count < 3 || pet.fainted || team.current_idx != actor
+        if pet.wing_skill_use_count < engine.rules().param_i32(817, 3) || pet.fainted || team.current_idx != actor
             || state.phase_context.is_extra_swift_release {
             return true;
         }
         let count = pet.carried_skills_override.as_ref().unwrap_or(&pet.spec.skills).len();
         let Some(slot) = (0..count).find(|&i| Self::resolve_skill_at(state, side, i).name == "疾风涡轮")
             else { return true; };
-        state.sides[side].current_pet_mut().wing_skill_use_count -= 3;
-        state.add_log("    [疾风涡轮] 翼系技能累计 3 次，额外释放！".to_owned());
+        state.sides[side].current_pet_mut().wing_skill_use_count -= engine.rules().param_i32(817, 3);
+        state.add_log(format!("    [疾风涡轮] 翼系技能累计 {v0} 次，额外释放！",
+                v0 = engine.rules().param_i32(817, 3)));
         Self::execute_skill_for_side(state, engine, side, slot)
     }
 
@@ -1844,7 +1849,7 @@ impl SkillPhaseResolver {
         // - is_charge_release：释放已蓄力技能 → 清空蓄力状态，能耗绝对 0
         let charging_idx = state.sides[attacker_idx].current_pet().charging_skill_index;
         let no_charge = state.sides[attacker_idx].current_pet().next_skill_no_charge;
-        let mastered = skill.name == "画龙点睛" && state.sides[attacker_idx].current_pet().charge_starts >= 2;
+        let mastered = skill.name == "画龙点睛" && state.sides[attacker_idx].current_pet().charge_starts >= engine.rules().param_i32(685, 2);
         let is_charge_start = is_charge_skill && charging_idx.is_none() && !no_charge && !mastered;
         let is_charge_release = charging_idx == Some(skill_index as i32) && is_charge_skill;
 
@@ -2040,7 +2045,7 @@ impl SkillPhaseResolver {
                 // 1. 永久/聚合效果
                 let mut ctx = crate::engine::effect_context::EngineContext::new(
                     state, attacker_idx, defender_idx,
-                );
+                ).with_rules(engine.rules());
                 effect.apply_burst_effect(&mut ctx, attacker_idx, &skill);
                 // 2. 本次能耗临时变化
                 burst_cost_delta = effect.get_burst_cost_delta(state, attacker_idx, &skill);
@@ -2109,13 +2114,13 @@ impl SkillPhaseResolver {
         // 数据现状：58/58 防御技能 `self_cooldown = 0` ⇒ 基础冷却不能靠数据，必须是
         // **类别规则**（写在引擎，单一实现）。自带冷却更大时取自带值（不压成 1）。
         let cooldown_turns = if skill.is_defense() {
-            skill.self_cooldown.max(1)
+            skill.self_cooldown.max(engine.rules().param_i32(496, 1))
         } else {
             skill.self_cooldown
         };
         if cooldown_turns > 0 {
             let ctx_mut =
-                crate::engine::effect_context::EngineContext::new_status(state, attacker_idx);
+                crate::engine::effect_context::EngineContext::new_status(state, attacker_idx).with_rules(engine.rules());
             let mut adapter = ctx_mut;
             use crate::engine::effect_context::EffectContext as _;
             adapter.add_skill_cooldown(attacker_idx, &skill_name, cooldown_turns);
@@ -2180,8 +2185,8 @@ impl SkillPhaseResolver {
                 }
                 if skill.name == "聚盐" {
                     use crate::engine::effect_context::EffectContext as _;
-                    crate::engine::effect_context::EngineContext::new_status(state, attacker_idx)
-                        .add_skill_hit_count_delta(attacker_idx, &skill.name, 1);
+                    crate::engine::effect_context::EngineContext::new_status(state, attacker_idx).with_rules(engine.rules())
+                        .add_skill_hit_count_delta(attacker_idx, &skill.name, engine.rules().param_i32(686, 1));
                 }
             }
             if granted_choice.is_some() {
@@ -2290,10 +2295,10 @@ impl SkillPhaseResolver {
                     counter_success,
                 );
             }
-            Self::consume_pending_pengsha_moe(state, attacker_idx);
+            Self::consume_pending_pengsha_moe(state, attacker_idx, engine);
             // ── 3 耗技能使用计数（圣龙的心愿 ADR-304）：按基础能耗（直读口径，
             // [TODO·DBT-ENGINE-041]），聚能（0 耗）天然不计。
-            if skill.energy_cost == 3 {
+            if skill.energy_cost == engine.rules().param_i32(486, 3) {
                 state.cost3_skill_use_count[attacker_idx] += 1;
             }
             if !state.phase_context.is_extra_swift_release
@@ -2653,7 +2658,7 @@ impl SkillPhaseResolver {
             if let Some(multiplier) = rider_multiplier {
                 let branch_multiplier = if state.sides[defender_idx].current_pet().used_defense_last_turn
                 {
-                    multiplier * 3.0
+                    multiplier * engine.rules().param_f64(185, 3.0)
                 } else {
                     multiplier
                 };
@@ -2918,7 +2923,7 @@ impl SkillPhaseResolver {
         }
 
         // ADR-571 D32：应对！捧杀 的萌化在本次攻击伤害结算之后生效。
-        Self::consume_pending_pengsha_moe(state, attacker_idx);
+        Self::consume_pending_pengsha_moe(state, attacker_idx, engine);
         // ── 6.6 应对成功后置效果（对齐 Dart 步骤6.6：攻击方存活即触发，不要求伤害>0）──
         // 不限定防守方存活：部分后置效果（如"翅刃偷取印记"）不依赖防守方存活。
         if state.phase_context.counter_success_side == Some(attacker_idx)
@@ -2987,7 +2992,7 @@ impl SkillPhaseResolver {
             // 普通吸血技已在自身 apply_after_damage 处理，不重复累计。
             let conditional = match skill.name.as_str() {
                 "撕裂" if state.phase_context.counter_success_side == Some(attacker_idx) => 1.0,
-                "暗突袭" => 0.5,
+                "暗突袭" => engine.rules().param_f64(186, 0.5),
                 _ => 0.0,
             };
             let rate = conditional + state.sides[attacker_idx].current_pet().life_steal_rate()
@@ -3055,7 +3060,7 @@ impl SkillPhaseResolver {
         );
         // ── 3 耗技能使用计数（圣龙的心愿 ADR-304，攻击路径；状态路径见上方早
         // 返回分支，互斥不重复）。
-        if skill.energy_cost == 3 {
+        if skill.energy_cost == engine.rules().param_i32(486, 3) {
             state.cost3_skill_use_count[attacker_idx] += 1;
         }
 
@@ -3280,7 +3285,7 @@ impl SkillPhaseResolver {
             let counter_type_modifier = if is_typeless {
                 1.0
             } else {
-                let original = (engine.type_resolver)(
+                let original = engine.type_multiplier(
                     &counter.r#type,
                     &state.sides[counter_defender_idx].current_pet().spec.types,
                 );
@@ -3544,16 +3549,7 @@ impl SkillPhaseResolver {
         let Some(pet) = side.pets.get(side.current_idx) else {
             return false;
         };
-        let burst_entry_turn = pet.burst_entry_turn;
-        if burst_entry_turn < 0 {
-            return false;
-        }
-        let burst_extend = if pet.trait_buffs.get("连续负荷").copied() == Some(1) {
-            1
-        } else {
-            0
-        };
-        if state.turn > burst_entry_turn + 1 + burst_extend {
+        if !engine.rules().in_burst_window(state.turn, pet) {
             return false;
         }
         skill.has_burst || engine.ability_hooks.grants_burst(state, side_idx, skill)
@@ -3586,7 +3582,7 @@ impl SkillPhaseResolver {
             .ability_hooks
             .get_hit_count(state, attacker_idx, skill)
             .max(1)
-            .min(999);
+            .min(engine.rules().param_i32(528, 999));
         // 应对成功时的连击次数**覆写**（官方文本：「散手」应对状态改为6连击、
         // 「连续爪击」应对状态连击翻倍、「追打」应对状态变为3连击）。
         // 对齐 Dart `_resolveSkill`：`isCounterSuccess` 时以
@@ -3597,7 +3593,7 @@ impl SkillPhaseResolver {
                 let overridden =
                     effect.get_counter_success_hit_count(state, attacker_idx, skill, hit_count);
                 if overridden != hit_count {
-                    hit_count = overridden.clamp(1, 999);
+                    hit_count = overridden.clamp(1, engine.rules().param_i32(528, 999));
                 }
             }
         }
@@ -3617,7 +3613,7 @@ impl SkillPhaseResolver {
             // 骰子连击通道（「游戏的本质」S5 二阶 5/8 点 ±2，ADR-303：
             // 双方在场精灵，仅连击技能生效，与 hitCount trait_buff 同门槛）。
             hit_count += state.dice_hit_delta(attacker_idx);
-            percent_stacks = double_stacks.max(0);
+            percent_stacks = double_stacks.max(0).saturating_mul(engine.rules().param_i32(911, 1));
         }
         if let Some(effect) = engine.skill_effect_registry.resolve(&skill.name) {
             hit_count +=
@@ -3632,7 +3628,7 @@ impl SkillPhaseResolver {
             .get(&skill.name)
             .map(|o| o.hit_count_delta)
             .unwrap_or(0);
-        hit_count.saturating_mul(1i32.saturating_add(percent_stacks)).clamp(1,999)
+        hit_count.saturating_mul(1i32.saturating_add(percent_stacks)).clamp(1,engine.rules().param_i32(528, 999))
     }
 
     /// 连击段数的**逐通道分解**（只读诊断，ADR-434 §5.8 段数对拍用）。
@@ -3655,7 +3651,7 @@ impl SkillPhaseResolver {
             .ability_hooks
             .get_hit_count(state, attacker_idx, skill)
             .max(1)
-            .min(999);
+            .min(engine.rules().param_i32(528, 999));
         out.trait_hook = trait_base;
         let mut hit_count = trait_base;
         let mut percent_stacks = 0;
@@ -3672,7 +3668,7 @@ impl SkillPhaseResolver {
                     effect.get_counter_success_hit_count(state, attacker_idx, skill, hit_count);
                 if overridden != hit_count {
                     out.counter_override = Some(overridden);
-                    hit_count = overridden.clamp(1, 999);
+                    hit_count = overridden.clamp(1, engine.rules().param_i32(528, 999));
                 }
             }
         }
@@ -3684,7 +3680,7 @@ impl SkillPhaseResolver {
             out.hit_count_buff = hit_delta;
             out.dice = dice;
             hit_count += hit_delta + dice;
-            percent_stacks = double_stacks.max(0);
+            percent_stacks = double_stacks.max(0).saturating_mul(engine.rules().param_i32(911, 1));
         }
         if let Some(effect) = engine.skill_effect_registry.resolve(&skill.name) {
             out.skill_conditional = Some(
@@ -3700,7 +3696,7 @@ impl SkillPhaseResolver {
             .unwrap_or(0);
         hit_count += out.skill_override;
         out.hit_count_double = hit_count.saturating_mul(percent_stacks);
-        out.total = hit_count.saturating_add(out.hit_count_double).clamp(1,999);
+        out.total = hit_count.saturating_add(out.hit_count_double).clamp(1,engine.rules().param_i32(528, 999));
         out
     }
 
@@ -3782,7 +3778,7 @@ impl SkillPhaseResolver {
             }
             ty
         };
-        let original_type_modifier = (engine.type_resolver)(&effective_type, &defender.spec.types);
+        let original_type_modifier = engine.type_multiplier(&effective_type, &defender.spec.types);
         // None = 沿用引擎默认克制（`calculate_skill_damage` 内部按原始系别查表）；
         // Some = 有效系别或特性覆写后的最终值。
         let mut type_modifier_override: Option<f64> =
@@ -4010,7 +4006,7 @@ impl SkillPhaseResolver {
             .filter(|&idx| attacker.action_skill_ref(idx).is_some_and(|s| s.id == skill.id))
             .or_else(|| (0..attacker.skill_slot_order.len()).find(|&idx|
                 attacker.action_skill_ref(idx).is_some_and(|s| s.id == skill.id)))
-            .map_or(0, |idx| attacker.neighbor_bonus(idx, "减压阀", 10, 20));
+            .map_or(0, |idx| attacker.neighbor_bonus(idx, "减压阀", engine.rules().param_i32(819, 10), engine.rules().param_i32(818, 20)));
         let total_fixed_power = fixed_power_bonus + valve
             + attacker.power_flat_delta(skill)
             + attacker.skill_power_delta(skill)
@@ -4022,7 +4018,7 @@ impl SkillPhaseResolver {
         // 第一乘区成员）。漏入参会在「雨+特性威力%」时误走 flat 截尾（复核实证，
         // 较 percent 通道伤害偏高）。
         let (rain_pct, rain_flat) = state.weather.water_power_bonus(
-            skill, total_fixed_power, power_percent_delta + trait_power_delta, skill_power_mult,
+            engine.rules(), skill, total_fixed_power, power_percent_delta + trait_power_delta, skill_power_mult,
         );
         power_percent_delta += rain_pct;
         let total_fixed_power = total_fixed_power + rain_flat;
@@ -4105,7 +4101,7 @@ impl SkillPhaseResolver {
         // 返回 damage + 克制倍率 + 减伤倍率 + 最终威力 + 减免前伤害
         // （供反击配置查询 / DamageResult 构造 / rawTotalDamage 反推 / 无畏之心回复量使用）
         let type_modifier = type_modifier_override.unwrap_or_else(|| {
-            (engine.type_resolver)(&skill.r#type, &defender.spec.types)
+            engine.type_multiplier(&skill.r#type, &defender.spec.types)
         });
         // 最终威力：
         // (basePower + fixedPowerDelta) × (1 + 常规威力%合计) × (1 + 应对成功威力%)，
@@ -4251,7 +4247,7 @@ impl SkillPhaseResolver {
             if state.sides[side_idx].current_pet().status_effects.iter().any(|s| {
                 s.r#type == crate::models::status_effect::StatusType::Paralysis
             }) {
-                p -= 1;
+                p -= engine.rules().param_i32(561, 1);
             }
             // 技能级条件优先度（对齐 Dart getConditionalPriorityDelta，
             // 如"扬尘"沙暴天气时本次先手 +1）
@@ -4767,6 +4763,51 @@ mod tests {
     }
 
     /// P0-1（1e）回归：引擎此前从不调用 with_status_callback / on_opponent_status_applied。
+    #[test]
+    fn versioned_quote_and_execution_use_the_same_discount() {
+        for (name, slot) in [("超声波", 578), ("龙守望", 650)] {
+            let mut state = make_state(None, None, name, 0, "status", None);
+            state.sides[0].current_pet_mut().spec.skills[0].energy_cost = 9;
+            let (mut ints, rates) = crate::parameters::tests::inputs();
+            ints[slot].1 = 3;
+            let p = crate::parameters::Parameters::load(crate::parameters::SCHEMA, &ints, &rates).unwrap();
+            let rules = crate::balance::sample("fee", 3, "", 0.0, 0).with_parameters(p).unwrap();
+            let engine = make_engine().with_rules(std::sync::Arc::new(rules));
+            engine.bind_state_parameters(&mut state);
+            let before = state.sides[0].current_pet().energy;
+            let quote = SkillPhaseResolver::preview_variant_cost(&state, &engine, 0, 0, false);
+            assert_eq!(quote, 6);
+            assert_eq!(SkillPhaseResolver::preview_variant_cost(&state, &engine, 0, 0, true), 9);
+            assert_eq!(state.sides[0].current_pet().energy, before);
+            state.phase_context.current_skill_choice = Some("light".into());
+            let skill = state.sides[0].current_pet().spec.skills[0].clone();
+            assert_eq!(SkillPhaseResolver::compute_effective_energy_cost(
+                &mut state, &engine, 0, 1, &skill, 0, false), quote);
+        }
+    }
+
+    #[test]
+    fn versioned_reduction_is_stable_before_and_after_status_refresh() {
+        use crate::engine::effect_context::{EffectContext, EngineContext};
+        let (ints, mut rates) = crate::parameters::tests::inputs();
+        rates[10].1 = 0.32;
+        rates[11].1 = 0.07;
+        let p = crate::parameters::Parameters::load(crate::parameters::SCHEMA, &ints, &rates).unwrap();
+        let rules = crate::balance::sample("reduce", 3, "", 0.0, 0).with_parameters(p).unwrap();
+        let engine = make_engine().with_rules(std::sync::Arc::new(rules));
+        let effect = engine.skill_effect_registry.resolve("不可接触").unwrap();
+        let mut state = make_state(None, None, "不可接触", 0, "status", None);
+        state.sides[1].current_pet_mut().add_status(crate::models::status_effect::StatusType::Poison, 2);
+        let skill = state.sides[0].current_pet().spec.skills[0].clone();
+        let mut ctx = EngineContext::new_status(&mut state, 0).with_rules(engine.rules());
+        effect.apply_status_effect(&mut ctx, 0, &skill);
+        assert_eq!(ctx.get_damage_multiplier(0), Some(0.68));
+        effect.refresh_after_status_skill_used(&mut ctx, 0, 1, &skill, false);
+        assert_eq!(ctx.get_damage_multiplier(0), Some(0.68));
+        effect.refresh_after_status_skill_used(&mut ctx, 0, 1, &skill, true);
+        assert_eq!(ctx.get_damage_multiplier(0), Some(0.54));
+    }
+
     /// side0 精灵带「毒牙」：其对手（side1）被挂 5 层中毒后，毒牙应追加 2 层（共 7）。
     #[test]
     fn test_du_ya_extra_poison_on_opponent_status_applied() {
@@ -6006,7 +6047,7 @@ impl SkillPhaseResolver {
         if effect.is_some_and(|e| e.spends_all_energy()) {
             return state.sides[attacker_idx].current_pet().energy.max(0);
         }
-        if skill.name == "岩脉崩毁" { return 4; }
+        if skill.name == "岩脉崩毁" { return engine.rules().param_i32(687, 4); }
         let mut energy_cost = skill.energy_cost;
         if !skill.is_common {
         // ── 乘区通道（cost_change，CORR-BATTLE-012 批D 重构）──
@@ -6021,7 +6062,7 @@ impl SkillPhaseResolver {
             if morphs.get(&slot).is_some_and(|m| m.name == skill.name)
                 && !holder.skill_replacements.as_ref().is_some_and(|r| r.contains_key(&slot))
                 && face.get(skill_index).is_some_and(|s| matches!(s.name.as_str(), "取念" | "复写")) {
-                cost_change -= 2;
+                cost_change -= engine.rules().param_i32(691, 2);
             }
         }
 
@@ -6033,7 +6074,7 @@ impl SkillPhaseResolver {
         let active = state.sides[attacker_idx].current_pet();
         if skill.r#type == "electric" && active.trait_buffs.contains_key("生物电")
             && active.burst_entry_turn >= 0 && state.turn == active.burst_entry_turn {
-            cost_change -= 2;
+            cost_change -= engine.rules().param_i32(692, 2);
         }
 
         // 冻结触发的全技能能耗修正（ADR-108 P0-1，回合作用域）：
@@ -6042,7 +6083,7 @@ impl SkillPhaseResolver {
         cost_change += state.sides[attacker_idx]
             .current_pet()
             .freeze_energy_cost_delta_this_turn
-            .min(10);
+            .min(engine.rules().param_i32(693, 10));
 
         // 骰子能耗通道（「游戏的本质」S5 二阶 4 点「技能能耗-1」，ADR-303：
         // 双方在场精灵全技能 -1，字段级账本查询）。
@@ -6058,11 +6099,11 @@ impl SkillPhaseResolver {
         // CORR-BATTLE-011(2026-09-24):costIncrease 按文本为「全技能能耗+1/层」,
         // 移出攻击技门槛;增/减益双向封顶 ±10(最高能耗技能即 10,多了无意义)。
         if let Some(&stacks) = cost_buffs.get("costIncrease") {
-            cost_change += stacks.min(10);
+            cost_change += stacks.min(engine.rules().param_i32(694, 10));
         }
         if skill.is_attack() {
             if let Some(&stacks) = cost_buffs.get("attackCostIncrease") {
-                cost_change += stacks.min(10);
+                cost_change += stacks.min(engine.rules().param_i32(695, 10));
             }
         }
         if let Some(&stacks) = cost_buffs.get("selectedSkillCostIncrease") {
@@ -6084,15 +6125,15 @@ impl SkillPhaseResolver {
             }
             // The switch hook stores trigger count, not a flat cost reduction.
             if let Some(&stacks) = my_pet.trait_buffs.get("珊瑚骨") {
-                cost_change -= stacks * 3;
+                cost_change -= stacks * engine.rules().param_i32(696, 3);
             }
             if let Some(&reduction) = my_pet.trait_buffs.get("costReduction") {
                 // CORR-BATTLE-011:减能耗增益同样封顶 10
-                cost_change -= reduction.min(10);
+                cost_change -= reduction.min(engine.rules().param_i32(697, 10));
             }
             // 2026-10-19（赤子之心永久-2）：永久键同样进入实时能耗；换人不清。
             if let Some(&reduction) = my_pet.trait_buffs.get("permanentCostReduction") {
-                cost_change -= reduction.min(10);
+                cost_change -= reduction.min(engine.rules().param_i32(698, 10));
             }
             // 机械变式减免：技能位置变化累积 -1/次（对齐 Dart totalCostReduction 第4通道）
             if let Some(&reduction) = my_pet.mechanical_variant_reduction.get(&skill.id) {
@@ -6119,7 +6160,7 @@ impl SkillPhaseResolver {
                     && !my_pet.skill_replacements.as_ref().is_some_and(|r| r.contains_key(&slot))
                     && morphs.get(&slot).is_some_and(|m| m.name == skill.name)
                 {
-                    cost_change -= 1;
+                    cost_change -= engine.rules().param_i32(488, 1);
                 }
             }
             // 湿润印记：全技能能耗 -1/层（乘区通道，对齐 Dart −wetStacks）
@@ -6130,7 +6171,7 @@ impl SkillPhaseResolver {
         // 能耗变化乘区（青鸦/对垒等特性覆写；默认 1.0，行为与线性累加一致）
         let cost_multiplier =
             engine.ability_hooks.get_energy_cost_change_multiplier(state, attacker_idx);
-        cost_change -= state.sides[attacker_idx].current_pet().neighbor_bonus(skill_index, "轴承支撑", 1, 1);
+        cost_change -= state.sides[attacker_idx].current_pet().neighbor_bonus(skill_index, "轴承支撑", engine.rules().param_i32(688, 1), engine.rules().param_i32(689, 1));
         energy_cost += (cost_multiplier * cost_change as f64).floor() as i32;
 
         // ── 非乘区通道（对齐 Dart：markCostDelta / burst / conditional 在乘区外）──
@@ -6142,7 +6183,9 @@ impl SkillPhaseResolver {
         // 对齐 Dart：在乘区/印记/沙暴之后应用）
         // Preview the actual variant before clamping. Execution uses the submitted branch.
         if let Some(dark) = preview_dark.filter(|_| matches!(skill.name.as_str(), "超声波" | "龙守望")) {
-            if !dark { energy_cost -= 1; }
+            if !dark {
+                energy_cost -= engine.rules().choice_discount(&skill.name);
+            }
         } else if let Some(effect) = engine.skill_effect_registry.resolve(&skill.name) {
             energy_cost += effect.get_conditional_cost_delta(state, attacker_idx, &skill);
         }
@@ -6152,7 +6195,7 @@ impl SkillPhaseResolver {
         // 沙暴天气：地系技能能耗减半（对齐 Dart :1348，整除取小；在印记之后、
         // 条件修正之前——本实现置于条件修正之前，与 Dart 顺序对齐）
         if state.weather == Weather::Sandstorm && skill.r#type == "ground" {
-            energy_cost /= 2;
+            energy_cost /= engine.rules().param_i32(690, 2);
         }
         // costImmune:{技能名}（岩脉崩毁）：能耗固定为 4（最高优先级，覆盖所有修正）
         if state
@@ -6161,7 +6204,7 @@ impl SkillPhaseResolver {
             .active_skill_marks
             .contains(&format!("costImmune:{}", skill.name))
         {
-            energy_cost = 4;
+            energy_cost = engine.rules().param_i32(687, 4);
         }
         } // ← end: !skill.is_common（通用技能能耗修正免疫段）
 

@@ -28,7 +28,7 @@ impl Trait for JiLiDingPianTrait {
                             source: Some("吉利丁片".to_string()),
                             from_trait: true,
                         },
-                        2,
+                        ctx.battle_rules().param_i32(631, 2),
                     ),
                     (
                         BuffKey::Typed {
@@ -37,7 +37,7 @@ impl Trait for JiLiDingPianTrait {
                             source: Some("吉利丁片".to_string()),
                             from_trait: true,
                         },
-                        2,
+                        ctx.battle_rules().param_i32(632, 2),
                     ),
                 ]),
                 immune_statuses: [StatusType::Freeze].into_iter().collect(),
@@ -46,7 +46,9 @@ impl Trait for JiLiDingPianTrait {
         );
         let old_name = ctx.get_pet_name(side_idx, old_idx).unwrap_or_default();
         ctx.add_log(format!(
-            "  [吉利丁片] {old_name} 离场，新入场精灵获得双防 +20% 且免疫冻结"
+            "  [吉利丁片] {old_name} 离场，新入场精灵获得物防 +{}%、魔防 +{}% 且免疫冻结",
+            ctx.battle_rules().stat_percent(ctx.battle_rules().param_i32(631, 2)),
+            ctx.battle_rules().stat_percent(ctx.battle_rules().param_i32(632, 2))
         ));
     }
 }

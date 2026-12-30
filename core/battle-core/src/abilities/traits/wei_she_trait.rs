@@ -25,12 +25,12 @@ impl Trait for WeiSheTrait {
         enemy_skill_index: i32,
     ) {
         // 打断敌方技能时：自己获得双攻+30%（物攻/魔攻各 +3 层，通用增益通道）
-        ctx.apply_buff(my_side_idx, "attack", Self::ATK_BUFF_STACKS);
-        ctx.apply_buff(my_side_idx, "magicAttack", Self::ATK_BUFF_STACKS);
+        ctx.apply_buff(my_side_idx, "attack", ctx.battle_rules().param_i32(820, Self::ATK_BUFF_STACKS));
+        ctx.apply_buff(my_side_idx, "magicAttack", ctx.battle_rules().param_i32(820, Self::ATK_BUFF_STACKS));
         // 被打断的敌方技能进入 2 回合冷却
         // 按技能名施加冷却（统一漏斗：累加 + 施加回合标记）
         if let Some(name) = ctx.get_skill_name_at(enemy_side_idx, enemy_skill_index) {
-            ctx.add_skill_cooldown(enemy_side_idx, &name, Self::COOLDOWN_TURNS);
+            ctx.add_skill_cooldown(enemy_side_idx, &name, ctx.battle_rules().param_i32(821, Self::COOLDOWN_TURNS));
         }
     }
 }

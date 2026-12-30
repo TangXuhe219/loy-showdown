@@ -3,13 +3,15 @@ use crate::models::battle_skill_spec::BattleSkillSpec;
 use crate::models::battle_state::BattleState;
 
 /// 电流刺激 — 携带的攻击技能获得迸发：威力 +40（官方文本）。
-pub struct DianLiuCiJiTrait;
+pub struct DianLiuCiJiTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub DianLiuCiJiTrait);
 
 impl DianLiuCiJiTrait {
     pub const BURST_POWER_BONUS: i32 = 40;
 }
 
 impl Trait for DianLiuCiJiTrait {
+    crate::balance::bind_handler!();
     fn grants_burst(
         &self,
         _state: &BattleState,
@@ -26,7 +28,7 @@ impl Trait for DianLiuCiJiTrait {
         skill: &BattleSkillSpec,
     ) -> i32 {
         if state.phase_context.burst_active_side == Some(side_idx) && skill.is_attack() {
-            Self::BURST_POWER_BONUS
+            self.bound_rules().param_i32(500, Self::BURST_POWER_BONUS)
         } else {
             0
         }

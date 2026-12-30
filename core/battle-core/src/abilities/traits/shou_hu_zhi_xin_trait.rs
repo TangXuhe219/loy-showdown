@@ -4,13 +4,15 @@ use crate::models::buff::BuffPolarity;
 use crate::models::pet_battle_state::PetBattleState;
 
 /// 守护之心 — 双方场上每有 1 种不同的增益，自己获得物防 +20%（官方文本）。
-pub struct ShouHuZhiXinTrait;
+pub struct ShouHuZhiXinTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub ShouHuZhiXinTrait);
 
 impl ShouHuZhiXinTrait {
     pub const DEFENSE_BONUS_PER_BUFF_TYPE: f64 = 0.2;
 }
 
 impl Trait for ShouHuZhiXinTrait {
+    crate::balance::bind_handler!();
     fn get_conditional_stat_bonus_with_state(
         &self,
         state: &BattleState,
@@ -54,7 +56,7 @@ impl Trait for ShouHuZhiXinTrait {
                 }
             }
         }
-        Self::DEFENSE_BONUS_PER_BUFF_TYPE * labels.len() as f64
+        self.bound_rules().param_f64(215, Self::DEFENSE_BONUS_PER_BUFF_TYPE) * labels.len() as f64
     }
 }
 

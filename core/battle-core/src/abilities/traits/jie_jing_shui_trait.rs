@@ -16,7 +16,8 @@ use crate::engine::effect_context::EffectContext;
 ///   在「入场时点能量值」上等价（精灵在场外时能量不参与任何结算），
 ///   且覆盖状态类冰系技能（bench 视角的 `on_ally_after_skill_damage`
 ///   仅覆盖伤害类，会漏计）。
-pub struct JieJingShuiTrait;
+pub struct JieJingShuiTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub JieJingShuiTrait);
 
 impl JieJingShuiTrait {
     /// 初始能量覆写值。
@@ -28,8 +29,9 @@ impl JieJingShuiTrait {
 }
 
 impl Trait for JieJingShuiTrait {
+    crate::balance::bind_handler!();
     fn initial_energy(&self) -> i32 {
-        Self::INITIAL_ENERGY
+        self.bound_rules().param_i32(539, Self::INITIAL_ENERGY)
     }
 
     fn on_switch_in(
@@ -45,7 +47,7 @@ impl Trait for JieJingShuiTrait {
         }
         let ice_count = ctx.get_skill_type_use_count(side_idx, Self::COUNT_ELEMENT);
         if ice_count > 0 {
-            let energy = ice_count * Self::ENERGY_PER_ICE_SKILL;
+            let energy = ice_count * ctx.battle_rules().param_i32(538, Self::ENERGY_PER_ICE_SKILL);
             ctx.gain_energy_by_pet_idx(side_idx, pet_idx, energy);
             if let Some(name) = ctx.get_pet_name(side_idx, pet_idx) {
                 ctx.add_log(format!(

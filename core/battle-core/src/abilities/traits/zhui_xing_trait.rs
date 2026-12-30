@@ -7,7 +7,8 @@ use crate::models::team_mark::MarkType;
 ///
 /// 走 `get_power_modifier`（实战伤害路径唯一消费的特性百分比通道；
 /// `get_power_percent_delta` 目前只在预估路径被使用，勿用）。
-pub struct ZhuiXingTrait;
+pub struct ZhuiXingTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub ZhuiXingTrait);
 
 impl ZhuiXingTrait {
     /// 每层星陨的威力增量。
@@ -15,6 +16,7 @@ impl ZhuiXingTrait {
 }
 
 impl Trait for ZhuiXingTrait {
+    crate::balance::bind_handler!();
     fn get_power_modifier(
         &self,
         state: &BattleState,
@@ -26,7 +28,7 @@ impl Trait for ZhuiXingTrait {
         }
         let enemy_idx = state.opponent_index(side_idx);
         let stacks = state.sides[enemy_idx].stacks_of(MarkType::Meteor);
-        Self::POWER_BONUS_PER_STACK * stacks.max(0) as f64
+        self.bound_rules().param_f64(239, Self::POWER_BONUS_PER_STACK) * stacks.max(0) as f64
     }
 }
 

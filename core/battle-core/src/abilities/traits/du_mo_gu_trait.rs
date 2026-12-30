@@ -18,7 +18,7 @@ impl Trait for DuMoGuTrait {
     fn on_turn_end(&self, ctx: &mut dyn EffectContext, side_idx: usize) {
         let opponent = ctx.opponent_index(side_idx);
         let opp_before = ctx.get_energy(opponent);
-        ctx.lose_energy(opponent, Self::ENERGY_STEAL);
+        ctx.lose_energy(opponent, ctx.battle_rules().param_i32(505, Self::ENERGY_STEAL));
         let opp_after = ctx.get_energy(opponent);
         let stolen = opp_before - opp_after;
         if stolen > 0 {

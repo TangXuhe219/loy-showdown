@@ -11,15 +11,17 @@ use crate::models::damage_result::DamageResult;
 /// - getCounterSuccessFixedPowerBonus：应对成功时 +120 固定威力（无条件）
 /// - applyOnCounterSuccess：占位日志（Dart 端"改目标"亦未实现：
 ///   需要引擎在应对成功时支持技能目标切换，TODO 保留，按 Dart 现状对齐）
-pub struct ZaiESkillEffect;
+pub struct ZaiESkillEffect { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub ZaiESkillEffect);
 impl SkillEffect for ZaiESkillEffect {
+    crate::balance::bind_handler!();
     fn get_counter_success_fixed_power_bonus(
         &self,
         _state: &BattleState,
         _attacker_idx: usize,
         _skill: &BattleSkillSpec,
     ) -> i32 {
-        120
+        self.bound_rules().param_i32(433, 120)
     }
 
     fn apply_on_counter_success(

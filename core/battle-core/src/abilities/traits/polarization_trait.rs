@@ -5,7 +5,8 @@ use crate::models::battle_state::BattleState;
 /// 偏振 — 受到自己携带技能系别的攻击伤害 -40%（独立乘算减伤）。
 ///
 /// 无状态、const 构造。纯查询型特性，不依赖 traitBuffs 层数存储。
-pub struct PolarizationTrait;
+pub struct PolarizationTrait { bound: Option<std::sync::Arc<crate::balance::BattleRules>> }
+crate::balance::bound_handler!(pub PolarizationTrait);
 
 impl PolarizationTrait {
     /// 独立减伤倍率：0.6（-40%）。
@@ -13,6 +14,7 @@ impl PolarizationTrait {
 }
 
 impl Trait for PolarizationTrait {
+    crate::balance::bind_handler!();
     fn get_incoming_damage_modifier(
         &self,
         state: &BattleState,
@@ -50,7 +52,7 @@ impl Trait for PolarizationTrait {
 
         // 攻击系别 ∈ 防御方携带技能系别集合 → 独立 ×0.6 减伤
         if carried_types.contains(attack_type) {
-            Self::DAMAGE_REDUCE_MODIFIER
+            self.bound_rules().param_f64(167, Self::DAMAGE_REDUCE_MODIFIER)
         } else {
             1.0
         }
