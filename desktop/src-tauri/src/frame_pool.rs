@@ -238,16 +238,24 @@ fn frame_to_rgba(
         let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
         ctx.Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))
             .map_err(|e| format!("帧池[Map]: {e}"))?;
+        let row_bytes = w as usize * 4;
+        let mut rgba = vec![0u8; row_bytes * h as usize];
         let src = std::slice::from_raw_parts(
             mapped.pData as *const u8,
             mapped.RowPitch as usize * h as usize,
         );
-        let mut rgba = Vec::with_capacity((w * h * 4) as usize);
-        for row in 0..h as usize {
-            let line = &src
-                [row * mapped.RowPitch as usize..row * mapped.RowPitch as usize + w as usize * 4];
-            for px in line.chunks_exact(4) {
-                rgba.extend_from_slice(&[px[2], px[1], px[0], px[3]]); // BGRA→RGBA
+        // BGRA→RGBA：按行平铺写预分配缓冲（2026-12-30 音频卡顿缓解②）。旧实现逐像素
+        // `extend_from_slice(&[b,g,r,a])`（每像素一次临时数组构造 + 追加），哨兵 200ms 档
+        // 全帧（约 2.3M 像素）每拍白付一截 CPU；平铺循环无逐像素边界检查，可被编译器
+        // 自动向量化。行为不变（含 RowPitch 行距兼容）。
+        for (row, dst_row) in rgba.chunks_exact_mut(row_bytes).enumerate() {
+            let src_row =
+                &src[row * mapped.RowPitch as usize..row * mapped.RowPitch as usize + row_bytes];
+            for (dst_px, src_px) in dst_row.chunks_exact_mut(4).zip(src_row.chunks_exact(4)) {
+                dst_px[0] = src_px[2]; // B→R
+                dst_px[1] = src_px[1]; // G 不动
+                dst_px[2] = src_px[0]; // R→B
+                dst_px[3] = src_px[3]; // A 不动
             }
         }
         ctx.Unmap(&staging, 0);
