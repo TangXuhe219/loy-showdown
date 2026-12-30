@@ -1379,7 +1379,8 @@ export default function SelfCombatPage() {
           };
           // ADR-590：有界剥削读数（enemy_model_summary additive 键；旧产物/关闭缺省无键；
           // 面板只在 gate_open 时渲染行，这里只要键存在就透传）。
-          const be = (em as Record<string, unknown>).bounded_exploit as
+          // additive 键在 wasm d.ts 的 EnemyModelSummaryView 上尚未声明，经 unknown 断言读取。
+          const be = (em as unknown as Record<string, unknown>).bounded_exploit as
             | AiAdvice['boundedExploit']
             | undefined;
           if (be) {
