@@ -147,6 +147,35 @@ export interface OverlayAdvice {
   enemyPredictions?: Array<{ actionId: string; name: string; probability: number }>;
   /** 博弈倾向拼接文本（"强攻型 40%（置信 低）"）。 */
   tendency: string;
+  /**
+   * ADR-590：对手倾向有界剥削块（`bounded_exploit/v1`；会话默认开，旧载荷缺省）。
+   * 三轴 = EnemyModel 5 风格后验的派生投影（激进=强攻+推队、保守=消耗+干扰、
+   * 换人习惯=轮转+换人占比）；gate=open 表示根层针对偏移已生效（λ>0）。
+   */
+  boundedExploit?: {
+    lambda: number;
+    budget: number;
+    confidence: number;
+    nSamples: number;
+    gateStatus: 'gate_open' | 'gate_closed';
+    gateReason: string;
+    aggressiveAxis: number;
+    conservativeAxis: number;
+    pivotAxis: number;
+    switchRate: number;
+    observedTurns: number;
+  };
+  /**
+   * ADR-584 P1 后段：均衡安全底展示块（`equity_floor/v1`；默认关，旧载荷缺省）。
+   * 纯展示、无决策权；gate=open 表示均衡底偏移读数生效（λ>0）。
+   */
+  equityFloor?: {
+    topClass: string;
+    lambda: number;
+    confidence: number;
+    gateStatus: 'gate_open' | 'gate_closed';
+    gateReason: string;
+  };
   /** 风险提示（= risk_alert，null → 空串）。 */
   risk: string;
   /** 决策标注（ADR-122 标注层，2026-10-15）= my_recommendation.annotations：
@@ -210,6 +239,10 @@ export function emptyAdvice(degraded = false): OverlayAdvice {
 
 function asString(v: unknown): string {
   return typeof v === 'string' ? v : '';
+}
+
+function asNumber(v: unknown): number {
+  return typeof v === 'number' && Number.isFinite(v) ? v : 0;
 }
 
 function asPercent(v: unknown): number {
@@ -407,6 +440,39 @@ export function mapSessionAdviceJson(raw: string | null | undefined): OverlayAdv
   if (td.primary_label || td.primary_probability != null) {
     const confLabel = asString(td.confidence_label) || '低';
     out.tendency = `${asString(td.primary_label)} ${asPercent(td.primary_probability)}%（置信 ${confLabel}）`;
+  }
+  // ADR-590：对手倾向有界剥削块（bounded_exploit/v1；结构化保留，UI 只在门控放行时提行）。
+  const be = (j.bounded_exploit ?? null) as Record<string, unknown> | null;
+  if (be && typeof be.schema === 'string' && be.schema === 'bounded_exploit/v1') {
+    const gate = be.gate as Record<string, unknown> | undefined;
+    const gateStatus = asString(gate?.status);
+    const bet = (be.tendency ?? {}) as Record<string, unknown>;
+    out.boundedExploit = {
+      lambda: asNumber(be.lambda),
+      budget: asNumber(be.budget),
+      confidence: asNumber(be.confidence),
+      nSamples: asNumber(be.n_samples),
+      gateStatus: gateStatus === 'gate_open' ? 'gate_open' : 'gate_closed',
+      gateReason: asString(gate?.reason),
+      aggressiveAxis: asNumber(bet.aggressive_axis),
+      conservativeAxis: asNumber(bet.conservative_axis),
+      pivotAxis: asNumber(bet.pivot_axis),
+      switchRate: asNumber(bet.switch_rate),
+      observedTurns: asNumber(bet.observed_turns),
+    };
+  }
+  // ADR-584 P1 后段：均衡安全底展示块（equity_floor/v1；结构化保留）。
+  const ef = (j.equity_floor ?? null) as Record<string, unknown> | null;
+  if (ef && typeof ef.schema === 'string' && ef.schema === 'equity_floor/v1') {
+    const gate = ef.gate as Record<string, unknown> | undefined;
+    const gateStatus = asString(gate?.status);
+    out.equityFloor = {
+      topClass: asString(ef.top_class),
+      lambda: asNumber(ef.lambda),
+      confidence: asNumber(ef.confidence),
+      gateStatus: gateStatus === 'gate_open' ? 'gate_open' : 'gate_closed',
+      gateReason: asString(gate?.reason),
+    };
   }
   out.risk = asString(j.risk_alert);
   // ADR-122 标注层：my_recommendation.annotations（Rust 直出中文事实提示）。

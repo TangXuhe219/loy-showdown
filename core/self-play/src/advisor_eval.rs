@@ -224,7 +224,7 @@ pub struct FrozenBundle {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ArmSpec {
     pub id: String,
-    /// `rule` | `mcts` | `belief` | `belief_policy` | `policy` | `script_prior`
+    /// `rule` | `mcts` | `mcts_exploit` | `belief` | `belief_policy` | `policy` | `script_prior`
     pub kind: String,
     /// mcts / belief / belief_policy / policy / script_prior：种子态总迭代预算
     #[serde(default)]
@@ -236,6 +236,11 @@ pub struct ArmSpec {
     /// 形态 `script_prior_<N>_w<W>` 可显式指定；非该臂省略字段保持旧报告字节兼容）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan_prior_weight: Option<f64>,
+    /// ADR-590：`mcts_exploit` 臂 exploitability 预算 ε（缺省 =
+    /// `DEFAULT_BOUNDED_EXPLOIT_BUDGET` / Stage 2 冻结 0.03；形态
+    /// `mcts_exploit_<N>[_b<B>]` 可显式指定；非该臂省略字段保持旧报告字节兼容）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exploit_budget: Option<f64>,
 }
 
 /// 解析 `script_prior_<N>[_w<W>]` 臂（S2 剧本先验评估臂）。
@@ -268,6 +273,41 @@ fn parse_script_prior_arm_token(token: &str, rest: &str) -> Result<ArmSpec> {
         iterations: Some(iters),
         belief_k: None,
         plan_prior_weight: weight,
+        exploit_budget: None,
+    })
+}
+
+/// 解析 `mcts_exploit_<N>[_b<B>]` 臂（ADR-590 根层有界剥削偏置评估臂）。
+fn parse_mcts_exploit_arm_token(token: &str, rest: &str) -> Result<ArmSpec> {
+    let mut parts = rest.split('_');
+    let iters: u32 = parts
+        .next()
+        .and_then(|s| s.parse().ok())
+        .with_context(|| format!("臂 `{token}` 的迭代数非法（期望 mcts_exploit_<N>[_b<B>]）"))?;
+    if iters == 0 {
+        bail!("臂 `{token}` 的迭代数必须 ≥1");
+    }
+    let mut budget = None;
+    if let Some(btok) = parts.next() {
+        let b: f64 = btok
+            .strip_prefix('b')
+            .and_then(|s| s.parse().ok())
+            .with_context(|| format!("臂 `{token}` 的预算非法（期望 _b<B>，如 _b0.03）"))?;
+        if !b.is_finite() || !(0.0..=1.0).contains(&b) {
+            bail!("臂 `{token}` 的预算必须在 [0, 1] 且有限");
+        }
+        budget = Some(b);
+    }
+    if parts.next().is_some() {
+        bail!("臂 `{token}` 有多余段（期望 mcts_exploit_<N>[_b<B>]）");
+    }
+    Ok(ArmSpec {
+        id: token.to_string(),
+        kind: "mcts_exploit".to_string(),
+        iterations: Some(iters),
+        belief_k: None,
+        plan_prior_weight: None,
+        exploit_budget: budget,
     })
 }
 
@@ -300,6 +340,7 @@ fn parse_belief_arm_token(token: &str, rest: &str, kind: &str) -> Result<ArmSpec
         iterations: Some(iters),
         belief_k: Some(k),
         plan_prior_weight: None,
+        exploit_budget: None,
     })
 }
 
@@ -318,7 +359,14 @@ impl ArmSpec {
                     iterations: None,
                     belief_k: None,
                     plan_prior_weight: None,
+                    exploit_budget: None,
                 });
+                continue;
+            }
+            if let Some(rest) = token.strip_prefix("mcts_exploit_") {
+                // 形态：mcts_exploit_<iters>[_b<B>]（ADR-590 根层有界剥削偏置臂；
+                // 计数派生自冻结集观察者公开观测历史；配对种子 = 同迭代 mcts_<iters>）
+                out.push(parse_mcts_exploit_arm_token(token, rest)?);
                 continue;
             }
             if let Some(rest) = token.strip_prefix("mcts_") {
@@ -334,6 +382,7 @@ impl ArmSpec {
                     iterations: Some(iters),
                     belief_k: None,
                     plan_prior_weight: None,
+                    exploit_budget: None,
                 });
                 continue;
             }
@@ -351,6 +400,7 @@ impl ArmSpec {
                     iterations: Some(iters),
                     belief_k: None,
                     plan_prior_weight: None,
+                    exploit_budget: None,
                 });
                 continue;
             }
@@ -369,7 +419,7 @@ impl ArmSpec {
                 out.push(parse_belief_arm_token(token, rest, "belief")?);
                 continue;
             }
-            bail!("未知基线臂 `{token}`（合法：rule / mcts_<N> / belief_<N>_k<K> / belief_policy_<N>_k<K> / policy_<N> / script_prior_<N>[_w<W>]，逗号分隔）");
+            bail!("未知基线臂 `{token}`（合法：rule / mcts_<N> / mcts_exploit_<N>[_b<B>] / belief_<N>_k<K> / belief_policy_<N>_k<K> / policy_<N> / script_prior_<N>[_w<W>]，逗号分隔）");
         }
         if out.is_empty() {
             bail!("基线臂列表为空");
@@ -503,6 +553,9 @@ pub struct ArmReportOut {
     /// S2 首片：script_prior 臂声明的根层剧本先验权重（非该臂省略，旧报告字节兼容）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan_prior_weight: Option<f64>,
+    /// ADR-590：mcts_exploit 臂声明的 exploitability 预算 ε（非该臂省略，旧报告字节兼容）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exploit_budget: Option<f64>,
     pub overall: ArmMetricOut,
     pub by_kind: BTreeMap<String, ArmMetricOut>,
 }
@@ -1791,6 +1844,7 @@ fn run_mcts_eval(
         None,
         None,
         None,
+        None,
         opponent_kind,
         root_min_visits,
         oracle_value,
@@ -1809,6 +1863,8 @@ fn run_mcts_eval_with_prior(
     rollout_policy: Option<Box<dyn battle_ai::rollout_policy::RolloutPolicy>>,
     // S2 首片：可选根层计划/剧本先验提示 + 配置（权重/启用/来源标记）。
     plan_prior: Option<(&PlanPriorHint, PlanPriorConfig)>,
+    // ADR-590：可选根层有界剥削偏置槽位（mcts_exploit 臂；None = 旧行为逐值不变）。
+    exploit_slots: Option<std::collections::HashMap<u16, f64>>,
     opponent_kind: OpponentSamplerKind,
     root_min_visits: u32,
     oracle_value: Option<&OracleValueCtx>,
@@ -1837,6 +1893,10 @@ fn run_mcts_eval_with_prior(
     }
     if let Some((_, cfg)) = plan_prior {
         agent = agent.with_plan_prior_config(cfg);
+    }
+    // ADR-590：根层有界剥削偏置槽位（只进根层 PUCT 选择公式，不写 Q/visits）。
+    if let Some(slots) = exploit_slots {
+        agent = agent.with_exploit_prior(slots);
     }
     agent.seeded_iteration_budget = iterations.max(1);
 
@@ -1975,6 +2035,7 @@ fn run_arm_mcts_policy(
         Some(prior),
         rollout_override,
         None,
+        None,
         opponent_kind,
         0,
         None,
@@ -2010,11 +2071,114 @@ fn run_arm_mcts_script_prior(
         None,
         None,
         plan_hint.map(|h| (h, cfg)),
+        None,
         opponent_kind,
         0,
         None,
     )?;
     Ok((out.chosen, out.chosen_q, out.legal_ids, out.actions))
+}
+
+/// ADR-590：`mcts_exploit` 臂（根层有界剥削偏置，只进根层 PUCT 选择公式）。
+///
+/// 读源 = 冻结集观察者 `EnemyModel` 的**公开观测历史**（ADR-487 观察者单源；
+/// `class_counts_from_history` 派生 5 类计数，不入隐藏真值）。与同迭代
+/// `mcts_<N>` 臂共用配对种子（单变量 = 根层剥削偏置一项）；门控关闭（观测不足 /
+/// 预算压死）⇒ 偏移全 0 ⇒ 行为与 `mcts_<N>` 逐值一致（显式计数，不静默）。
+#[allow(clippy::too_many_arguments)]
+fn run_arm_mcts_exploit(
+    state: &BattleState,
+    side: usize,
+    resume: Option<(BattleAction, BattleAction)>,
+    seed: u64,
+    iterations: u32,
+    rollout_turns: u32,
+    opponent_kind: OpponentSamplerKind,
+    counts: &[u32; battle_ai::bounded_exploit::EQUITY_CLASS_COUNT],
+    budget: f64,
+    stats: &ExploitEvalStats,
+) -> Result<(Option<String>, Option<f64>, Vec<String>, Vec<ActionValueOut>)> {
+    let opp_side = 1 - side;
+    let cfg = battle_ai::bounded_exploit::BoundedExploitSessionConfig {
+        budget,
+        min_samples: battle_ai::bounded_exploit::DEFAULT_BOUNDED_EXPLOIT_MIN_SAMPLES,
+        kappa: battle_ai::bounded_exploit::DEFAULT_BOUNDED_EXPLOIT_KAPPA,
+    };
+    let n_obs: u32 = counts.iter().sum();
+    let offsets = battle_ai::bounded_exploit::exploit_offsets_for_counts(
+        state,
+        side,
+        opp_side,
+        counts,
+        &cfg,
+    );
+    let slots = offsets.and_then(|offsets| {
+        let root_actions = LegalActionGenerator.generate_actions(state, side);
+        let slots = battle_ai::bounded_exploit::exploit_prior_slots(state, side, &root_actions, &offsets);
+        if slots.is_empty() {
+            None
+        } else {
+            Some(slots)
+        }
+    });
+    if n_obs < cfg.min_samples {
+        stats.bump_gate_closed_min_samples();
+    } else if slots.is_none() {
+        stats.bump_gate_closed_budget_or_degenerate();
+    } else {
+        stats.bump_gate_open();
+    }
+    let out = run_mcts_eval_with_prior(
+        state,
+        side,
+        resume,
+        seed,
+        iterations,
+        rollout_turns,
+        None,
+        None,
+        None,
+        slots,
+        opponent_kind,
+        0,
+        None,
+    )?;
+    Ok((out.chosen, out.chosen_q, out.legal_ids, out.actions))
+}
+
+/// ADR-590：`mcts_exploit` 臂门控诊断计数（跨决策累计；与 `ScriptPriorStats` 同型，
+/// 报告 notes 显式输出，不静默）。
+#[derive(Default)]
+struct ExploitEvalStats {
+    gate_open: std::sync::atomic::AtomicUsize,
+    gate_closed_min_samples: std::sync::atomic::AtomicUsize,
+    gate_closed_budget_or_degenerate: std::sync::atomic::AtomicUsize,
+}
+
+impl ExploitEvalStats {
+    fn bump_gate_open(&self) {
+        self.gate_open
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+    fn bump_gate_closed_min_samples(&self) {
+        self.gate_closed_min_samples
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+    fn bump_gate_closed_budget_or_degenerate(&self) {
+        self.gate_closed_budget_or_degenerate
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+    fn gate_open(&self) -> usize {
+        self.gate_open.load(std::sync::atomic::Ordering::Relaxed)
+    }
+    fn gate_closed_min_samples(&self) -> usize {
+        self.gate_closed_min_samples
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+    fn gate_closed_budget_or_degenerate(&self) -> usize {
+        self.gate_closed_budget_or_degenerate
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
 }
 
 fn run_arm_rule(
@@ -2134,6 +2298,7 @@ fn evaluate_decision(
     policy_ctx: Option<&PolicyEvalCtx>,
     script_ctx: Option<&ScriptPriorCtx>,
     script_stats: Option<&ScriptPriorStats>,
+    exploit_stats: Option<&ExploitEvalStats>,
     opponent_kind: OpponentSamplerKind,
     oracle_replicates: u32,
     oracle_seed_salt: u32,
@@ -2303,6 +2468,35 @@ fn evaluate_decision(
                     opponent_kind,
                     hint.as_ref(),
                     weight,
+                )?
+            }
+            "mcts_exploit" => {
+                // ADR-590：根层有界剥削偏置（读源 = 冻结集观察者公开观测历史派生类
+                // 计数；配对种子 = 同迭代 mcts_<N>；门控关闭 ⇒ 无偏置并显式计数）。
+                let stats = exploit_stats.ok_or_else(|| {
+                    anyhow!("arm {} 为 mcts_exploit 臂但评估缺少 ExploitEvalStats（内部错误）", arm.id)
+                })?;
+                let iters = arm.iterations.unwrap_or(100).max(1);
+                let budget = arm
+                    .exploit_budget
+                    .unwrap_or(battle_ai::bounded_exploit::DEFAULT_BOUNDED_EXPLOIT_BUDGET);
+                // 计数派生单点：观察者 EnemyModel 公开观测历史（side 观察者的敌方动作）。
+                let counts =
+                    battle_ai::bounded_exploit::class_counts_from_history(&sel.enemy_model);
+                // 配对种子：与同迭代 `mcts_<iters>` 臂共用同一条初始随机流（只差根层偏置）。
+                let paired_key = format!("mcts_{iters}-{}", d.id);
+                let decision_seed = derive_seed("arm", base_seed, &paired_key);
+                run_arm_mcts_exploit(
+                    &sel.state,
+                    d.side,
+                    sel.resume_actions.clone(),
+                    decision_seed,
+                    iters,
+                    rollout_turns,
+                    opponent_kind,
+                    &counts,
+                    budget,
+                    stats,
                 )?
             }
             other => bail!("未知 arm kind: {other}"),
@@ -2496,6 +2690,7 @@ pub fn evaluate_frozen_with_script_prior(
         bail!("包含 script_prior 臂但缺少 ScriptPriorCtx（剧本先验上下文）");
     }
     let script_stats = ScriptPriorStats::default();
+    let exploit_stats = ExploitEvalStats::default();
     let states = collect_selected_states(bundle)?;
     let threads = if threads == 0 {
         std::thread::available_parallelism()
@@ -2519,6 +2714,7 @@ pub fn evaluate_frozen_with_script_prior(
                 policy_ctx,
                 script_ctx,
                 Some(&script_stats),
+                Some(&exploit_stats),
                 opponent_kind,
                 oracle_replicates,
                 oracle_seed_salt,
@@ -2534,6 +2730,7 @@ pub fn evaluate_frozen_with_script_prior(
         let (tx, rx) = mpsc::channel::<(usize, Result<DecisionEval>)>();
         std::thread::scope(|scope| {
             let script_stats_ref = &script_stats;
+            let exploit_stats_ref = &exploit_stats;
             for _ in 0..threads {
                 let tx = tx.clone();
                 let next = &next;
@@ -2553,6 +2750,7 @@ pub fn evaluate_frozen_with_script_prior(
                         policy_ctx,
                         script_ctx,
                         Some(script_stats_ref),
+                        Some(exploit_stats_ref),
                         opponent_kind,
                         oracle_replicates,
                         oracle_seed_salt,
@@ -2602,6 +2800,7 @@ pub fn evaluate_frozen_with_script_prior(
             iterations: arm.iterations,
             belief_k: arm.belief_k,
             plan_prior_weight: arm.plan_prior_weight,
+            exploit_budget: arm.exploit_budget,
             overall,
             by_kind,
         });
@@ -2728,6 +2927,29 @@ pub fn evaluate_frozen_with_script_prior(
                 script_stats.fallback_no_match()
             ));
         }
+    }
+    if arms.iter().any(|a| a.kind == "mcts_exploit") {
+        let budgets: Vec<String> = arms
+            .iter()
+            .filter(|a| a.kind == "mcts_exploit")
+            .map(|a| {
+                format!(
+                    "{}={}",
+                    a.id,
+                    a.exploit_budget
+                        .unwrap_or(battle_ai::bounded_exploit::DEFAULT_BOUNDED_EXPLOIT_BUDGET)
+                )
+            })
+            .collect();
+        notes.push(format!(
+            "mcts_exploit 臂口径：根层有界剥削偏置（读源=冻结集观察者 EnemyModel 公开观测历史派生 5 类计数，charge 类显式为 0 不虚构；预算刹车 exploitability≤ε + 置信门控 min_samples={}，κ={}；偏移只进根层 PUCT 选择公式，不写 Q/visits，配对种子=同迭代 mcts_<N>）；budget=[{}]；gate_open={} gate_closed_min_samples={} gate_closed_budget_or_degenerate={}（RM-AI-030 实践优先：本评测为基线采集与归因，非预登记闸）",
+            battle_ai::bounded_exploit::DEFAULT_BOUNDED_EXPLOIT_MIN_SAMPLES,
+            battle_ai::bounded_exploit::DEFAULT_BOUNDED_EXPLOIT_KAPPA,
+            budgets.join(","),
+            exploit_stats.gate_open(),
+            exploit_stats.gate_closed_min_samples(),
+            exploit_stats.gate_closed_budget_or_degenerate(),
+        ));
     }
 
     let oracle_config = OracleConfig {

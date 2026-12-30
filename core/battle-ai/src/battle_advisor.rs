@@ -58,6 +58,7 @@ use crate::advisor_presentation::{
 use crate::advisor_search::{
     AdvisorBeliefProgress, AdvisorBeliefSetup, AdvisorProgress, AdvisorSearchJob, AdvisorSide,
 };
+use crate::bounded_exploit::{exploit_prior_slots, BoundedExploitCtx, BoundedExploitOut};
 use crate::enemy_model::{EnemyModel, TendencySummary};
 use crate::equity_floor::{EquityFloorCtx, EquityFloorOut};
 use crate::mcts_agent::{ActionStats, MctsAgent};
@@ -346,6 +347,11 @@ pub struct BattleAdviceOut {
     /// **展示数据、无决策权**：不参与建议排序 / 搜索 / 推荐输出（见 `equity_floor` 模块）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub equity_floor: Option<EquityFloorOut>,
+    /// ADR-590：对手倾向有界剥削块（additive；会话默认开，关闭时省略键）。
+    /// 含倾向三轴投影（识别单源 = EnemyModel）+ 门控/预算读数 + 类偏移；
+    /// 偏移经根层选择通道生效（`MctsAgent::with_exploit_prior`），门控关闭时偏移全 0。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bounded_exploit: Option<BoundedExploitOut>,
 }
 
 /// E4（ADR-206 D4 · B5 前置）：敌方单个动作的**我方视角**价值。
@@ -406,6 +412,11 @@ pub struct BattleAdvisor<'a> {
     /// ADR-584 P1 后段切片：均衡安全底展示块上下文（`None` = 关闭，缺省；启用时限
     /// 跨回合观测累积并随当前状态重算；只输出展示数据，无决策权）。
     equity_floor_ctx: Option<EquityFloorCtx>,
+    /// ADR-590：对手倾向有界剥削上下文（`None` = 关闭；**会话默认开**——wasm 会话
+    /// 建立即 `Some(默认配置)`，用户 2026-12-30 拍板；回滚经 setter 置 `None`）。
+    /// 每决策点从当前状态 + 累积观测解类偏移：门控开 ⇒ 注入我方建议树根层选择
+    /// 通道（预算刹车 + 置信门控双保险）；门控关 ⇒ 无槽位，行为逐值不变。
+    bounded_exploit_ctx: Option<BoundedExploitCtx>,
 }
 
 impl<'a> BattleAdvisor<'a> {
@@ -428,6 +439,9 @@ impl<'a> BattleAdvisor<'a> {
             leaf_evaluator: None,
             plan_prior_config: crate::mcts_agent::PlanPriorConfig::default(),
             equity_floor_ctx: None,
+            // 引擎级缺省 = 关闭（行为逐值不变）；「默认开」由 wasm 会话建立时显式
+            // `Some(默认配置)` 传入（FFI/评测路径不静默改行为，L1-019）。
+            bounded_exploit_ctx: None,
         }
     }
 
@@ -446,6 +460,15 @@ impl<'a> BattleAdvisor<'a> {
     /// 不改变建议排序 / 搜索 / 推荐（模块红线）。
     pub fn with_equity_floor(mut self, ctx: Option<EquityFloorCtx>) -> Self {
         self.equity_floor_ctx = ctx;
+        self
+    }
+
+    /// ADR-590：挂载对手倾向有界剥削上下文（`None` = 关闭；会话默认开由调用方传入
+    /// `Some`）。挂载后：①每个决策点开作业时把解出的类偏移写入**我方建议树**根层
+    /// 选择通道（敌方预测树不偏置）；②装配输出 `bounded_exploit` 契约块。
+    /// 门控关闭时偏移全 0 ⇒ 无槽位 ⇒ 建议行为与无剥削逐值一致。
+    pub fn with_bounded_exploit(mut self, ctx: Option<BoundedExploitCtx>) -> Self {
+        self.bounded_exploit_ctx = ctx;
         self
     }
 
@@ -554,6 +577,27 @@ impl<'a> BattleAdvisor<'a> {
     ) -> AdvisorSearchJob {
         // 我方建议机体：纯估值（关前置启发式）+ 叶评估器（无网 = 随机 rollout，旧行为）。
         let my_agent = self.build_search_machine(true);
+        // ADR-590：有界剥削根层偏置——只注入我方建议机体（敌方预测树不偏置）。
+        // 门控关闭（样本不足/预算压死）⇒ 偏移全 0 ⇒ 槽位空 map ⇒ 行为逐值不变。
+        let my_agent = match self
+            .bounded_exploit_ctx
+            .as_ref()
+            .and_then(|ctx| ctx.exploit_offsets(state, self.my_side, self.enemy_side))
+        {
+            Some(offsets) if offsets.iter().any(|o| o.abs() > 1e-9) => {
+                // 根层合法动作与 open_tree 的展开口径同源（LegalActionGenerator 单点）。
+                let root_actions =
+                    battle_core::engine::legal_action_generator::LegalActionGenerator
+                        .generate_actions(state, self.my_side);
+                let slots = exploit_prior_slots(state, self.my_side, &root_actions, &offsets);
+                if slots.is_empty() {
+                    my_agent
+                } else {
+                    my_agent.with_exploit_prior(slots)
+                }
+            }
+            _ => my_agent,
+        };
         // 敌方预测机体：rollout 策略与旧实现一致（None）。P1 只做结构重构，不改搜索策略；
         // 「军师搜索统一机体」（ADR-460 D2.5）随 P2 零预算上线时切换。
         let enemy_agent = self.build_search_machine(false);
@@ -605,6 +649,11 @@ impl<'a> BattleAdvisor<'a> {
             .equity_floor_ctx
             .as_ref()
             .and_then(|ctx| ctx.evaluate(state, self.my_side, self.enemy_side));
+        // ADR-590 对手倾向有界剥削块：会话默认开 ⇒ 输出契约块（倾向投影 + 门控/预算
+        // 读数 + 类偏移）；关闭 ⇒ None（省略键）。决策偏置已在开作业时注入（此处纯读）。
+        let bounded_exploit = self.bounded_exploit_ctx.as_ref().and_then(|ctx| {
+            ctx.evaluate(state, self.my_side, self.enemy_side, self.enemy_model)
+        });
 
         BattleAdviceOut {
             turn: state.turn,
@@ -615,6 +664,7 @@ impl<'a> BattleAdvisor<'a> {
             tendency,
             belief: progress.belief.clone(),
             equity_floor,
+            bounded_exploit,
         }
     }
 

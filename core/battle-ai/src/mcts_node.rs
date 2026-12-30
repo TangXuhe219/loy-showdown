@@ -138,13 +138,16 @@ impl MctsNode {
     /// - w = 先验权重（CLI `--policy-prior-weight`；对应 AlphaZero c_puct）
     /// - 未访问节点返回 INFINITY 确保优先探索（与 UCB1 同语义）
     pub fn puct_value(&self, parent_visits: u32, prior_p: f64, prior_weight: f64) -> f64 {
-        self.puct_value_with_plan(parent_visits, prior_p, prior_weight, 0.0, 0.0)
+        self.puct_value_with_plan(parent_visits, prior_p, prior_weight, 0.0, 0.0, 0.0, 0.0)
     }
 
-    /// PUCT + 计划先验偏置（RM-LINEUP-007 B）：`Q + (w_policy·p_a + w_plan·b_a)·√N/(1+n)`。
+    /// PUCT + 计划先验偏置（RM-LINEUP-007 B）+ 有界剥削偏置（ADR-590）：
+    /// `Q + (w_policy·p_a + w_plan·b_a + w_exploit·x_a)·√N/(1+n)`。
     ///
-    /// `b_a` = 当前计划步动作槽位指示（`0` / `1`）；与 `p_a` 一样**只进根层选择公式**，
-    /// 不写 visits / total_reward（先验不伪造证据；ADR-511 S0 的 Q 账口径保持）。
+    /// `b_a` = 当前计划步动作槽位指示（`0` / `1`）；`x_a` = 有界剥削类偏移
+    /// （`λ·(μ(λ)_c − μ_eq_c)`，正 = 加注、负 = 减注，可符号）。两者与 `p_a` 一样
+    /// **只进根层选择公式**，不写 visits / total_reward（先验不伪造证据；ADR-511 S0
+    /// 的 Q 账口径保持）。
     pub fn puct_value_with_plan(
         &self,
         parent_visits: u32,
@@ -152,12 +155,14 @@ impl MctsNode {
         prior_weight: f64,
         plan_bonus: f64,
         plan_weight: f64,
+        exploit_bonus: f64,
+        exploit_weight: f64,
     ) -> f64 {
         if self.visits == 0 {
             return f64::INFINITY;
         }
         let exploit = self.avg_reward();
-        let explore = (prior_weight * prior_p + plan_weight * plan_bonus)
+        let explore = (prior_weight * prior_p + plan_weight * plan_bonus + exploit_weight * exploit_bonus)
             * (parent_visits as f64).sqrt()
             / (1.0 + self.visits as f64);
         exploit + explore
@@ -173,12 +178,14 @@ impl MctsNode {
         prior: &HashMap<u16, f64>,
         prior_weight: f64,
     ) -> usize {
-        self.select_best_child_puct_with_plan(arena, Some(prior), prior_weight, None, 0.0)
+        self.select_best_child_puct_with_plan(arena, Some(prior), prior_weight, None, 0.0, None, 0.0)
     }
 
-    /// 根层 PUCT + 可选计划先验偏置选择（两个先验通道都只进选择公式，不写 Q 账）。
+    /// 根层 PUCT + 可选计划先验偏置 + 可选有界剥削偏置选择（三个先验通道都只进选择
+    /// 公式，不写 Q 账）。
     ///
-    /// [prior] / [plan_prior]：槽位 → 概率/指示；`None` = 该通道不参与（0 贡献）。
+    /// [prior] / [plan_prior] / [exploit_prior]：槽位 → 概率/指示/类偏移；
+    /// `None` = 该通道不参与（0 贡献）。
     pub fn select_best_child_puct_with_plan(
         &self,
         arena: &[MctsNode],
@@ -186,6 +193,8 @@ impl MctsNode {
         prior_weight: f64,
         plan_prior: Option<&HashMap<u16, f64>>,
         plan_weight: f64,
+        exploit_prior: Option<&HashMap<u16, f64>>,
+        exploit_weight: f64,
     ) -> usize {
         let mut best_idx = self.children_indices[0];
         let mut best_value = f64::NEG_INFINITY;
@@ -201,8 +210,18 @@ impl MctsNode {
             let plan_bonus = slot
                 .and_then(|s| plan_prior.and_then(|map| map.get(&s)).copied())
                 .unwrap_or(0.0);
-            let value =
-                child.puct_value_with_plan(self.visits, prior_p, prior_weight, plan_bonus, plan_weight);
+            let exploit_bonus = slot
+                .and_then(|s| exploit_prior.and_then(|map| map.get(&s)).copied())
+                .unwrap_or(0.0);
+            let value = child.puct_value_with_plan(
+                self.visits,
+                prior_p,
+                prior_weight,
+                plan_bonus,
+                plan_weight,
+                exploit_bonus,
+                exploit_weight,
+            );
             if value > best_value {
                 best_value = value;
                 best_idx = child_idx;
@@ -610,7 +629,7 @@ mod tests {
         child.visits = 5;
         child.total_reward = 3.0;
         let base = child.puct_value(10, 0.0, 0.0);
-        let with_plan = child.puct_value_with_plan(10, 0.0, 0.0, 1.0, 0.2);
+        let with_plan = child.puct_value_with_plan(10, 0.0, 0.0, 1.0, 0.2, 0.0, 0.0);
         assert!((base - 0.6).abs() < 1e-12);
         let expected = 0.2 * (10.0f64).sqrt() / 6.0;
         assert!((with_plan - (base + expected)).abs() < 1e-12);
@@ -655,14 +674,14 @@ mod tests {
         }
         // 无偏置：同值保持首个子节点
         assert_eq!(
-            arena[0].select_best_child_puct_with_plan(&arena, None, 0.0, None, 0.2),
+            arena[0].select_best_child_puct_with_plan(&arena, None, 0.0, None, 0.2, None, 0.0),
             1
         );
         // 计划步偏置命中技能 1（slot = 1×6 = 6）⇒ 选第二个
         let mut plan = HashMap::new();
         plan.insert(6u16, 1.0);
         assert_eq!(
-            arena[0].select_best_child_puct_with_plan(&arena, None, 0.0, Some(&plan), 0.2),
+            arena[0].select_best_child_puct_with_plan(&arena, None, 0.0, Some(&plan), 0.2, None, 0.0),
             2
         );
     }

@@ -48,6 +48,27 @@ export interface AiAdvice {
   enemyPrediction?: EnemyPredictionSection | null;
   /** 博弈倾向（真实：本局敌方实际动作贝叶斯后验；尚未观测到敌方动作时为 null） */
   enemyTendency?: EnemyTendencySection | null;
+  /**
+   * ADR-590：对手倾向有界剥削读数（`bounded_exploit/v1`；enemy_model_summary additive
+   * 键，会话默认开；旧产物/关闭时缺省）。三轴 = EnemyModel 5 风格后验派生投影；
+   * gate=open 表示根层针对偏移已生效（λ>0，预算刹车 exploitability≤ε + 置信门控双保险）。
+   */
+  boundedExploit?: BoundedExploitSection | null;
+}
+
+/** 对手倾向有界剥削读数（三轴聚合 + 门控/预算读数；识别单源 = EnemyModel 后验）。 */
+export interface BoundedExploitSection {
+  lambda: number;
+  budget: number;
+  confidence: number;
+  nSamples: number;
+  gateStatus: 'gate_open' | 'gate_closed';
+  gateReason: string;
+  aggressiveAxis: number;
+  conservativeAxis: number;
+  pivotAxis: number;
+  switchRate: number;
+  observedTurns: number;
 }
 
 /** 敌方预测单条（威胁等级对齐 Flutter _assessThreat：克制>=2 高 / >1 中 / 换人 中 / 其他 低）。 */
@@ -361,6 +382,19 @@ export function AiAdvicePanel({
                 <div style={{ fontSize: 12, color: colors.textSecondary, lineHeight: 1.6 }}>
                   {advice.enemyTendency.suggestion}
                 </div>
+                {/* ADR-590：有界剥削读数——只在门控放行（偏移生效）时占一行；观测不足
+                    /预算压死时不占版面（契约块数据在 JSON 供对账，避免常态噪音）。 */}
+                {advice.boundedExploit?.gateStatus === 'gate_open' && (
+                  <div style={{ fontSize: 11, color: colors.textTertiary, lineHeight: 1.5 }}>
+                    {t('ai_advice_bounded_exploit_active', {
+                      aggressive: Math.round(advice.boundedExploit.aggressiveAxis * 100),
+                      conservative: Math.round(advice.boundedExploit.conservativeAxis * 100),
+                      pivot: Math.round(advice.boundedExploit.pivotAxis * 100),
+                      lambda: Math.round(advice.boundedExploit.lambda * 100),
+                      budget: Math.round(advice.boundedExploit.budget * 100),
+                    })}
+                  </div>
+                )}
               </div>
             )}
           </SectionCard>

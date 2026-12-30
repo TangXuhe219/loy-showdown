@@ -145,8 +145,10 @@ impl EquityFloorConfig {
 }
 
 /// 重复观测去重键（同回合同侧同动作只计一次——宿主重复回调幂等）。
+///
+/// pub(crate)：`bounded_exploit` 上下文共用同一观测累积单点（L1-016，不复制观测逻辑）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-struct ObservationKey {
+pub(crate) struct ObservationKey {
     turn: i32,
     side: u8,
     kind: u8,
@@ -154,7 +156,38 @@ struct ObservationKey {
 }
 
 /// 观测去重表上限（防跨长局无限膨胀；超出丢最旧）。
-const MAX_OBSERVATION_KEYS: usize = 256;
+pub(crate) const MAX_OBSERVATION_KEYS: usize = 256;
+
+/// 观测累积单点（equity_floor / bounded_exploit 两个上下文共用）：按动作发生时的
+/// 状态归类 → 去重键查重 → 类计数 +1。返回 `true` = 本次计数生效。
+pub(crate) fn observe_class_counts(
+    state: &BattleState,
+    opp_side: usize,
+    action: &BattleAction,
+    counts: &mut [u32; EQUITY_CLASS_COUNT],
+    observed_keys: &mut Vec<ObservationKey>,
+) -> bool {
+    if opp_side >= state.sides.len() || state.winner.is_some() {
+        return false;
+    }
+    let cls = equity_class_of(state, opp_side, action);
+    let (kind, index) = crate::payoff_matrix::action_key(action);
+    let key = ObservationKey {
+        turn: state.turn,
+        side: opp_side.min(255) as u8,
+        kind,
+        index: index as u32,
+    };
+    if observed_keys.iter().any(|k| *k == key) {
+        return false;
+    }
+    if observed_keys.len() >= MAX_OBSERVATION_KEYS {
+        observed_keys.remove(0);
+    }
+    observed_keys.push(key);
+    counts[cls] = counts[cls].saturating_add(1);
+    true
+}
 
 /// 跨回合观测累积上下文（会话级；`None` = 关闭）。
 ///
@@ -220,26 +253,13 @@ impl EquityFloorCtx {
     ///
     /// 返回 `true` = 本次计数生效；`false` = 重复事件 / 非法侧 / 死状态（未计数）。
     pub fn observe(&mut self, state: &BattleState, opp_side: usize, action: &BattleAction) -> bool {
-        if opp_side >= state.sides.len() || state.winner.is_some() {
-            return false;
-        }
-        let cls = equity_class_of(state, opp_side, action);
-        let (kind, index) = crate::payoff_matrix::action_key(action);
-        let key = ObservationKey {
-            turn: state.turn,
-            side: opp_side.min(255) as u8,
-            kind,
-            index: index as u32,
-        };
-        if self.observed_keys.iter().any(|k| *k == key) {
-            return false;
-        }
-        if self.observed_keys.len() >= MAX_OBSERVATION_KEYS {
-            self.observed_keys.remove(0);
-        }
-        self.observed_keys.push(key);
-        self.counts[cls] = self.counts[cls].saturating_add(1);
-        true
+        observe_class_counts(
+            state,
+            opp_side,
+            action,
+            &mut self.counts,
+            &mut self.observed_keys,
+        )
     }
 
     /// 从当前状态 + 累积观测重算展示块（决策点调用；纯函数语义、同输入同输出）。
@@ -257,7 +277,8 @@ impl EquityFloorCtx {
 ///
 /// 复用 `multi_turn_solver::engine_action_class` 单点（L1-016）；其「其他」类（仅共鸣 /
 /// 等待 / 未知技能）并入状态类，不新增第六类。
-fn equity_class_of(state: &BattleState, side: usize, action: &BattleAction) -> usize {
+/// pub(crate)：`bounded_exploit` 决策接线共用同一类抽象（不复制归类逻辑）。
+pub(crate) fn equity_class_of(state: &BattleState, side: usize, action: &BattleAction) -> usize {
     match engine_action_class(state, side, action) {
         0 => 0,
         1 => 1,
@@ -269,7 +290,8 @@ fn equity_class_of(state: &BattleState, side: usize, action: &BattleAction) -> u
 }
 
 /// 按类取确定性代表动作（每类取合法动作列表中首个；类序固定 0..5）。
-fn representative_actions(
+/// pub(crate)：`bounded_exploit` 决策接线共用同一代表动作口径。
+pub(crate) fn representative_actions(
     state: &BattleState,
     side: usize,
     legal: &[BattleAction],
@@ -287,7 +309,8 @@ fn representative_actions(
 }
 
 /// 单格估值：推进一回合后静态叶值（终局直接 1/0；否则既有 `static_state_value`）。
-fn cell_value(
+/// pub(crate)：`bounded_exploit` 决策接线共用同一格估值口径。
+pub(crate) fn cell_value(
     state: &BattleState,
     my_side: usize,
     my_action: &BattleAction,

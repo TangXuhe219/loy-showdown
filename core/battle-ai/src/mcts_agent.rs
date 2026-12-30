@@ -71,6 +71,12 @@ impl ActionStats {
 /// 权重是产品软偏置常量（非实验调参）；与 `PolicyPrior` 的 `prior_weight` 不同通道。
 pub const ROOT_PLAN_PRIOR_WEIGHT: f64 = 0.2;
 
+/// 根层有界剥削偏置权重（ADR-590）：偏置值本身就是有界的类偏移
+/// `λ·(μ(λ)_c − μ_eq_c)`（|x| ≤ λ ≤ 1，λ 已被预算刹车 + 置信门控封顶），
+/// 故权重取 1.0——强度随证据与预算自然缩放，不再另设调参常量。
+/// 只进根层选择公式；不写 Q 账；敌方树不偏置（与 plan_prior 同纪律）。
+pub const ROOT_EXPLOIT_PRIOR_WEIGHT: f64 = 1.0;
+
 /// 根层计划先验来源标记（S2 剧本先验首片 · 实践指标分流用）。
 ///
 /// 只作诊断/分流标记，不改变先验语义（两个来源共用同一根层 PUCT 通道）：
@@ -169,6 +175,11 @@ pub struct SearchTree {
     root_plan_prior_weight: f64,
     /// 本次根层计划先验来源标记（`None` = 未施加）。
     root_plan_prior_source: Option<PlanPriorSource>,
+    /// 根层有界剥削偏置（ADR-590）：槽位 → 类偏移（可符号）。与计划先验一样只进
+    /// 根层选择公式，不写 visits / total_reward。`None` = 无偏置（历史行为逐值一致）。
+    root_exploit_prior: Option<HashMap<u16, f64>>,
+    /// 本次根层有界剥削偏置生效权重（缺省 `ROOT_EXPLOIT_PRIOR_WEIGHT`；只读诊断用）。
+    root_exploit_prior_weight: f64,
 }
 
 impl SearchTree {
@@ -188,6 +199,8 @@ impl SearchTree {
             root_plan_prior: None,
             root_plan_prior_weight: ROOT_PLAN_PRIOR_WEIGHT,
             root_plan_prior_source: None,
+            root_exploit_prior: None,
+            root_exploit_prior_weight: ROOT_EXPLOIT_PRIOR_WEIGHT,
         }
     }
 
@@ -439,6 +452,10 @@ pub struct MctsAgent {
     /// 根层计划先验配置（S2 首片：权重/开关/来源标记可配）。
     /// 缺省 = 权重 0.2 + 启用 + 来源 Plan ⇒ 历史行为逐值不变。
     pub plan_prior_config: PlanPriorConfig,
+    /// 根层有界剥削偏置槽位（ADR-590：决策点级，由 `BattleAdvisor` 从
+    /// `BoundedExploitCtx` 解出后经 [`Self::with_exploit_prior`] 写入；`None` = 无偏置，
+    /// 历史行为逐值不变）。只进我方建议树根层选择公式，不写 visits/Q、敌方树不偏置。
+    pub exploit_prior_slots: Option<HashMap<u16, f64>>,
 }
 
 impl MctsAgent {
@@ -473,6 +490,7 @@ impl MctsAgent {
             trait_blind_rollouts: false,
             root_min_visits: 0,
             plan_prior_config: PlanPriorConfig::default(),
+            exploit_prior_slots: None,
         }
     }
 
@@ -503,6 +521,18 @@ impl MctsAgent {
     pub fn with_plan_prior_config(mut self, config: PlanPriorConfig) -> Self {
         self.plan_prior_config = config;
         self
+    }
+
+    /// 根层有界剥削偏置槽位（ADR-590）：槽位 → 类偏移（可符号）。
+    /// 缺省（不调用）= `None` 无偏置；空 map 等价无偏置（打开树时不写槽位）。
+    pub fn with_exploit_prior(mut self, slots: HashMap<u16, f64>) -> Self {
+        self.exploit_prior_slots = Some(slots);
+        self
+    }
+
+    /// 根层有界剥削偏置槽位只读视图（诊断/单测用）。
+    pub fn exploit_prior_hint(&self) -> Option<&HashMap<u16, f64>> {
+        self.exploit_prior_slots.as_ref()
     }
 
     /// 确定性搜索模式（审计 P1-确定性）：同 seed + 同状态 ⇒ 同决策。
@@ -729,7 +759,7 @@ impl MctsAgent {
         } {
             // 1. Selection
             let selected_idx =
-                self.select(root_idx, &arena, &mut rng, root_policy_prior.as_ref(), None, ROOT_PLAN_PRIOR_WEIGHT);
+                self.select(root_idx, &arena, &mut rng, root_policy_prior.as_ref(), None, ROOT_PLAN_PRIOR_WEIGHT, None, ROOT_EXPLOIT_PRIOR_WEIGHT);
             // 2. Expansion
             let expanded_idx =
                 self.expand_with_root_prior(selected_idx, &mut arena, &mut rng, root_policy_prior.as_ref());
@@ -780,7 +810,7 @@ impl MctsAgent {
         self.last_simulation_count.set(0);
 
         loop {
-            let selected_idx = self.select(root_idx, &arena, &mut rng, None, None, ROOT_PLAN_PRIOR_WEIGHT);
+            let selected_idx = self.select(root_idx, &arena, &mut rng, None, None, ROOT_PLAN_PRIOR_WEIGHT, None, ROOT_EXPLOIT_PRIOR_WEIGHT);
             let expanded_idx = self.expand(selected_idx, &mut arena, &mut rng);
             let reward = self.simulate(expanded_idx, &arena, &mut rng);
             self.backpropagate(expanded_idx, reward, &mut arena);
@@ -963,6 +993,12 @@ impl MctsAgent {
                 tree.root_plan_prior_source = Some(self.plan_prior_config.source);
             }
         }
+        // ADR-590 根层有界剥削偏置：机体持槽位，打开时写入（一次性路径同口径）。
+        if let Some(slots) = self.exploit_prior_slots.as_ref() {
+            if !slots.is_empty() {
+                tree.root_exploit_prior = Some(slots.clone());
+            }
+        }
         self.last_simulation_count.set(0);
 
         // 根层全量展开（2026-11-06）：先铺满根层再加深。旧口径直接进 `expand`
@@ -1040,6 +1076,12 @@ impl MctsAgent {
                 }
             }
         }
+        // ADR-590 根层有界剥削偏置：机体持槽位（决策点级，advisor 注入），打开时写入。
+        if let Some(slots) = self.exploit_prior_slots.as_ref() {
+            if !slots.is_empty() {
+                tree.root_exploit_prior = Some(slots.clone());
+            }
+        }
         Some(tree)
     }
 
@@ -1113,6 +1155,7 @@ impl MctsAgent {
     pub fn iterate_tree(&self, tree: &mut SearchTree) {
         let prior = tree.root_policy_prior.clone();
         let plan_prior = tree.root_plan_prior.clone();
+        let exploit_prior = tree.root_exploit_prior.clone();
         let selected_idx = self.select(
             0,
             &tree.arena,
@@ -1120,6 +1163,8 @@ impl MctsAgent {
             prior.as_ref(),
             plan_prior.as_ref(),
             tree.root_plan_prior_weight,
+            exploit_prior.as_ref(),
+            tree.root_exploit_prior_weight,
         );
         let expanded_idx = self.expand(selected_idx, &mut tree.arena, &mut tree.rng);
         let reward = self.simulate(expanded_idx, &tree.arena, &mut tree.rng);
@@ -1148,6 +1193,7 @@ impl MctsAgent {
         };
         let prior = tree.root_policy_prior.clone();
         let plan_prior = tree.root_plan_prior.clone();
+        let exploit_prior = tree.root_exploit_prior.clone();
         let selected_idx = match forced_root_child {
             Some(ci) => self.select_from(
                 ci,
@@ -1156,6 +1202,8 @@ impl MctsAgent {
                 prior.as_ref(),
                 plan_prior.as_ref(),
                 tree.root_plan_prior_weight,
+                exploit_prior.as_ref(),
+                tree.root_exploit_prior_weight,
             ),
             None => self.select(
                 0,
@@ -1164,6 +1212,8 @@ impl MctsAgent {
                 prior.as_ref(),
                 plan_prior.as_ref(),
                 tree.root_plan_prior_weight,
+                exploit_prior.as_ref(),
+                tree.root_exploit_prior_weight,
             ),
         };
         let expanded_idx = self.expand(selected_idx, &mut tree.arena, &mut tree.rng);
@@ -1240,8 +1290,19 @@ impl MctsAgent {
         root_prior: Option<&HashMap<u16, f64>>,
         plan_prior: Option<&HashMap<u16, f64>>,
         plan_prior_weight: f64,
+        exploit_prior: Option<&HashMap<u16, f64>>,
+        exploit_prior_weight: f64,
     ) -> usize {
-        self.select_from(root_idx, arena, rng, root_prior, plan_prior, plan_prior_weight)
+        self.select_from(
+            root_idx,
+            arena,
+            rng,
+            root_prior,
+            plan_prior,
+            plan_prior_weight,
+            exploit_prior,
+            exploit_prior_weight,
+        )
     }
 
     /// 从指定节点（根或某根层子节点）开始按正常 UCB 向下选择；供
@@ -1258,6 +1319,8 @@ impl MctsAgent {
         root_prior: Option<&HashMap<u16, f64>>,
         plan_prior: Option<&HashMap<u16, f64>>,
         plan_prior_weight: f64,
+        exploit_prior: Option<&HashMap<u16, f64>>,
+        exploit_prior_weight: f64,
     ) -> usize {
         let mut node_idx = start_idx;
         loop {
@@ -1266,7 +1329,7 @@ impl MctsAgent {
                 break;
             }
             let is_root = node.parent_idx.is_none();
-            if is_root && (root_prior.is_some() || plan_prior.is_some()) {
+            if is_root && (root_prior.is_some() || plan_prior.is_some() || exploit_prior.is_some()) {
                 let policy_weight = self
                     .policy_prior
                     .as_ref()
@@ -1278,6 +1341,8 @@ impl MctsAgent {
                     policy_weight,
                     plan_prior,
                     plan_prior_weight,
+                    exploit_prior,
+                    exploit_prior_weight,
                 );
             } else if self.use_smooth_uct {
                 // 从搜索主 RNG 派生（审计 P1-确定性：此前每节点 from_entropy
@@ -2692,7 +2757,7 @@ mod tests {
 
         let mut arena = vec![MctsNode::new(state.clone(), 0, None, None, None)];
         let mut rng = SimpleRng::from_seed(7);
-        let idx = agent.select(0, &arena, &mut rng, None, None, ROOT_PLAN_PRIOR_WEIGHT);
+        let idx = agent.select(0, &arena, &mut rng, None, None, ROOT_PLAN_PRIOR_WEIGHT, None, ROOT_EXPLOIT_PRIOR_WEIGHT);
         assert_eq!(idx, 0);
     }
 
