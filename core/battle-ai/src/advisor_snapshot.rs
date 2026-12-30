@@ -45,6 +45,7 @@
 use battle_core::models::battle_state::BattleState;
 use serde::{Deserialize, Serialize};
 
+use crate::bounded_exploit::BoundedExploitCtx;
 use crate::enemy_model::EnemyModel;
 use crate::equity_floor::EquityFloorCtx;
 use crate::perception::belief::snapshot::VersionAnchors;
@@ -91,6 +92,10 @@ pub struct AdvisorSessionSnapshot {
     /// 不参与搜索/建议排序/决策点指纹；Worker 原样沿用并随当前状态重算展示块）。
     #[serde(default)]
     pub equity_floor: Option<EquityFloorCtx>,
+    /// ADR-590：主窗对手倾向有界剥削上下文快照（会话默认开；Worker 原样沿用——
+    /// 决策注入与展示契约都从「快照状态 + 累积观测」重算；`None` = 关闭/旧主窗）。
+    #[serde(default)]
+    pub bounded_exploit: Option<BoundedExploitCtx>,
 }
 
 /// 编码（postcard 规范二进制；默认特性 `alloc` 下的 `to_allocvec`）。
@@ -326,6 +331,20 @@ mod tests {
             );
             Some(ctx)
         };
+        // ADR-590：带观测的有界剥削上下文过通道（决策注入 + 展示契约的会话态）。
+        let bounded_exploit = {
+            let mut ctx = BoundedExploitCtx::default();
+            ctx.observe(
+                &state,
+                1,
+                &BattleAction::UseSkill {
+                    skill_index: 0,
+                    use_resonance: false,
+                    skill_choice: None,
+                },
+            );
+            Some(ctx)
+        };
         AdvisorSessionSnapshot {
             state,
             decision_revision: 7,
@@ -353,6 +372,7 @@ mod tests {
             }),
             plan_prior_config: Some(crate::mcts_agent::PlanPriorConfig::new(0.35)),
             equity_floor,
+            bounded_exploit,
         }
     }
 
@@ -506,6 +526,10 @@ mod tests {
         assert_eq!(
             back.equity_floor, s.equity_floor,
             "均衡安全底上下文快照无损（含累积观测）"
+        );
+        assert_eq!(
+            back.bounded_exploit, s.bounded_exploit,
+            "有界剥削上下文快照无损（含累积观测；ADR-590 决策注入会话态）"
         );
         // 幂等：再走一遍编码→解码，指纹仍相等。
         let bytes2 = encode_snapshot(&back).expect("再编码成功");

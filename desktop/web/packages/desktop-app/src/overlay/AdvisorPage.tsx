@@ -588,6 +588,31 @@ export function buildAdvisorPageModel(input: {
   if (a.enemyPrediction) {
     tendencies.push({ text: `预测：${a.enemyPrediction}`, evidence: ['模型输出：敌方动作概率'] });
   }
+  // ADR-590：对手倾向有界剥削——只在门控放行（偏移已生效）时占一行；观测不足/预算
+  // 压死时不占版面（避免前 3 回合常态噪音；契约块已结构化落盘供对账）。
+  if (a.boundedExploit?.gateStatus === 'gate_open') {
+    const be = a.boundedExploit;
+    const pct = (v: number) => Math.round(v * 100);
+    tendencies.push({
+      text: `针对偏移生效：激进${pct(be.aggressiveAxis)}%/保守${pct(be.conservativeAxis)}%/换人${pct(be.pivotAxis)}%（强度 ${pct(be.lambda)}%·预算 ${pct(be.budget)}%）`,
+      evidence: ['引擎：有界剥削（预算刹车+置信门控）'],
+    });
+  }
+  // ADR-584 P1 后段：均衡安全底展示块（纯展示、无决策权）——门控放行时占一行。
+  if (a.equityFloor?.gateStatus === 'gate_open') {
+    const ef = a.equityFloor;
+    const clsLabel: Record<string, string> = {
+      attack: '攻击',
+      defense: '防御',
+      status: '状态',
+      charge: '聚能',
+      switch: '换人',
+    };
+    tendencies.push({
+      text: `均衡底偏移：偏${clsLabel[ef.topClass] || ef.topClass}类（强度 ${Math.round(ef.lambda * 100)}%）`,
+      evidence: ['引擎：GTO 均衡安全底读数'],
+    });
+  }
   if (a.tendency) {
     tendencies.push({ text: `风格：${a.tendency}`, evidence: ['模型输出：倾向后验'] });
   }
@@ -617,7 +642,8 @@ export function buildAdvisorPageModel(input: {
     ...(a.advisorMode ? { advisorModeTag: a.advisorMode } : {}),
     briefing: {
       conclusion,
-      enemyTendencies: tendencies.slice(0, 3),
+      // ADR-590：剥削/均衡底读数行生效时倾向区 +1 行（3→4；行数上限只在此一处）。
+      enemyTendencies: tendencies.slice(0, 4),
       risk: a.risk || undefined,
     },
     mode: 'command',

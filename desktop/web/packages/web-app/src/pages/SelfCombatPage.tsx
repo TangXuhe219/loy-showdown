@@ -1353,6 +1353,7 @@ export default function SelfCombatPage() {
       // 敌方预测 + 博弈倾向（真实引擎导出；导出异常/无数据 → null，面板按「数据不足」占位）
       let enemyPrediction: AiAdvice['enemyPrediction'] = null;
       let enemyTendency: AiAdvice['enemyTendency'] = null;
+      let boundedExploit: AiAdvice['boundedExploit'] = null;
       try {
         const ep = battleEnemyPredictionSummary('Free');
         if (ep && ep.predictions.length > 0) {
@@ -1376,6 +1377,14 @@ export default function SelfCombatPage() {
             confidenceLabel: em.tendency.confidence_label,
             suggestion: em.tendency.suggestion,
           };
+          // ADR-590：有界剥削读数（enemy_model_summary additive 键；旧产物/关闭缺省无键；
+          // 面板只在 gate_open 时渲染行，这里只要键存在就透传）。
+          const be = (em as Record<string, unknown>).bounded_exploit as
+            | AiAdvice['boundedExploit']
+            | undefined;
+          if (be) {
+            boundedExploit = be;
+          }
         }
       } catch {
         // 保持 null（面板显示占位），不影响我方建议主流程
@@ -1438,6 +1447,7 @@ export default function SelfCombatPage() {
         turn: snap.turn,
         enemyPrediction,
         enemyTendency,
+        boundedExploit,
       });
       // ADR-073 批2/批4：伤害预估（会话态引擎预览）+ 速度线（sidecar 形态 → 我方确定值/敌方图鉴区间）
       setDamagePreview(battlePreviewSkillDamages(0));

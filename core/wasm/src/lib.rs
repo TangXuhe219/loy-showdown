@@ -1196,6 +1196,10 @@ pub(crate) mod battle_session {
         /// `advisor_set_equity_floor` 启用/更新配置/关闭）。启用时跨回合累积敌方已观测
         /// 抽象动作类计数；作业打开时克隆采样（打开后 set 不影响在途作业）。
         pub equity_floor: Option<battle_ai::equity_floor::EquityFloorCtx>,
+        /// ADR-590：对手倾向有界剥削上下文（**会话默认开** = `Some(默认配置)`，用户
+        /// 2026-12-30 拍板「决策默认开」；回滚 = `advisor_set_bounded_exploit(false,…)`）。
+        /// 跨回合累积敌方抽象动作类计数；作业打开时克隆采样（打开后 set 不影响在途）。
+        pub bounded_exploit: Option<battle_ai::bounded_exploit::BoundedExploitCtx>,
     }
 
     /// 单精灵敌方配置信念（ADR-097 P2 · D3 序贯收窄）。
@@ -1766,6 +1770,9 @@ pub(crate) mod battle_session {
             plan_prior_config: battle_ai::mcts_agent::PlanPriorConfig::default(),
             // ADR-584 P1 后段切片：均衡安全底展示默认关（新局不继承旧局累积）
             equity_floor: None,
+            // ADR-590：对手倾向有界剥削**默认开**（Stage 2 冻结参数；新局不继承旧局
+            // 累积；回滚 = advisor_set_bounded_exploit(false,…)——用户 2026-12-30 拍板）
+            bounded_exploit: Some(battle_ai::bounded_exploit::BoundedExploitCtx::default()),
         };
         Ok((session, init_json))
     }
@@ -2274,6 +2281,10 @@ pub(crate) mod battle_session {
         // ADR-584 P1 后段切片：启用均衡安全底时同步累积敌方抽象动作类观测
         // （与敌手模型同一观测入口；重复事件由上下文去重幂等）。
         if let Some(ctx) = sess.equity_floor.as_mut() {
+            ctx.observe(&sess.state, 1, action);
+        }
+        // ADR-590：有界剥削上下文同一观测入口（会话默认开；去重幂等同上）。
+        if let Some(ctx) = sess.bounded_exploit.as_mut() {
             ctx.observe(&sess.state, 1, action);
         }
     }
@@ -2959,8 +2970,7 @@ pub(crate) mod battle_session {
             .iter()
             .map(|(id, count)| serde_json::json!({ "id": id, "count": count }))
             .collect();
-        Some(
-            serde_json::json!({
+        let mut payload = serde_json::json!({
                 "observed_turns": sess.enemy_model.observed_turns(),
                 "history": history,
                 "tendency": {
@@ -2983,9 +2993,29 @@ pub(crate) mod battle_session {
                     "identitiesDistinct": habit.identities_distinct,
                     "topIdentities": habit_top,
                 }
-            })
-            .to_string(),
-        )
+        });
+        // ADR-590：对手倾向有界剥削读数（additive；会话默认开）。与 advice 路径同口径
+        // （校准态 + 敌方能力等级种子克隆），读数 = 契约块原值；关闭/无合法动作 → 无键。
+        if sess.bounded_exploit.is_some() {
+            let calibrated = battle_core::calibration::build_calibrated_state(
+                &sess.state,
+                &sess.truth_overlay,
+                battle_core::calibration::FieldSource::SeedDefault,
+            );
+            let mut state = calibrated.state;
+            battle_core::protocol_effects::seed_enemy_stat_stages(
+                &mut state,
+                &sess.enemy_stat_stages,
+            );
+            if let Some(ctx) = sess.bounded_exploit.as_ref() {
+                if let Some(out) = ctx.evaluate(&state, 0, 1, &sess.enemy_model) {
+                    if let Ok(v) = serde_json::to_value(&out) {
+                        payload["bounded_exploit"] = v;
+                    }
+                }
+            }
+        }
+        Some(payload.to_string())
     }
 
     /// 敌侧动作对**我方**的威胁等级（对齐 Flutter `_assessThreat`）：
@@ -3140,12 +3170,14 @@ pub(crate) mod battle_session {
                 _visibility,
                 _observed_stat_candidates,
                 equity_floor,
+                bounded_exploit,
             ) => Some(search_pending_payload(
                 &state,
                 &enemy_model,
                 &ai_grade,
                 reveals,
                 equity_floor,
+                bounded_exploit,
             )),
         }
     }
@@ -3183,6 +3215,7 @@ pub(crate) mod battle_session {
         ai_grade: &str,
         reveals: [[[bool; 4]; 9]; 2],
         equity_floor: Option<battle_ai::equity_floor::EquityFloorCtx>,
+        bounded_exploit: Option<battle_ai::bounded_exploit::BoundedExploitCtx>,
     ) -> String {
         let empty = battle_ai::AdvisorProgress {
             my_stats: Vec::new(),
@@ -3195,7 +3228,8 @@ pub(crate) mod battle_session {
             rebuilds: 0,
             belief: None,
         };
-        let out = advisor_for(enemy_model, ai_grade, reveals, equity_floor).assemble(state, &empty);
+        let out = advisor_for(enemy_model, ai_grade, reveals, equity_floor, bounded_exploit)
+            .assemble(state, &empty);
         serde_json::to_string(&out).unwrap_or_default()
     }
 
@@ -3250,6 +3284,8 @@ pub(crate) mod battle_session {
             Vec<battle_ai::perception::belief::ObservedSlotStatCandidates>,
             /// ADR-584 P1 后段切片：均衡安全底展示上下文（决策点快照期克隆）。
             Option<battle_ai::equity_floor::EquityFloorCtx>,
+            /// ADR-590：对手倾向有界剥削上下文（决策点快照期克隆；会话默认开）。
+            Option<battle_ai::bounded_exploit::BoundedExploitCtx>,
         ),
         Done(Option<String>),
     }
@@ -3302,6 +3338,7 @@ pub(crate) mod battle_session {
             visibility,
             observed_stat_candidates,
             sess.equity_floor.clone(),
+            sess.bounded_exploit.clone(),
         )
     }
 
@@ -3316,6 +3353,7 @@ pub(crate) mod battle_session {
             visibility,
             observed_stat_candidates,
             equity_floor,
+            bounded_exploit,
         ) = match out {
             AdviceSnapshot::Done(v) => return v,
             AdviceSnapshot::Ready(
@@ -3326,6 +3364,7 @@ pub(crate) mod battle_session {
                 visibility,
                 observed_stat_candidates,
                 equity_floor,
+                bounded_exploit,
             ) => (
                 state,
                 enemy_model,
@@ -3334,6 +3373,7 @@ pub(crate) mod battle_session {
                 visibility,
                 observed_stat_candidates,
                 equity_floor,
+                bounded_exploit,
             ),
         };
         let visibility = visibility.unwrap_or_else(|| belief_visibility_from_state(&state, 0));
@@ -3345,7 +3385,7 @@ pub(crate) mod battle_session {
             &observed_stat_candidates,
             revision,
         );
-        let out = advisor_for(&enemy_model, &ai_grade, reveals, equity_floor)
+        let out = advisor_for(&enemy_model, &ai_grade, reveals, equity_floor, bounded_exploit)
             .analyze_with_belief(&state, belief.as_ref());
         serde_json::to_string(&out).ok()
     }
@@ -3362,6 +3402,7 @@ pub(crate) mod battle_session {
         ai_grade: &str,
         reveals: [[[bool; 4]; 9]; 2],
         equity_floor: Option<battle_ai::equity_floor::EquityFloorCtx>,
+        bounded_exploit: Option<battle_ai::bounded_exploit::BoundedExploitCtx>,
     ) -> battle_ai::BattleAdvisor<'a> {
         let (_my_ms, max_turns) = grade_config(ai_grade);
         let cfg = battle_ai::AdvisorTimeConfig {
@@ -3388,6 +3429,8 @@ pub(crate) mod battle_session {
         }
         // ADR-584 P1 后段切片：均衡安全底展示上下文（`None` = 关闭，缺省）。
         advisor = advisor.with_equity_floor(equity_floor);
+        // ADR-590：对手倾向有界剥削上下文（会话默认开 = Some；None = 回滚关闭）。
+        advisor = advisor.with_bounded_exploit(bounded_exploit);
         advisor
     }
 
@@ -3401,6 +3444,8 @@ pub(crate) mod battle_session {
         reveals: [[[bool; 4]; 9]; 2],
         /// ADR-584 P1 后段切片：开作业时采样的均衡安全底上下文（打开后 set 不影响在途）。
         equity_floor: Option<battle_ai::equity_floor::EquityFloorCtx>,
+        /// ADR-590：开作业时采样的有界剥削上下文（打开后 set 不影响在途）。
+        bounded_exploit: Option<battle_ai::bounded_exploit::BoundedExploitCtx>,
         job: battle_ai::AdvisorSearchJob,
     }
 
@@ -3483,6 +3528,7 @@ pub(crate) mod battle_session {
                 visibility,
                 observed_stat_candidates,
                 equity_floor,
+                bounded_exploit,
             ) => {
                 let seed = battle_ai::decision_seed(&state);
                 let visibility =
@@ -3500,6 +3546,7 @@ pub(crate) mod battle_session {
                     &ai_grade,
                     reveals,
                     equity_floor.clone(),
+                    bounded_exploit.clone(),
                 )
                 .with_plan_prior_config(plan_prior_config)
                 .open_search_job_with_belief_and_plan(
@@ -3508,7 +3555,15 @@ pub(crate) mod battle_session {
                     belief.as_ref(),
                     plan_prior.as_ref(),
                 );
-                store_job(state, enemy_model, ai_grade, reveals, equity_floor, job)
+                store_job(
+                    state,
+                    enemy_model,
+                    ai_grade,
+                    reveals,
+                    equity_floor,
+                    bounded_exploit,
+                    job,
+                )
             }
         }
     }
@@ -3533,6 +3588,7 @@ pub(crate) mod battle_session {
                 belief_visibility,
                 observed_stat_candidates,
                 equity_floor,
+                bounded_exploit,
             ) => {
                 battle_ai::encode_snapshot(&battle_ai::AdvisorSessionSnapshot {
                     state,
@@ -3546,6 +3602,7 @@ pub(crate) mod battle_session {
                     plan_prior: sess.plan_prior_hint.clone(),
                     plan_prior_config: Some(sess.plan_prior_config),
                     equity_floor,
+                    bounded_exploit,
                 })
                 .ok()
             }
@@ -3577,6 +3634,7 @@ pub(crate) mod battle_session {
             &snap.ai_grade,
             snap.reveals,
             snap.equity_floor.clone(),
+            snap.bounded_exploit.clone(),
         )
         .with_plan_prior_config(snap.plan_prior_config.unwrap_or_default())
         .open_search_job_with_belief_and_plan(
@@ -3591,6 +3649,7 @@ pub(crate) mod battle_session {
             snap.ai_grade,
             snap.reveals,
             snap.equity_floor,
+            snap.bounded_exploit,
             job,
         ))
     }
@@ -3602,6 +3661,7 @@ pub(crate) mod battle_session {
         ai_grade: String,
         reveals: [[[bool; 4]; 9]; 2],
         equity_floor: Option<battle_ai::equity_floor::EquityFloorCtx>,
+        bounded_exploit: Option<battle_ai::bounded_exploit::BoundedExploitCtx>,
         job: battle_ai::AdvisorSearchJob,
     ) -> (u32, Option<String>) {
         with_advisor_jobs(|table| {
@@ -3621,6 +3681,7 @@ pub(crate) mod battle_session {
                     ai_grade,
                     reveals,
                     equity_floor,
+                    bounded_exploit,
                     job,
                 },
             ));
@@ -3658,6 +3719,7 @@ pub(crate) mod battle_session {
                 &entry.ai_grade,
                 entry.reveals,
                 entry.equity_floor.clone(),
+                entry.bounded_exploit.clone(),
             );
             serde_json::to_string(&advisor.assemble(&entry.state, &entry.job.progress())).ok()
         })
@@ -3866,8 +3928,9 @@ pub(crate) mod battle_session {
             },
             Err(_) => return "null".to_string(),
         };
-        // 机体与同步建议 / 搜索作业同一构造单点（ADR-460 D3）。
-        let advisor = advisor_for(&enemy_model, &ai_grade, reveals, None);
+        // 机体与同步建议 / 搜索作业同一构造单点（ADR-460 D3）；E4 价值表纯读展示，
+        // 剥削上下文不参与（None）。
+        let advisor = advisor_for(&enemy_model, &ai_grade, reveals, None, None);
         boundary_common::advisor::enemy_action_values_json(&advisor, &state)
             .unwrap_or_else(|| "null".to_string())
     }
@@ -7703,6 +7766,64 @@ pub fn advisor_set_equity_floor(enabled: bool, budget: f64, min_samples: u32) ->
     }
 }
 
+/// ADR-590：对手倾向有界剥削会话配置（`bounded_exploit/v1`，**会话默认开**——用户
+/// 2026-12-30 拍板「决策默认开」；本 setter 是调参/回滚开关）。
+///
+/// 入参 = `(enabled, budget, min_samples)`：`budget` 夹到 [0,1]（非有限 ⇒ 拒绝），
+/// `min_samples` = 置信门控最少观测样本数。返回 JSON 状态供宿主留痕
+/// `{status: no_session|invalid_config|applied, enabled?, budget?, min_samples?}`。
+///
+/// 时序语义（同 `advisor_set_equity_floor` 先例）：只写会话字段，**作业打开/快照导出
+/// 时采样克隆**——打开作业后再调用本 setter **不影响在途作业**；下一次打开才生效。
+/// 双保险：预算刹车（最终策略 exploitability ≤ ε）+ 置信门控（n < min_samples ⇒
+/// 偏移归零）；`enabled=false` 丢弃上下文（重新启用从空观测开始，新局自动复位默认开）。
+#[wasm_bindgen]
+pub fn advisor_set_bounded_exploit(enabled: bool, budget: f64, min_samples: u32) -> String {
+    if !budget.is_finite() {
+        return r#"{"status":"invalid_config"}"#.to_string();
+    }
+    let Ok(mut guard) = battle_session::session().lock() else {
+        return r#"{"status":"no_session"}"#.to_string();
+    };
+    let Some(sess) = guard.as_mut() else {
+        return r#"{"status":"no_session"}"#.to_string();
+    };
+    if enabled {
+        match sess.bounded_exploit.as_mut() {
+            Some(ctx) => ctx.set_config(budget, min_samples),
+            None => {
+                sess.bounded_exploit =
+                    Some(battle_ai::bounded_exploit::BoundedExploitCtx::with_config(
+                        battle_ai::bounded_exploit::BoundedExploitSessionConfig::from_setter(
+                            budget, min_samples,
+                        ),
+                    ))
+            }
+        }
+        let cfg = sess
+            .bounded_exploit
+            .as_ref()
+            .map(|c| c.config())
+            .unwrap_or_default();
+        serde_json::json!({
+            "status": "applied",
+            "enabled": true,
+            "budget": cfg.budget,
+            "min_samples": cfg.min_samples,
+        })
+        .to_string()
+    } else {
+        sess.bounded_exploit = None;
+        serde_json::json!({
+            "status": "applied",
+            "enabled": false,
+            "budget": budget.clamp(0.0, 1.0),
+            "min_samples": min_samples,
+        })
+        .to_string()
+    }
+}
+
 const MAX_FINGERPRINT_DIFF_FIELDS: usize = 1024;
 
 /// 两份指纹投影的差异：**当前会话状态** vs 调用方留存的上一份投影（只读诊断；ADR-474 D8）。
@@ -10260,6 +10381,110 @@ mod tests {
             f64::NAN,
             1,
         ))
+        .unwrap();
+        assert_eq!(invalid["status"], "invalid_config", "{invalid}");
+        let _ = battle_session::end();
+    }
+
+    /// ADR-590：对手倾向有界剥削 setter → 会话字段 → 作业打开时采样 → 快照透传。
+    /// 与 equity_floor 测试镜像，方向相反：**会话默认开**（输出含 `bounded_exploit` 键、
+    /// Stage 2 冻结预算 0.03）→ 回滚关闭无键 → 再启用自定义配置 → 快照/Worker 透传。
+    #[test]
+    fn advisor_bounded_exploit_default_on_rollback_and_snapshot() {
+        let _guard = test_session_lock();
+        let json = r#"{
+            "my": {"pets": [{
+                "name": "迪莫A", "types": ["light"], "hp": 150, "energy": 10, "energy_cap": 10,
+                "skills": [
+                    {"name": "光之冲击", "power": 90, "type": "light", "category": "magical", "energy_cost": 5},
+                    {"name": "强化", "power": 0, "type": "normal", "category": "status", "energy_cost": 2}
+                ]
+            }]},
+            "enemy": {"pets": [{
+                "name": "水灵C", "types": ["water"], "hp": 160, "energy": 10, "energy_cap": 10,
+                "skills": [
+                    {"name": "水炮", "power": 110, "type": "water", "category": "magical", "energy_cost": 7},
+                    {"name": "水盾", "power": 0, "type": "water", "category": "defense", "energy_cost": 2}
+                ]
+            }]}
+        }"#;
+        let _ = battle_session::end();
+        let no_sess: serde_json::Value =
+            serde_json::from_str(&crate::advisor_set_bounded_exploit(false, 0.03, 4)).unwrap();
+        assert_eq!(no_sess["status"], "no_session", "{no_sess}");
+
+        battle_session::start(json, "Free", None).expect("开局成功");
+        // **默认开**：作业输出含 bounded_exploit 键、契约 schema、冻结预算 0.03；
+        // 无观测 ⇒ 门控关闭（min_samples）+ λ=0（偏移全零，建议行为不变）。
+        let started: serde_json::Value =
+            serde_json::from_str(&crate::advisor_job_start()).unwrap();
+        let job_on = started["job_id"].as_u64().unwrap_or(0) as u32;
+        let advice_on: serde_json::Value =
+            serde_json::from_str(&crate::advisor_job_assemble(job_on).expect("可装配")).unwrap();
+        let be = advice_on
+            .get("bounded_exploit")
+            .unwrap_or_else(|| panic!("默认开应输出 bounded_exploit: {advice_on}"));
+        assert_eq!(be["schema"], "bounded_exploit/v1");
+        assert_eq!(be["budget"], 0.03);
+        assert_eq!(be["lambda"], 0.0, "无观测不得偏移");
+        assert_eq!(be["gate"]["status"], "gate_closed");
+        assert_eq!(be["gate"]["reason"], "min_samples");
+        assert_eq!(be["tendency"]["observed_turns"], 0);
+        assert!(
+            battle_session::advisor_job_drop(job_on),
+            "默认开作业可丢弃"
+        );
+
+        // 回滚关闭：新作业无键。
+        let disabled: serde_json::Value =
+            serde_json::from_str(&crate::advisor_set_bounded_exploit(false, 0.03, 4)).unwrap();
+        assert_eq!(disabled["status"], "applied", "{disabled}");
+        assert_eq!(disabled["enabled"], false);
+        let started: serde_json::Value =
+            serde_json::from_str(&crate::advisor_job_start()).unwrap();
+        let job_off = started["job_id"].as_u64().unwrap_or(0) as u32;
+        let advice_off: serde_json::Value =
+            serde_json::from_str(&crate::advisor_job_assemble(job_off).expect("可装配")).unwrap();
+        assert!(
+            advice_off.get("bounded_exploit").is_none(),
+            "回滚后新作业不得输出键: {advice_off}"
+        );
+        assert!(battle_session::advisor_job_drop(job_off));
+
+        // 再启用（预算 0.2 / 1 样本）→ 快照透传 → Worker 作业沿用配置。
+        let applied: serde_json::Value =
+            serde_json::from_str(&crate::advisor_set_bounded_exploit(true, 0.2, 1)).unwrap();
+        assert_eq!(applied["status"], "applied", "{applied}");
+        assert_eq!(applied["enabled"], true);
+        assert_eq!(applied["budget"], 0.2);
+        assert_eq!(applied["min_samples"], 1);
+        let bytes = battle_session::advisor_session_snapshot_export().expect("可导出快照");
+        let snap = battle_ai::decode_snapshot(&bytes).expect("快照可解码");
+        let snap_ctx = snap
+            .bounded_exploit
+            .as_ref()
+            .expect("快照应携带有界剥削上下文");
+        assert_eq!(snap_ctx.config().budget, 0.2);
+        assert_eq!(snap_ctx.config().min_samples, 1);
+        let worker_started: serde_json::Value = serde_json::from_str(
+            &crate::advisor_job_start_from_snapshot(&bytes).expect("Worker 可开作业"),
+        )
+        .unwrap();
+        let worker_job = worker_started["job_id"].as_u64().unwrap_or(0) as u32;
+        let worker_advice: serde_json::Value =
+            serde_json::from_str(&crate::advisor_job_assemble(worker_job).expect("可装配"))
+                .unwrap();
+        assert_eq!(
+            worker_advice["bounded_exploit"]["budget"], 0.2,
+            "Worker 作业应沿用快照配置: {worker_advice}"
+        );
+        assert_eq!(worker_advice["bounded_exploit"]["schema"], "bounded_exploit/v1");
+        assert!(battle_session::advisor_job_drop(worker_job));
+
+        // 非法预算 ⇒ 拒绝配置（不改会话）。
+        let invalid: serde_json::Value = serde_json::from_str(
+            &crate::advisor_set_bounded_exploit(true, f64::NAN, 1),
+        )
         .unwrap();
         assert_eq!(invalid["status"], "invalid_config", "{invalid}");
         let _ = battle_session::end();
