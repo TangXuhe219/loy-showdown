@@ -3080,6 +3080,7 @@ export function resetBattleMirrorForNewGame(): void {
   planLineCache = null;
   planLineLogSig = '';
   planPriorLogSig = '';
+  planReplanAdvice = null;
   adviceData = null;
   // 2026-12-23：深度档接管覆盖随新局/会话重置清（特性归属不跨局同款口径）。
   deepPickOverride = null;
@@ -6312,6 +6313,17 @@ let planLineCache: { key: string; view: TeamPlanLineView | null } | null = null;
 let planLineLogSig = '';
 let planPriorLogSig = '';
 
+/** RM-AI-031 呈现路：确定性重规划建议（wasm `advisor_set_plan_prior` 回包 replanAdvice；建议非动作）。 */
+export interface PlanReplanAdviceView {
+  kind: string;
+  step_index?: number | null;
+  detail: string;
+  reasons?: string[];
+}
+
+/** 最近一次 syncAdvisorPlanPrior 回包里的重规划建议（无触发 / 无剧本 / 旧 wasm ⇒ null）。 */
+let planReplanAdvice: PlanReplanAdviceView | null = null;
+
 /** 从协议回合账本投影我方动作（计划线展示与搜索偏置提示共用，避免两处分叉）。 */
 function collectPlanObservedActions(): TeamPlanObservedAction[] {
   const observed: TeamPlanObservedAction[] = [];
@@ -6340,6 +6352,20 @@ function syncAdvisorPlanPrior(): void {
     if (!script) return;
     const observed = collectPlanObservedActions();
     const applied = advisorSetPlanPrior(script, observed);
+    // RM-AI-031 呈现路：解析回包 replanAdvice（建议非动作；无触发/旧 wasm/解析失败 ⇒ null 不编）。
+    let replan: PlanReplanAdviceView | null = null;
+    if (applied) {
+      try {
+        const parsed = JSON.parse(applied) as { replanAdvice?: PlanReplanAdviceView | null };
+        const ra = parsed?.replanAdvice;
+        if (ra && typeof ra === 'object' && typeof ra.detail === 'string' && ra.detail) {
+          replan = ra;
+        }
+      } catch {
+        /* 解析失败 = 无建议 */
+      }
+    }
+    planReplanAdvice = replan;
     // RM-LINEUP-007 B 黑匣子：同步结果（applied/none/no_session + 当前计划步）变化才留痕。
     // 偏差/完成 ⇒ wasm 返回 none 并清空会话提示；实机日志可据此判「偏离后不再强推计划步」。
     const sig = `${applied ?? 'null'}|${observed.length}`;
@@ -7077,6 +7103,7 @@ export function snapshotToMirrorJson(snap: BattleSnapshot, cause: PreviewCause =
     // 档位随行（用户预览反馈：主卡顶部小字标当前档位，与设置联动、只展示）。
     advice: { ...adviceFinal, decisionSeq: decisionEventSeq, advisorMode: readAdvisorMode() },
     ...(planLine ? { planLine } : {}),
+    ...(planReplanAdvice ? { planReplanAdvice } : {}),
     ...(capability
       ? { capability: { ...capability, conclusionText: capabilityConclusionText(capability) } }
       : {}),

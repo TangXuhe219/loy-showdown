@@ -68,3 +68,22 @@ test('开作业/导出快照前同步计划提示', () => {
     'inline 开作业前必须已同步计划提示',
   );
 });
+
+test('RM-AI-031 呈现路：replanAdvice 解析并随 DTO 透传到计划线块', () => {
+  // 主窗解析回包 replanAdvice（无触发/旧 wasm ⇒ null）并随 DTO 下发（无值不带键）。
+  assert.match(mirror, /export interface PlanReplanAdviceView/);
+  assert.match(mirror, /parsed\?\.replanAdvice/);
+  assert.match(mirror, /\.\.\.\(planReplanAdvice \? \{ planReplanAdvice \} : \{\}\)/);
+  assert.match(mirror, /planReplanAdvice = null;/);
+  const overlayRoot = readFileSync(
+    new URL('../src/overlay/OverlayRoot.tsx', import.meta.url),
+    'utf8',
+  ).replace(/\r\n/g, '\n');
+  assert.match(overlayRoot, /planReplanAdvice=\{s\.planReplanAdvice \?\? null\}/);
+  const advisorPage = readFileSync(
+    new URL('../src/overlay/AdvisorPage.tsx', import.meta.url),
+    'utf8',
+  ).replace(/\r\n/g, '\n');
+  assert.match(advisorPage, /data-testid="advisor_plan_replan_advice"/);
+  assert.match(advisorPage, /replanAdvice=\{props\.planReplanAdvice \?\? null\}/);
+});

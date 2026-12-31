@@ -1505,6 +1505,8 @@ export interface BattleStateView {  turn: number | null;
   phase: string;
   /** RM-LINEUP-007 B：我方剧本计划线（主窗 Rust 计算；缺省 = 无剧本/旧 DTO）。 */
   planLine?: TeamPlanLineView | null;
+  /** RM-AI-031 呈现路：确定性重规划建议（wasm replanAdvice 透传；缺省/无触发 ⇒ 不渲染）。 */
+  planReplanAdvice?: import('../lib/assistantBattleMirror').PlanReplanAdviceView | null;
   /**
    * ADR-244 D3/D5：阵亡/脱离补位窗口（双源取先到）。
    * 缺省/undefined = 无窗口；`null` 同义。候选与估值来自 wasm，前端只渲染。
@@ -2193,6 +2195,13 @@ function parseBattleState(json: string): BattleStateView {
     // RM-LINEUP-007 B：计划线视图（主窗 Rust 计算；缺省 = 无剧本/旧 DTO ⇒ 不渲染）
     if (obj.planLine && typeof obj.planLine === 'object') {
       view.planLine = obj.planLine as TeamPlanLineView;
+    }
+    // RM-AI-031 呈现路：确定性重规划建议（wasm replanAdvice 透传；旧 DTO 缺省 ⇒ 不渲染）
+    if (obj.planReplanAdvice && typeof obj.planReplanAdvice === 'object') {
+      const ra = obj.planReplanAdvice as Record<string, unknown>;
+      if (typeof ra.detail === 'string' && ra.detail) {
+        view.planReplanAdvice = ra as unknown as import('../lib/assistantBattleMirror').PlanReplanAdviceView;
+      }
     }
     // 2026-12-24（风隐实机）：强制换人窗口此前解析器**从未透传**（主窗已发 DTO 的
     // `forcedSwitch`，OverlayRoot 解析时丢掉 ⇒ 阵亡/脱离补位面板永远不显示）。
@@ -5198,6 +5207,7 @@ function BattleCard(props: BattleCardProps) {
             annotations: s.advice.annotations ?? [],
           }}
           planLine={s.planLine ?? null}
+          planReplanAdvice={s.planReplanAdvice ?? null}
         />
       ) : (
         <div style={{ padding: '14px 0', textAlign: 'center', color: C.textDim, fontSize: 'var(--ov-fs-sub)' }}>
