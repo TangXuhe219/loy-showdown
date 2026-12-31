@@ -1569,6 +1569,9 @@ pub fn skeleton_plan_prior_hint(
         goal: skeleton.id.clone(),
         actions,
         warnings,
+        // 骨架臂静态全步投影：confidence 硬编码 1.0（ADR-591 D2 §3——步进/偏离抑制
+        // 随骨架臂对齐批接入；低置信回退计数在 advisor_eval 侧观察）。
+        confidence: 1.0,
     }
 }
 

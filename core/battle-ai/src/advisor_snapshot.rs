@@ -369,6 +369,7 @@ mod tests {
                     label: "技能「冬至」".into(),
                 }],
                 warnings: vec![],
+                confidence: 1.0,
             }),
             plan_prior_config: Some(crate::mcts_agent::PlanPriorConfig::new(0.35)),
             equity_floor,

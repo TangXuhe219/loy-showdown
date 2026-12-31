@@ -56,6 +56,27 @@ fn cluster_of(side: usize, instance_id: i32) -> ClusterId {
     }
 }
 
+/// 从对局状态派生剧本双方集群空间（RM-AI-031 里程碑接线：wasm 会话构造
+/// [EngineEventAdapter] 的 members/opponents 单点——集群惯例不得第二处实现）。
+/// side 0 = 剧本执行方（我方），side 1 = 对手方；双侧宠各按槽位 +1 入空间。
+pub fn cluster_spaces_from_state(
+    state: &BattleState,
+) -> (std::collections::HashSet<ClusterId>, std::collections::HashSet<ClusterId>) {
+    let mut members = std::collections::HashSet::new();
+    let mut opponents = std::collections::HashSet::new();
+    for (side, s) in state.sides.iter().enumerate() {
+        for (slot, _pet) in s.pets.iter().enumerate() {
+            let c = cluster_of(side, slot as i32 + 1);
+            if side == 0 {
+                members.insert(c);
+            } else {
+                opponents.insert(c);
+            }
+        }
+    }
+    (members, opponents)
+}
+
 /// StatusType 确定性排序键（枚举无 Ord；快照 diff 顺序稳定用）。
 fn status_rank(t: StatusType) -> u8 {
     match t {

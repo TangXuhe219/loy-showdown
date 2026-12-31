@@ -3559,6 +3559,7 @@ mod tests {
                 label: "技能「撞击」".to_string(),
             }],
             warnings: vec![],
+            confidence: 1.0,
         }
     }
 

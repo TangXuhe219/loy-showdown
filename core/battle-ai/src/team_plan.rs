@@ -109,7 +109,7 @@ pub struct TeamPlanCondition {
 /// 只是用户意图先验：由当前计划步（主做法 + 备选做法）的可映射动作投影而来，
 /// 仅用于搜索根层的软偏置（不写 Q 账、不限制合法动作、不写任何真值字段；
 /// L1-019 / ADR-467「只偏置不硬决策」）。条件不可信的动作不进入偏置（显式警告）。
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct PlanPriorHint {
     /// 当前步（1-based，对应 `PlanLineView.current_index`）。
     pub step_index: usize,
@@ -122,6 +122,14 @@ pub struct PlanPriorHint {
     /// 显式降级/跳过说明（不静默）。
     #[serde(default)]
     pub warnings: Vec<String>,
+    /// ADR-591 D2：剧本先验置信度（0..=1；`plan_prior_slots` 按此缩放槽位偏置值；
+    /// 0 = 完全让位 = 行为逐值等价无先验）。缺省 1.0（旧载荷兼容，行为不变）。
+    #[serde(default = "default_plan_prior_confidence")]
+    pub confidence: f64,
+}
+
+fn default_plan_prior_confidence() -> f64 {
+    1.0
 }
 
 /// 计划步动作的轻量投影（不含 join / 条件树等展示字段）。
@@ -786,6 +794,17 @@ fn advance_plan_cursor(
 /// 实际动作对着干；重新回到当前步后自动恢复）。返回 `Some` 时动作可能为空（例如当前
 /// 步只有 item/未知动作或条件不可信）——调用方按无偏置继续，并可从 `warnings` 留痕。
 pub fn plan_prior_hint(raw: &str, observed: &[ObservedPlanAction]) -> Option<PlanPriorHint> {
+    plan_prior_hint_with_evidence(raw, observed, &ScriptConfidenceEvidence::default())
+}
+
+/// [`plan_prior_hint`] 的证据显式版（RM-AI-031：里程碑 Completed/Lost 实时计数由
+/// 调用方从 `GamescriptParser::transitions` 组装；`condition_contradicted` 批后接
+/// TeamBelief，现调用方显式 false）。
+pub fn plan_prior_hint_with_evidence(
+    raw: &str,
+    observed: &[ObservedPlanAction],
+    evidence: &ScriptConfidenceEvidence,
+) -> Option<PlanPriorHint> {
     let block = parse_team_plan(raw, None)?;
     if block.status != STATUS_OK || block.steps.is_empty() {
         return None;
@@ -816,11 +835,15 @@ pub fn plan_prior_hint(raw: &str, observed: &[ObservedPlanAction]) -> Option<Pla
     if actions.is_empty() && warnings.is_empty() {
         warnings.push("no_prior_actions".to_string());
     }
+    let confidence = script_confidence(raw, observed, evidence)
+        .map(|c| c.value)
+        .unwrap_or(1.0);
     Some(PlanPriorHint {
         step_index: current + 1,
         goal: step.goal.clone(),
         actions,
         warnings,
+        confidence,
     })
 }
 
@@ -872,6 +895,16 @@ pub fn plan_prior_slots(
     hint: &PlanPriorHint,
 ) -> HashMap<u16, f64> {
     let mut slots = HashMap::new();
+    // ADR-591 D2：confidence 缩放（模板 bounded_exploit 的 λ=min(…,confidence) 同型）。
+    // ≤0 / 非有限 ⇒ 空表 ⇒ 无槽位 ⇒ 行为逐值等价无先验；缺省 1.0 = 旧载荷行为不变。
+    let scaled = if hint.confidence.is_finite() {
+        hint.confidence.clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    if scaled <= 0.0 {
+        return slots;
+    }
     let Some(side_state) = state.sides.get(side) else {
         return slots;
     };
@@ -916,11 +949,217 @@ pub fn plan_prior_slots(
         };
         if matched {
             if let Some(slot) = action_slot(action) {
-                slots.insert(slot, 1.0);
+                slots.insert(slot, scaled);
             }
         }
     }
     slots
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// ADR-591 D2 / goal_layer/v1 最小 Rust 首片：剧本先验置信度与确定性重规划建议
+//
+// 为什么：剧本可能是错的/不是最优——ADR-508/510 实证剧本执行器在非自写语境净负。
+// 既有防护只有「根层 0.2 + 偏离即 None + 默认关」；缺「剧本自己的置信度」。
+// 本片提供确定性信号与门控槽位；消费（wasm/advisor_eval）随批接入。
+// 红线（ADR-589 §5 / L1-020）：先验只做偏置不写真值；不写 visits/Q；权重可回落；
+// 建议非动作（不自动改写作者剧本）。
+// ═══════════════════════════════════════════════════════════════════════════
+
+/// 外部证据（里程碑进度 / 条件矛盾）——确定性输入；缺省零值 = 仅按观测动作计算。
+///
+/// 里程碑语义（goal_layer/v1 契约）：由 `core/battle-core/src/gamescript.rs` 的
+/// `Completed`/`Lost` 转移与 `eval_fail` 计数；条件矛盾 = 敌方阵容假设与剧本当前步
+/// `when` 条件冲突（CORR-BATTLE-096「矛盾弃置」）。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ScriptConfidenceEvidence {
+    /// goal `Completed` 转移计数。
+    pub milestones_completed: usize,
+    /// goal `Lost` 转移（或 eval_fail）计数。
+    pub milestones_lost: usize,
+    /// 敌方阵容假设 × 剧本条件矛盾。
+    pub condition_contradicted: bool,
+}
+
+/// 剧本先验置信度（0..=1）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ScriptConfidence {
+    /// 0..=1；0 = 完全让位（不偏置，行为逐值等价无先验），1 = 完全按计划偏置。
+    pub value: f64,
+    #[serde(default)]
+    pub factors: ScriptConfidenceFactors,
+    /// 触发/降级原因（不静默）。
+    #[serde(default)]
+    pub reasons: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct ScriptConfidenceFactors {
+    /// 累计显著偏离动作数（未命中当前步的 skill/switch/magic 行；`is_significant_plan_action` 同口径）。
+    #[serde(default)]
+    pub deviation_count: usize,
+    #[serde(default)]
+    pub milestones_completed: usize,
+    #[serde(default)]
+    pub milestones_lost: usize,
+    #[serde(default)]
+    pub condition_contradicted: bool,
+    #[serde(default)]
+    pub steps_total: usize,
+    #[serde(default)]
+    pub steps_done: usize,
+}
+
+/// 确定性重规划建议（**建议非动作**：不改写作者剧本，goal_layer_v1 §4）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ReplanAdvice {
+    /// `condition_contradicted` / `milestone_lost` / `deviation_heavy`。
+    pub kind: String,
+    /// 当前步（1-based；无当前步 = None）。
+    pub step_index: Option<usize>,
+    /// 建议文本（中文短句）。
+    pub detail: String,
+    #[serde(default)]
+    pub reasons: Vec<String>,
+}
+
+/// 计算剧本先验置信度（确定性纯函数，无随机、无 IO；无剧本/解析失败返回 None）。
+///
+/// ## 实际实现效果（ADR-591 D2）
+/// - **偏离滞回**：按 `advance_plan_cursor` 同口径扫描观测史，累计显著未命中动作数
+///   （`deviation_count`，不因步骤推进清零——残留累计，体现剧本贴合度退化）；
+///   扣分 = `min(deviation_count, 4) × 0.25`（线性 cap；与 τ_eff 软门的差距见 ADR-591 追记）；
+/// - **里程碑失效**：`milestones_lost == 1` 额外 −0.5；`≥ 2` 直接 0；
+/// - **矛盾弃置**：`condition_contradicted = true` ⇒ 直接 0（CORR-BATTLE-096）；
+/// - 值 = `clamp(1 − 扣分, 0, 1)`，四舍五入到 1e-6 保持确定性 f64；
+/// - 所有触发词落 `reasons`（显式不静默）。
+pub fn script_confidence(
+    raw: &str,
+    observed: &[ObservedPlanAction],
+    evidence: &ScriptConfidenceEvidence,
+) -> Option<ScriptConfidence> {
+    let block = parse_team_plan(raw, None)?;
+    if block.status != STATUS_OK || block.steps.is_empty() {
+        return None;
+    }
+    let total = block.steps.len();
+    let mut current = 0usize;
+    let mut deviation_count = 0usize;
+    for act in observed {
+        if current >= total {
+            break;
+        }
+        let step = &block.steps[current];
+        if action_matches_step(step, act) {
+            current += 1;
+            continue;
+        }
+        if is_significant_plan_action(act) && step_has_plan_actions(step) {
+            deviation_count += 1;
+        }
+    }
+    let mut value = 1.0f64;
+    let mut reasons: Vec<String> = Vec::new();
+    if deviation_count > 0 {
+        value -= (deviation_count.min(4) as f64) * 0.25;
+        reasons.push(format!("deviation_penalty:{deviation_count}"));
+    }
+    if evidence.milestones_lost >= 2 {
+        value = 0.0;
+        reasons.push(format!("milestones_lost_fatal:{}", evidence.milestones_lost));
+    } else if evidence.milestones_lost == 1 {
+        value -= 0.5;
+        reasons.push("milestones_lost:1".to_string());
+    }
+    if evidence.condition_contradicted {
+        value = 0.0;
+        reasons.push("condition_contradicted".to_string());
+    }
+    let value = (value.clamp(0.0, 1.0) * 1_000_000.0).round() / 1_000_000.0;
+    Some(ScriptConfidence {
+        value,
+        factors: ScriptConfidenceFactors {
+            deviation_count,
+            milestones_completed: evidence.milestones_completed,
+            milestones_lost: evidence.milestones_lost,
+            condition_contradicted: evidence.condition_contradicted,
+            steps_total: total,
+            steps_done: current,
+        },
+        reasons,
+    })
+}
+
+/// 置信度门控版槽位表：`slot → confidence`（与 `plan_prior_slots` 同口径，乘性缩放）。
+///
+/// 数学等价于 `plan_weight = 0.2 × confidence`（PUCT 计划项对槽位值线性）；
+/// `confidence <= 0`（或非有限）⇒ **空表** ⇒ 无槽位 ⇒ 行为逐值等价无先验
+/// （与 `bounded_exploit` / ADR-589 §5.5 的「slots.is_empty() ⇒ 逐值不变」契约同型）。
+pub fn plan_prior_slots_with_confidence(
+    state: &BattleState,
+    side: usize,
+    root_actions: &[BattleAction],
+    hint: &PlanPriorHint,
+    confidence: f64,
+) -> HashMap<u16, f64> {
+    if !confidence.is_finite() || confidence <= 0.0 {
+        return HashMap::new();
+    }
+    let scaled = confidence.min(1.0);
+    let mut slots = plan_prior_slots(state, side, root_actions, hint);
+    for value in slots.values_mut() {
+        *value *= scaled;
+    }
+    slots
+}
+
+/// 确定性重规划建议（建议非动作；不改写作者剧本，不写任何引擎真值）。
+///
+/// 触发序（首个命中即返回）：① `condition_contradicted`（敌方阵容假设与剧本条件矛盾 →
+/// 按通用对策打并复核阵容）→ ② `milestones_lost`（里程碑失效 → 复核当前计划是否仍成立）
+/// → ③ `deviation_heavy`（累计显著偏离 ≥2 → 剧本贴合度差，建议少依赖计划线）。
+/// 无触发返回 None。
+pub fn replan_advice(
+    raw: &str,
+    observed: &[ObservedPlanAction],
+    evidence: &ScriptConfidenceEvidence,
+) -> Option<ReplanAdvice> {
+    let block = parse_team_plan(raw, None)?;
+    if block.status != STATUS_OK || block.steps.is_empty() {
+        return None;
+    }
+    let confidence = script_confidence(raw, observed, evidence)?;
+    let current = confidence.factors.steps_done;
+    let step_index = if current < block.steps.len() {
+        Some(current + 1)
+    } else {
+        None
+    };
+    if evidence.condition_contradicted {
+        return Some(ReplanAdvice {
+            kind: "condition_contradicted".to_string(),
+            step_index,
+            detail: "敌方阵容假设与剧本条件矛盾：先按通用对策打并复核阵容假设，不要按原剧本条件硬走（建议非动作，不自动改写剧本）".to_string(),
+            reasons: confidence.reasons.clone(),
+        });
+    }
+    if evidence.milestones_lost > 0 {
+        return Some(ReplanAdvice {
+            kind: "milestone_lost".to_string(),
+            step_index,
+            detail: "剧本里程碑已失效：复核当前计划是否仍成立，必要时改走通用解/换线（建议非动作，不自动改写剧本）".to_string(),
+            reasons: confidence.reasons.clone(),
+        });
+    }
+    if confidence.factors.deviation_count >= 2 {
+        return Some(ReplanAdvice {
+            kind: "deviation_heavy".to_string(),
+            step_index,
+            detail: "实际打法已多次偏离剧本：计划线/先验权重已按置信度下调，建议以局面通用解为主（建议非动作）".to_string(),
+            reasons: confidence.reasons.clone(),
+        });
+    }
+    None
 }
 
 fn goal_label(goal: &str) -> String {
@@ -1419,6 +1658,7 @@ mod tests {
                 label: "技能「冬至」".into(),
             }],
             warnings: vec![],
+            confidence: 1.0,
         };
         let slots = plan_prior_slots(&state, 0, &legal, &skill_hint);
         assert_eq!(slots.get(&0), Some(&1.0), "技能 0 应命中槽位 0");
@@ -1435,6 +1675,7 @@ mod tests {
                 label: "技能「聚能」".into(),
             }],
             warnings: vec![],
+            confidence: 1.0,
         };
         let slots2 = plan_prior_slots(&state, 0, &legal, &energy_hint);
         assert_eq!(slots2.get(&6), Some(&1.0), "技能 1=聚能应命中槽 1×6");
@@ -1448,6 +1689,7 @@ mod tests {
                 label: "换上".into(),
             }],
             warnings: vec![],
+            confidence: 1.0,
         };
         let slots3 = plan_prior_slots(&state, 0, &legal, &switch_hint);
         assert_eq!(slots3.get(&50), Some(&1.0), "换人 pet_index=1 ⇒ 48+1*2=50");
