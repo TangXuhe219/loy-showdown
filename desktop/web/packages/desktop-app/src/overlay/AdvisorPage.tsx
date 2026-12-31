@@ -6,6 +6,7 @@ import {
   adviceBestActionName,
   adviceRateText,
   adviceSampleLabel,
+  type OverlayAdvice,
 } from '../lib/assistantAdviceBlocks';
 import type { TeamPlanLineView } from '@web/wasm/battleCore';
 import './advisorPage.css';
