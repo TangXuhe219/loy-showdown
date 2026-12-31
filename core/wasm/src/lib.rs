@@ -7744,6 +7744,8 @@ pub fn advisor_set_plan_prior(my_gamescript: &str, observed_actions_json: &str) 
     }
     let evidence = battle_session::plan_milestone_evidence(sess, my_gamescript, &observed);
     let hint = battle_ai::team_plan::plan_prior_hint_with_evidence(my_gamescript, &observed, &evidence);
+    // RM-AI-031 呈现路：确定性重规划建议（建议非动作；无触发 None ⇒ JSON null）。
+    let replan = battle_ai::team_plan::replan_advice(my_gamescript, &observed, &evidence);
     let status = match &hint {
         Some(h) => {
             sess.plan_prior_hint = Some(h.clone());
@@ -7760,6 +7762,8 @@ pub fn advisor_set_plan_prior(my_gamescript: &str, observed_actions_json: &str) 
                 "milestonesLost": evidence.milestones_lost,
                 // RM-AI-031：条件矛盾因子（纯阵容静态 when × 已揭示 False；additive）。
                 "conditionContradicted": evidence.condition_contradicted,
+                // RM-AI-031 呈现路：确定性重规划建议（additive）。
+                "replanAdvice": replan,
             })
         }
         None => {
@@ -10471,6 +10475,8 @@ mod tests {
         assert_eq!(applied["status"], "applied", "{applied}");
         assert_eq!(applied["conditionContradicted"], true, "{applied}");
         assert_eq!(applied["confidence"], 0.0, "{applied}");
+        // RM-AI-031 呈现路：矛盾触发 replan_advice（建议非动作）。
+        assert_eq!(applied["replanAdvice"]["kind"], "condition_contradicted", "{applied}");
 
         // 条件指向在场对手（水灵C）⇒ 不矛盾（confidence 1.0）。
         let good_plan = r#"{"schema":"team_gamescript/v1","steps":[{"goal":"setup_weather","when":{"text":"对手有水灵C","status":"explicit","expr":{"kind":"opponent_has_pet","name":"水灵C"}},"actions":[{"type":"skill","ref":12345}]}]}"#;
@@ -10479,6 +10485,7 @@ mod tests {
         assert_eq!(applied2["status"], "applied", "{applied2}");
         assert_eq!(applied2["conditionContradicted"], false, "{applied2}");
         assert_eq!(applied2["confidence"], 1.0, "{applied2}");
+        assert!(applied2["replanAdvice"].is_null(), "无触发 ⇒ replanAdvice null: {applied2}");
         let _ = battle_session::end();
     }
 
