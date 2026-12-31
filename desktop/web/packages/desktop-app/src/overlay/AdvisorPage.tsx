@@ -44,6 +44,8 @@ export interface AdvisorPageProps {
   analysis: { summary: string; reason: string; annotations: string[] };
   /** RM-LINEUP-007 B：我方剧本计划线（主窗 Rust 计算后随 DTO 下发；缺省不渲染）。 */
   planLine?: TeamPlanLineView | null;
+  /** RM-AI-031 呈现路：确定性重规划建议（wasm replanAdvice 透传；缺省/无触发不渲染）。 */
+  planReplanAdvice?: import('../lib/assistantBattleMirror').PlanReplanAdviceView | null;
 }
 
 export function AdvisorPage(props: AdvisorPageProps): React.ReactElement {
@@ -172,7 +174,7 @@ export function AdvisorPage(props: AdvisorPageProps): React.ReactElement {
       )}
 
       {/* RM-LINEUP-007 B：我方剧本计划线（参考线，不替你出招；默认展开） */}
-      <PlanLineBlock plan={props.planLine ?? null} />
+      <PlanLineBlock plan={props.planLine ?? null} replanAdvice={props.planReplanAdvice ?? null} />
 
       {/* ADR-423 D2：模式级停发 ⇒ 双列整体不渲染 */}
       {!model.blocked && (
@@ -243,7 +245,13 @@ export function AdvisorPage(props: AdvisorPageProps): React.ReactElement {
  * 信息量约束：默认展开只展示「步骤条 + 当前步一行」；偏离时用同一行替换为偏离文案
  * （不叠加「下一步/说明」等多行）。无剧本/无步骤整块隐藏；解析失败给一行轻提示。
  */
-function PlanLineBlock({ plan }: { plan: TeamPlanLineView | null }): React.ReactElement | null {
+function PlanLineBlock({
+  plan,
+  replanAdvice,
+}: {
+  plan: TeamPlanLineView | null;
+  replanAdvice?: import('../lib/assistantBattleMirror').PlanReplanAdviceView | null;
+}): React.ReactElement | null {
   const [collapsed, setCollapsed] = useState(false);
   if (!plan) return null;
   if (plan.status !== 'ok') {
@@ -305,6 +313,16 @@ function PlanLineBlock({ plan }: { plan: TeamPlanLineView | null }): React.React
           ) : plan.current_detail ? (
             <div className="ad-plan-detail" data-testid="advisor_plan_detail">
               当前：{plan.current_detail}
+            </div>
+          ) : null}
+          {/* RM-AI-031 呈现路：确定性重规划建议（wasm replanAdvice；建议非动作，不改剧本）。 */}
+          {replanAdvice ? (
+            <div
+              className="ad-plan-detail warn"
+              data-testid="advisor_plan_replan_advice"
+              data-kind={replanAdvice.kind}
+            >
+              {replanAdvice.detail}
             </div>
           ) : null}
         </>
