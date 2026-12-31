@@ -6,6 +6,7 @@ import {
   adviceBestActionName,
   adviceRateText,
   adviceSampleLabel,
+  type OverlayAdvice,
 } from '../lib/assistantAdviceBlocks';
 import type { TeamPlanLineView } from '@web/wasm/battleCore';
 import './advisorPage.css';
@@ -450,6 +451,9 @@ export function buildAdvisorPageModel(input: {
     alternatives: Array<{ name: string; winRate: number | null }>;
     enemyPrediction: string;
     tendency: string;
+    /** ADR-590：有界剥削/均衡底结构化块（局部入参镜像 OverlayAdvice 可选字段；缺省 = 旧载荷）。 */
+    boundedExploit?: OverlayAdvice['boundedExploit'];
+    equityFloor?: OverlayAdvice['equityFloor'];
     risk: string;
     annotations: string[];
     state: 'ok' | 'unavailable';
