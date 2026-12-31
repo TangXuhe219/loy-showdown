@@ -294,6 +294,25 @@ fn contains_predictive(expr: &ConditionExpr) -> bool {
     }
 }
 
+/// 表达式是否「纯阵容静态」：仅由 `OpponentHasPet` 与 all_of/any_of/not 布尔组合构成
+/// （RM-AI-031 条件矛盾判定口径，ADR-591 追记）。
+///
+/// 为什么限纯静态：其他原子（HP/能量/状态/回合/奉献/`OpponentActivePet`/预测类）的
+/// False 都是**瞬态**（下回合可能变 True），不能据此判「条件永不成立」；只有
+/// 「对手队伍里有没有某宠」是阵容静态事实——队伍全揭示后为 False 即永不可能满足，
+/// 才构成「敌方阵容假设 × 剧本条件矛盾」（CORR-BATTLE-096 矛盾弃置）。
+/// 混合动态表达式保守不判（批后如需扩展再立口径）。
+pub fn is_roster_static(expr: &ConditionExpr) -> bool {
+    match expr {
+        ConditionExpr::AllOf { items } | ConditionExpr::AnyOf { items } => {
+            !items.is_empty() && items.iter().all(is_roster_static)
+        }
+        ConditionExpr::Not { item } => is_roster_static(item),
+        ConditionExpr::OpponentHasPet { .. } => true,
+        _ => false,
+    }
+}
+
 /// v1.7（ADR-524）：`when.options` 原始 JSON 严格校验（键/长度/内嵌表达式白名单）。
 fn validate_raw_options(raw: &Value) -> Result<(), String> {
     let Some(arr) = raw.as_array() else {

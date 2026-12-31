@@ -86,6 +86,9 @@ pub mod equity_floor;
 /// 对手倾向识别 → 有界针对剥削 决策接线 `bounded_exploit/v1`（ADR-590；默认开，
 /// 预算刹车 + 置信门控双保险，根层选择偏置通道——与 equity_floor 展示块的本批差异 = 决策权）。
 pub mod bounded_exploit;
+/// 目标层 `goal_layer/v1` 资源账本（RM-AI-031；契约 docs/contracts/goal_layer_v1.md §2；
+/// 纯读公开观测，无决策权）。
+pub mod goal_layer;
 /// 习惯型对手（原型层 P-c 实验件：有习惯可读的构造对手，仅训练/评测域）。
 pub mod habitual_agent;
 pub mod starter_selector;

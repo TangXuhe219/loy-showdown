@@ -721,6 +721,11 @@ mod run {
         let mut fail_fallback_games = 0u32;
         let mut unverified_totals: HashMap<String, u32> = HashMap::new();
         let mut gap_counts: HashMap<String, u32> = HashMap::new();
+        // RM-AI-031 目标条件评估切片（consume result 行 annotation.goal_transitions）：
+        // 达成代价 v1 = 每局每 goal 首次 Completed 的 turn（达成回合数口径）；
+        // 互斥翻车 v1 = 同 turn 内 Completed 与 Lost 并存的局数（无冲突配置下的保守代理）。
+        let mut completion_turns: HashMap<String, Vec<u32>> = HashMap::new();
+        let mut goal_conflict_games = 0u32;
         for line in content.lines() {
             let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else { continue };
             if v["type"] != "result" {
@@ -745,6 +750,34 @@ mod run {
                         .collect()
                 })
                 .unwrap_or_default();
+            // RM-AI-031 目标条件评估切片：达成代价（首次 Completed 的 turn）+ 互斥翻车代理。
+            if let Some(ts) = ann["goal_transitions"].as_array() {
+                let mut seen_goals: std::collections::HashSet<&str> =
+                    std::collections::HashSet::new();
+                let mut turn_flags: HashMap<u64, (bool, bool)> = HashMap::new();
+                for t in ts {
+                    let turn = t["turn"].as_u64().unwrap_or(0);
+                    let f = turn_flags.entry(turn).or_insert((false, false));
+                    match t["kind"].as_str() {
+                        Some("completed") => {
+                            f.0 = true;
+                            if let Some(goal) = t["goal"].as_str() {
+                                if seen_goals.insert(goal) {
+                                    completion_turns
+                                        .entry(goal.to_string())
+                                        .or_default()
+                                        .push(turn as u32);
+                                }
+                            }
+                        }
+                        Some("lost") => f.1 = true,
+                        _ => {}
+                    }
+                }
+                if turn_flags.values().any(|(c, l)| *c && *l) {
+                    goal_conflict_games += 1;
+                }
+            }
             for key in ann["unverified"].as_object().into_iter().flatten() {
                 if let Some(goal) = key.0.split('|').next() {
                     *unverified_totals.entry(goal.to_string()).or_default() +=
@@ -793,12 +826,21 @@ mod run {
             "step_emission": step_done.iter().map(|(goal, (done, total))|
                 serde_json::json!({"goal": goal, "all_emitted_games": done, "games": total}))
                 .collect::<Vec<_>>(),
+            // RM-AI-031 目标条件评估切片：达成代价 v1（达成回合数口径——每局首次
+            // Completed 的 turn 均值；资源消耗型代价缓批）与互斥翻车 v1（同 turn
+            // Completed+Lost 并存局数代理；真 on_conflict 判定缓批）。
+            "goal_cost": completion_turns.iter().map(|(goal, turns)| {
+                let mean = turns.iter().sum::<u32>() as f64 / turns.len().max(1) as f64;
+                serde_json::json!({"goal": goal, "games_completed": turns.len(), "mean_completion_turn": mean})
+            }).collect::<Vec<_>>(),
+            "goal_conflict_games": goal_conflict_games,
+            "goal_conflict_rate": goal_conflict_games as f64 / n,
             "vocab_version": vocab_version,
             "gaps": {
                 "identity": identity_gaps,
                 "adapter_gap_counts": gap_counts,
                 "unverified_goals": unverified_totals,
-                "note": "①天 weather id 映射未定（DBT-DATA-091②）→ weather_skipped、setup_weather 恒 Unknown 属预期；②冻结族 20580010 不在任何绑定类；③状态/能量/在场差分按决策点快照差归上一回合；④决策时合法集仅 skeleton 臂有（其余臂 null，不猜）；⑤goal_completion = parser 谓词转移口径，step_emission 仅动作发出口径（二者不等价）",
+                "note": "①天 weather id 映射未定（DBT-DATA-091②）→ weather_skipped、setup_weather 恒 Unknown 属预期；②冻结族 20580010 不在任何绑定类；③状态/能量/在场差分按决策点快照差归上一回合；④决策时合法集仅 skeleton 臂有（其余臂 null，不猜）；⑤goal_completion = parser 谓词转移口径，step_emission 仅动作发出口径（二者不等价）；⑥goal_cost 达成代价 v1 = 达成回合数口径（首次 Completed 的 turn 均值；资源消耗型代价缓批）；⑦goal_conflict_games 互斥翻车 v1 = 同 turn Completed+Lost 并存局数代理（无冲突配置，保守近似；真互斥对判定缓批）",
             },
         });
         std::fs::write(out_dir.join("summary.json"), serde_json::to_string_pretty(&summary)?)?;
@@ -869,6 +911,15 @@ mod tests {
             "六槽 conf id 应可得（禁 null 冒充）: {slots:?}"
         );
         assert!(tmp.path().join("summary.json").exists(), "summary 应落盘");
+        // RM-AI-031 目标条件评估切片：summary 必含达成代价与互斥翻车代理键（additive）。
+        let summary: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(tmp.path().join("summary.json")).unwrap())
+                .unwrap();
+        assert!(summary.get("goal_cost").is_some(), "goal_cost 应存在: {summary}");
+        assert!(
+            summary.get("goal_conflict_games").is_some(),
+            "goal_conflict_games 应存在: {summary}"
+        );
     }
 
     /// 冒烟：teamcard 臂（队卡 `team_gamescript/v1` 适配）--games 1 全链路 exit 0，
