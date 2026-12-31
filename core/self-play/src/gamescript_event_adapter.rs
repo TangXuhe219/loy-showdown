@@ -597,6 +597,7 @@ mod tests {
             goals: vec![battle_core::gamescript::GoalEntry {
                 id: "sweep".into(),
                 name: "s".into(),
+                priority: 0,
                 predicate: json!({
                     "complete": {"all_of": [{"kind": "actor_on_field"}, {"kind": "damage_by_actor", "min_hits": 1}]},
                     "fail": {"any_of": [{"kind": "actor_dead"}]}
@@ -761,6 +762,7 @@ mod tests {
             goals: vec![battle_core::gamescript::GoalEntry {
                 id: "lead".into(),
                 name: "l".into(),
+                priority: 0,
                 predicate: json!({
                     "complete": {"all_of": [{"kind": "effect_on", "effect": "<首领化特性效果>", "holder": "executor_actor", "min_stacks": 1}]},
                     "fail": {"any_of": [{"kind": "actor_dead"}]}

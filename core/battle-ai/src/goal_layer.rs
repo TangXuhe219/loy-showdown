@@ -10,10 +10,14 @@
 //!   单源（L1-016），不另建第二套资源读取。
 //! - 口径登记：`my_defense_ready` = 当前合法集含 `category == "defense"` 的 `UseSkill`
 //!   （防御技可用窗口的 v1 定义；冷却/未解锁由合法集枚举天然排除）。
+//! - `goal_conflict_pairs`：互斥翻车对判定（`on_conflict = strict_order`，按词表
+//!   `GoalEntry.priority`；缺省等权 0 ⇒ 退化为同回合不同目标 Completed+Lost 代理）。
 
+use battle_core::gamescript::{GoalTransition, TransitionKind};
 use battle_core::models::battle_action::BattleAction;
 use battle_core::models::battle_state::BattleState;
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// goal_layer/v1 资源账本（契约 §2 ResourceLedger）。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -112,6 +116,46 @@ pub fn build_resource_ledger(
         opp_hp_pct: hp_pct(opp_pet),
         my_defense_ready,
     }
+}
+
+/// 互斥翻车对判定（goal_layer/v1 `on_conflict = strict_order`）。
+///
+/// 语义：同一回合内，若某 goal `L` 发生 `Lost`、另一 goal `C` 发生 `Completed`，且
+/// `priority(L) >= priority(C)` ⇒ 记 `(L, C)` 翻车对（低优先或等权目标达成，同时
+/// 高优先目标失守——违背 strict_order 取舍）；`priority(L) < priority(C)` 表示高优先
+/// 目标达成、低优先目标失守，符合 strict_order，不计翻车。
+///
+/// 边界：同一 goal 自身的 Lost + Completed 不计（互斥对是两个不同目标；维护型目标
+/// 失守后同回合再达成不是翻车）。词表未声明 `priority` 时一律 0（等权）⇒ 退化为
+/// 「同回合不同目标 Completed+Lost 并存」代理口径（较 v1 代理少算同 goal 自失守）。
+/// 返回 `(lost_goal, completed_goal)` 集合（BTreeSet 字典序稳定）。
+pub fn goal_conflict_pairs(
+    transitions: &[GoalTransition],
+    priorities: &HashMap<String, i32>,
+) -> Vec<(String, String)> {
+    let mut by_turn: BTreeMap<u32, (Vec<&str>, Vec<&str>)> = BTreeMap::new();
+    for t in transitions {
+        let e = by_turn.entry(t.turn).or_default();
+        match t.kind {
+            TransitionKind::Completed => e.0.push(t.goal.as_str()),
+            TransitionKind::Lost => e.1.push(t.goal.as_str()),
+        }
+    }
+    let prio = |g: &str| priorities.get(g).copied().unwrap_or(0);
+    let mut pairs: BTreeSet<(String, String)> = BTreeSet::new();
+    for (_turn, (completed, lost)) in by_turn {
+        for l in &lost {
+            for c in &completed {
+                if l == c {
+                    continue;
+                }
+                if prio(l) >= prio(c) {
+                    pairs.insert(((*l).to_string(), (*c).to_string()));
+                }
+            }
+        }
+    }
+    pairs.into_iter().collect()
 }
 
 #[cfg(test)]
@@ -231,5 +275,59 @@ mod tests {
         assert_eq!(l.opp_alive, None);
         assert_eq!(l.opp_hp_pct, None);
         assert!(l.my_energy.is_some());
+    }
+
+    // ── 互斥翻车对判定（on_conflict = strict_order）─────────────────────────
+
+    fn tr(goal: &str, kind: TransitionKind, turn: u32) -> GoalTransition {
+        GoalTransition { goal: goal.to_string(), kind, turn, actor: None }
+    }
+
+    #[test]
+    fn conflict_pairs_equal_priority_counts_different_goals_same_turn() {
+        let ts = vec![
+            tr("a", TransitionKind::Completed, 3),
+            tr("b", TransitionKind::Lost, 3),
+        ];
+        let prios = HashMap::new(); // 缺省全 0 等权
+        let p = goal_conflict_pairs(&ts, &prios);
+        assert_eq!(p, vec![("b".to_string(), "a".to_string())], "等权同回合不同目标 ⇒ 翻车");
+    }
+
+    #[test]
+    fn conflict_pairs_strict_order_respects_priority() {
+        // b 高优先（2），a 低优先（1）：a 达成 + b 失守 = 违反 strict_order ⇒ 翻车。
+        let prios = HashMap::from([("b".to_string(), 2), ("a".to_string(), 1)]);
+        let flip = vec![
+            tr("a", TransitionKind::Completed, 5),
+            tr("b", TransitionKind::Lost, 5),
+        ];
+        assert_eq!(
+            goal_conflict_pairs(&flip, &prios),
+            vec![("b".to_string(), "a".to_string())],
+        );
+        // b 达成 + a 失守 = 高优先达成、低优先失守 ⇒ 符合 strict_order，不记翻车。
+        let ok = vec![
+            tr("b", TransitionKind::Completed, 5),
+            tr("a", TransitionKind::Lost, 5),
+        ];
+        assert!(goal_conflict_pairs(&ok, &prios).is_empty());
+    }
+
+    #[test]
+    fn conflict_pairs_ignore_same_goal_and_cross_turn() {
+        let prios = HashMap::new();
+        // 同 goal 失守后同回合再达成（维护型）不计翻车。
+        let same = vec![
+            tr("m", TransitionKind::Lost, 2),
+            tr("m", TransitionKind::Completed, 2),
+        ];
+        assert!(goal_conflict_pairs(&same, &prios).is_empty());
+        // 跨回合不构成互斥对。
+        let cross = vec![
+            tr("a", TransitionKind::Completed, 2),
+            tr("b", TransitionKind::Lost, 3),
+        ];
+        assert!(goal_conflict_pairs(&cross, &prios).is_empty());
     }
 }

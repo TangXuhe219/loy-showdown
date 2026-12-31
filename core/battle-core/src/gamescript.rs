@@ -39,6 +39,12 @@ pub struct GoalVocabFile {
 pub struct GoalEntry {
     pub id: String,
     pub name: String,
+    /// 互斥取舍优先级（additive 元数据，goal_layer/v1 `on_conflict = strict_order`）：
+    /// 数值越大越优先；缺省 / 旧词表 = 0（等权）。同回合内「低优先目标 Completed 且
+    /// 高优先目标 Lost」= 违规 strict_order（`priority(Lost) >= priority(Completed)`
+    /// 且不同目标）⇒ 记互斥翻车（`battle_ai::goal_layer::goal_conflict_pairs`）。
+    #[serde(default)]
+    pub priority: i32,
     /// 声明式谓词：`{"complete": Cond, "fail": Cond}`（Cond 见模块注释）。
     pub predicate: Value,
     /// Φ/T/A 语义投影（ADR-466 D6：goal↔Φ/T/A 对表 SSOT = 词表 phi 字段）。
@@ -568,6 +574,7 @@ mod tests {
             goals: vec![GoalEntry {
                 id: id.into(),
                 name: id.into(),
+                priority: 0,
                 predicate: json!({ "complete": complete, "fail": fail }),
                 phi: None,
             }],
@@ -684,8 +691,8 @@ mod tests {
         let v = GoalVocabFile {
             vocab_version: "t".into(),
             goals: vec![
-                GoalEntry { id: "pivot".into(), name: "p".into(), predicate: json!({"complete": json!({"all_of":[{"kind":"switched_in"}]}), "fail": json!({"any_of":[{"kind":"actor_dead"}]}) }), phi: None },
-                GoalEntry { id: "energy_bank".into(), name: "e".into(), predicate: json!({"complete": json!({"all_of":[{"kind":"energy_at_least","holder":"executor_any","min":8}]}), "fail": json!({"any_of":[{"kind":"actor_dead"}]}) }), phi: None },
+                GoalEntry { id: "pivot".into(), name: "p".into(), priority: 0, predicate: json!({"complete": json!({"all_of":[{"kind":"switched_in"}]}), "fail": json!({"any_of":[{"kind":"actor_dead"}]}) }), phi: None },
+                GoalEntry { id: "energy_bank".into(), name: "e".into(), priority: 0, predicate: json!({"complete": json!({"all_of":[{"kind":"energy_at_least","holder":"executor_any","min":8}]}), "fail": json!({"any_of":[{"kind":"actor_dead"}]}) }), phi: None },
             ],
         };
         let mut p = GamescriptParser::new(v, bindings(), members(), opponents());
@@ -706,8 +713,8 @@ mod tests {
         let v = GoalVocabFile {
             vocab_version: "t".into(),
             goals: vec![
-                GoalEntry { id: "sweep".into(), name: "s".into(), predicate: json!({"complete": json!({"all_of":[{"kind":"actor_on_field"},{"kind":"damage_by_actor","min_hits":1}]}), "fail": json!({"any_of":[{"kind":"actor_dead"}]}) }), phi: None },
-                GoalEntry { id: "break_wall".into(), name: "b".into(), predicate: json!({"complete": json!({"all_of":[{"kind":"opponent_dead_count","min":1}]}), "fail": json!({"any_of":[{"kind":"actor_dead"}]}) }), phi: None },
+                GoalEntry { id: "sweep".into(), name: "s".into(), priority: 0, predicate: json!({"complete": json!({"all_of":[{"kind":"actor_on_field"},{"kind":"damage_by_actor","min_hits":1}]}), "fail": json!({"any_of":[{"kind":"actor_dead"}]}) }), phi: None },
+                GoalEntry { id: "break_wall".into(), name: "b".into(), priority: 0, predicate: json!({"complete": json!({"all_of":[{"kind":"opponent_dead_count","min":1}]}), "fail": json!({"any_of":[{"kind":"actor_dead"}]}) }), phi: None },
             ],
         };
         let mut p = GamescriptParser::new(v, bindings(), members(), opponents());
@@ -796,5 +803,20 @@ mod tests {
         }))
         .expect("旧版无 phi 的词表应可反序列化");
         assert!(without_phi.goals[0].phi.is_none(), "缺 phi ⇒ None（显式缺口）");
+    }
+
+    #[test]
+    fn goal_priority_defaults_to_zero_and_parses_strict_order_values() {
+        let v: GoalVocabFile = serde_json::from_value(json!({
+            "vocab_version": "t",
+            "goals": [
+                {"id": "legacy", "name": "l", "predicate": {}},
+                {"id": "hi", "name": "h", "priority": 2, "predicate": {}},
+                {"id": "lo", "name": "w", "priority": -1, "predicate": {}}
+            ]
+        }))
+        .expect("旧词表缺 priority 必须可解析");
+        let got: Vec<i32> = v.goals.iter().map(|g| g.priority).collect();
+        assert_eq!(got, vec![0, 2, -1], "缺省=0 等权；显式值原样保留（strict_order 优先级）");
     }
 }

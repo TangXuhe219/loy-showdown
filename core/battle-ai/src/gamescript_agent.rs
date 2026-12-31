@@ -1706,6 +1706,7 @@ mod tests {
                     .map(|(id, predicate)| GoalEntry {
                         id: id.into(),
                         name: id.into(),
+                        priority: 0,
                         predicate,
                         phi: None,
                     })
@@ -2207,6 +2208,7 @@ mod tests {
         vocab.goals.push(GoalEntry {
             id: "shadow_dup".into(),
             name: named.name.clone(),
+            priority: 0,
             predicate: json!({"complete": {"all_of": []}, "fail": {"any_of": []}}),
             phi: None,
         });
