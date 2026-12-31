@@ -726,6 +726,9 @@ mod run {
         // 互斥翻车 v1 = 同 turn 内 Completed 与 Lost 并存的局数（无冲突配置下的保守代理）。
         let mut completion_turns: HashMap<String, Vec<u32>> = HashMap::new();
         let mut goal_conflict_games = 0u32;
+        // RM-AI-031 资源消耗型达成代价 v2：goal Completed 时资源账本快照（my_energy / my_lives）。
+        let mut cost_energy: HashMap<String, Vec<f64>> = HashMap::new();
+        let mut cost_lives: HashMap<String, Vec<f64>> = HashMap::new();
         for line in content.lines() {
             let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else { continue };
             if v["type"] != "result" {
@@ -778,6 +781,18 @@ mod run {
                     goal_conflict_games += 1;
                 }
             }
+            // RM-AI-031 资源消耗型达成代价 v2：annotation.goal_cost_evidence 达成时资源快照。
+            if let Some(rows) = ann["goal_cost_evidence"].as_array() {
+                for r in rows {
+                    let Some(g) = r["goal"].as_str() else { continue };
+                    if let Some(e) = r["ledger"]["my_energy"].as_f64() {
+                        cost_energy.entry(g.to_string()).or_default().push(e);
+                    }
+                    if let Some(l) = r["ledger"]["my_lives"].as_f64() {
+                        cost_lives.entry(g.to_string()).or_default().push(l);
+                    }
+                }
+            }
             for key in ann["unverified"].as_object().into_iter().flatten() {
                 if let Some(goal) = key.0.split('|').next() {
                     *unverified_totals.entry(goal.to_string()).or_default() +=
@@ -809,6 +824,15 @@ mod run {
             }
         }
         let n = games.max(1) as f64;
+        // RM-AI-031 资源消耗型达成代价 v2：均值 or null（无样本显式 null 不编）。
+        let mean_or_null = |v: Option<&Vec<f64>>| -> serde_json::Value {
+            match v {
+                Some(xs) if !xs.is_empty() => {
+                    serde_json::json!(xs.iter().sum::<f64>() / xs.len() as f64)
+                }
+                _ => serde_json::Value::Null,
+            }
+        };
         let summary = serde_json::json!({
             "arm": args.arm,
             "side1_team": args.side1_team,
@@ -831,7 +855,10 @@ mod run {
             // Completed+Lost 并存局数代理；真 on_conflict 判定缓批）。
             "goal_cost": completion_turns.iter().map(|(goal, turns)| {
                 let mean = turns.iter().sum::<u32>() as f64 / turns.len().max(1) as f64;
-                serde_json::json!({"goal": goal, "games_completed": turns.len(), "mean_completion_turn": mean})
+                serde_json::json!({"goal": goal, "games_completed": turns.len(), "mean_completion_turn": mean,
+                    // RM-AI-031 资源消耗型达成代价 v2：达成时资源快照均值（my_energy / my_lives；无样本 null）。
+                    "mean_my_energy_at_completion": mean_or_null(cost_energy.get(goal)),
+                    "mean_my_lives_at_completion": mean_or_null(cost_lives.get(goal))})
             }).collect::<Vec<_>>(),
             "goal_conflict_games": goal_conflict_games,
             "goal_conflict_rate": goal_conflict_games as f64 / n,
@@ -840,7 +867,7 @@ mod run {
                 "identity": identity_gaps,
                 "adapter_gap_counts": gap_counts,
                 "unverified_goals": unverified_totals,
-                "note": "①天 weather id 映射未定（DBT-DATA-091②）→ weather_skipped、setup_weather 恒 Unknown 属预期；②冻结族 20580010 不在任何绑定类；③状态/能量/在场差分按决策点快照差归上一回合；④决策时合法集仅 skeleton 臂有（其余臂 null，不猜）；⑤goal_completion = parser 谓词转移口径，step_emission 仅动作发出口径（二者不等价）；⑥goal_cost 达成代价 v1 = 达成回合数口径（首次 Completed 的 turn 均值；资源消耗型代价缓批）；⑦goal_conflict_games 互斥翻车 v1 = 同 turn Completed+Lost 并存局数代理（无冲突配置，保守近似；真互斥对判定缓批）",
+                "note": "①天 weather id 映射未定（DBT-DATA-091②）→ weather_skipped、setup_weather 恒 Unknown 属预期；②冻结族 20580010 不在任何绑定类；③状态/能量/在场差分按决策点快照差归上一回合；④决策时合法集仅 skeleton 臂有（其余臂 null，不猜）；⑤goal_completion = parser 谓词转移口径，step_emission 仅动作发出口径（二者不等价）；⑥goal_cost 达成代价 v1 = 达成回合数口径（首次 Completed 的 turn 均值；资源消耗型代价缓批）；⑦goal_conflict_games 互斥翻车 v1 = 同 turn Completed+Lost 并存局数代理（无冲突配置，保守近似；真互斥对判定缓批）；⑧goal_cost 的 mean_my_energy_at_completion/mean_my_lives_at_completion = 资源消耗型达成代价 v2（达成时 ResourceLedger 快照；近似口径：取 Completed 被观测到的下一个决策点 state，可能含回合初回能微偏；无样本 null）",
             },
         });
         std::fs::write(out_dir.join("summary.json"), serde_json::to_string_pretty(&summary)?)?;
