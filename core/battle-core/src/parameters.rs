@@ -1471,9 +1471,14 @@ pub(crate) mod tests {
 
     #[test]
     fn proposal_only_mechanisms_cannot_be_enabled_by_a_data_update() {
-        for key in ["armor.include_overkill", "poison_fang.mode", "snow.per_freeze_mode", "ultrasound.base_power"] {
+        for (key, value) in [
+            ("armor.include_overkill", 1),
+            ("poison_fang.mode", 2),
+            ("snow.per_freeze_mode", 1),
+            ("ultrasound.base_power", 1),
+        ] {
             let (mut ints, rates) = inputs();
-            ints.iter_mut().find(|r| r.0 == key).unwrap().1 = 1;
+            ints.iter_mut().find(|r| r.0 == key).unwrap().1 = value;
             let params = Parameters::load(SCHEMA, &ints, &rates).unwrap();
             assert!(sample("test", 2, "", 0.0, 0).with_parameters(params).is_err(), "{key}");
         }
