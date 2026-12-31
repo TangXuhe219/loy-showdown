@@ -1056,6 +1056,7 @@ mod tests {
                 label: "技能「撞击」".to_string(),
             }],
             warnings: vec![],
+            confidence: 1.0,
         };
         let job = AdvisorSearchJob::open_with_belief_and_plan(
             machine(),
@@ -1101,6 +1102,7 @@ mod tests {
                 label: "技能「撞击」".to_string(),
             }],
             warnings: vec![],
+            confidence: 1.0,
         };
         let mut base = open_job(&state, 77);
         base.step(200);

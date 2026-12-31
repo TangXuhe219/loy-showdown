@@ -1200,6 +1200,14 @@ pub(crate) mod battle_session {
         /// 2026-12-30 拍板「决策默认开」；回滚 = `advisor_set_bounded_exploit(false,…)`）。
         /// 跨回合累积敌方抽象动作类计数；作业打开时克隆采样（打开后 set 不影响在途）。
         pub bounded_exploit: Option<battle_ai::bounded_exploit::BoundedExploitCtx>,
+        /// RM-AI-031：goal 词表 + 效果绑定（`advisor_load_goal_vocab` 宿主注入；种子
+        /// 单源 = `assets/seed_data/gamescript_goal_vocab.json` / `gamescript_effect_bindings.json`）。
+        /// 随会话建立为空。
+        pub goal_vocab: Option<battle_core::gamescript::GoalVocabFile>,
+        pub goal_bindings: Option<battle_core::gamescript::EffectBindings>,
+        /// RM-AI-031：剧本里程碑事件折叠器（内含 `GamescriptParser` 与幂等 events 游标；
+        /// `None` = 剧本未启用 / 词表未装 / 剧本解析失败——显式降级，不猜）。
+        pub plan_adapter: Option<self_play::gamescript_event_adapter::EngineEventAdapter>,
     }
 
     /// 单精灵敌方配置信念（ADR-097 P2 · D3 序贯收窄）。
@@ -1773,6 +1781,11 @@ pub(crate) mod battle_session {
             // ADR-590：对手倾向有界剥削**默认开**（Stage 2 冻结参数；新局不继承旧局
             // 累积；回滚 = advisor_set_bounded_exploit(false,…)——用户 2026-12-30 拍板）
             bounded_exploit: Some(battle_ai::bounded_exploit::BoundedExploitCtx::default()),
+            // RM-AI-031：goal 词表/折叠器随会话建立为空（词表由宿主注入，折叠器随
+            // 剧本先验启用组装；新局不继承旧局）
+            goal_vocab: None,
+            goal_bindings: None,
+            plan_adapter: None,
         };
         Ok((session, init_json))
     }
@@ -2287,6 +2300,31 @@ pub(crate) mod battle_session {
         if let Some(ctx) = sess.bounded_exploit.as_mut() {
             ctx.observe(&sess.state, 1, action);
         }
+        // RM-AI-031：剧本里程碑折叠器同一汇合点增量喂入（幂等游标）。
+        if let Some(adapter) = sess.plan_adapter.as_mut() {
+            adapter.ingest(&sess.state, &sess.state.events);
+        }
+    }
+
+    /// RM-AI-031：从折叠器累积 goal 转移组装里程碑证据（`condition_contradicted`
+    /// 批后接 TeamBelief，本批显式 false——L1-019 不静默：口径在契约 goal_layer/v1）。
+    pub(crate) fn plan_milestone_evidence(
+        sess: &SessionState,
+    ) -> battle_ai::team_plan::ScriptConfidenceEvidence {
+        let mut evidence = battle_ai::team_plan::ScriptConfidenceEvidence::default();
+        if let Some(adapter) = sess.plan_adapter.as_ref() {
+            for t in adapter.parser().transitions() {
+                match t.kind {
+                    battle_core::gamescript::TransitionKind::Completed => {
+                        evidence.milestones_completed += 1;
+                    }
+                    battle_core::gamescript::TransitionKind::Lost => {
+                        evidence.milestones_lost += 1;
+                    }
+                }
+            }
+        }
+        evidence
     }
 
     /// AI 无合法动作时的兜底：使用第一只精灵的第一个攻击技能（双保险兜底约定）。
@@ -7646,6 +7684,7 @@ pub fn team_plan_line_json(my_gamescript: &str, observed_actions_json: &str) -> 
 /// 只写会话的诊断/搜索提示字段，不改引擎状态/真值/合法集；无剧本、解析失败、
 /// 已完成或偏离中 ⇒ 清空提示（不偏置）。返回 JSON 状态供宿主留痕：
 /// `{status: no_session|invalid_observed|none|applied, stepIndex?, actions?, warnings?}`。
+/// RM-AI-031：confidence 由里程碑实时证据驱动（折叠器未挂 = default 证据，行为同旧）。
 #[wasm_bindgen]
 pub fn advisor_set_plan_prior(my_gamescript: &str, observed_actions_json: &str) -> String {
     let observed: Vec<battle_ai::team_plan::ObservedPlanAction> =
@@ -7653,13 +7692,45 @@ pub fn advisor_set_plan_prior(my_gamescript: &str, observed_actions_json: &str) 
             Ok(v) => v,
             Err(_) => return r#"{"status":"invalid_observed"}"#.to_string(),
         };
-    let hint = battle_ai::team_plan::plan_prior_hint(my_gamescript, &observed);
     let Ok(mut guard) = battle_session::session().lock() else {
         return r#"{"status":"no_session"}"#.to_string();
     };
     let Some(sess) = guard.as_mut() else {
         return r#"{"status":"no_session"}"#.to_string();
     };
+    // RM-AI-031：剧本启用（非空）且词表已装而折叠器未挂 ⇒ 组装里程碑折叠器；
+    // 剧本清空 ⇒ 折叠器一并丢弃（重新启用从空重建，不继承旧局累积）。
+    let script_enabled = !my_gamescript.trim().is_empty();
+    if !script_enabled {
+        sess.plan_adapter = None;
+    } else if sess.plan_adapter.is_none() {
+        if let (Some(vocab), Some(bindings)) =
+            (sess.goal_vocab.clone(), sess.goal_bindings.clone())
+        {
+            let (members, opponents) =
+                self_play::gamescript_event_adapter::cluster_spaces_from_state(&sess.state);
+            // skill_refs 可空（Cast 折叠占位计数；parser 不消费 Cast.skill）。
+            sess.plan_adapter = Some(self_play::gamescript_event_adapter::EngineEventAdapter::new(
+                vocab,
+                bindings,
+                members,
+                opponents,
+                std::collections::HashMap::new(),
+            ));
+            sess.plan_adapter
+                .as_mut()
+                .expect("刚组装")
+                .ingest(&sess.state, &sess.state.events);
+        }
+    } else {
+        // 已挂：补喂自上次以来的事件增量（幂等游标）。
+        sess.plan_adapter
+            .as_mut()
+            .expect("已挂")
+            .ingest(&sess.state, &sess.state.events);
+    }
+    let evidence = battle_session::plan_milestone_evidence(sess);
+    let hint = battle_ai::team_plan::plan_prior_hint_with_evidence(my_gamescript, &observed, &evidence);
     let status = match &hint {
         Some(h) => {
             sess.plan_prior_hint = Some(h.clone());
@@ -7669,6 +7740,11 @@ pub fn advisor_set_plan_prior(my_gamescript: &str, observed_actions_json: &str) 
                 "goal": h.goal,
                 "actions": h.actions.len(),
                 "warnings": h.warnings,
+                // ADR-591 D2：剧本先验置信度（0..=1；plan_prior_slots 按此缩放槽位偏置）。
+                "confidence": h.confidence,
+                // RM-AI-031：里程碑实时证据（折叠器未挂 = 全零，行为同旧）。
+                "milestonesCompleted": evidence.milestones_completed,
+                "milestonesLost": evidence.milestones_lost,
             })
         }
         None => {
@@ -7677,6 +7753,35 @@ pub fn advisor_set_plan_prior(my_gamescript: &str, observed_actions_json: &str) 
         }
     };
     status.to_string()
+}
+
+/// RM-AI-031：goal 词表 + 效果绑定注入（宿主开局/装剧本前喂一次；种子单源 =
+/// `assets/seed_data/gamescript_goal_vocab.json` / `gamescript_effect_bindings.json`，
+/// 形态同 `install_usage_priors` 宿主注入先例）。已有注入再调用 ⇒ 覆盖并丢弃旧折叠器
+/// （词表变了，旧 parser 状态失效——重新启用剧本时从空重建）。
+/// 返回 JSON：`{status: no_session|invalid_vocab|invalid_bindings|applied}`。
+#[wasm_bindgen]
+pub fn advisor_load_goal_vocab(vocab_json: &str, bindings_json: &str) -> String {
+    let vocab: battle_core::gamescript::GoalVocabFile = match serde_json::from_str(vocab_json) {
+        Ok(v) => v,
+        Err(_) => return r#"{"status":"invalid_vocab"}"#.to_string(),
+    };
+    let bindings: battle_core::gamescript::EffectBindings =
+        match serde_json::from_str(bindings_json) {
+            Ok(v) => v,
+            Err(_) => return r#"{"status":"invalid_bindings"}"#.to_string(),
+        };
+    let Ok(mut guard) = battle_session::session().lock() else {
+        return r#"{"status":"no_session"}"#.to_string();
+    };
+    let Some(sess) = guard.as_mut() else {
+        return r#"{"status":"no_session"}"#.to_string();
+    };
+    sess.goal_vocab = Some(vocab);
+    sess.goal_bindings = Some(bindings);
+    // 词表变更 ⇒ 折叠器失效丢弃（剧本下次 set_plan_prior 时按新词表重建）。
+    sess.plan_adapter = None;
+    serde_json::json!({"status": "applied"}).to_string()
 }
 
 /// S2 首片：设置根层计划先验配置（权重/启用开关；来源固定 Plan）。
@@ -10259,6 +10364,69 @@ mod tests {
         let bytes2 = battle_session::advisor_session_snapshot_export().expect("可导出快照");
         let snap2 = battle_ai::decode_snapshot(&bytes2).expect("快照可解码");
         assert!(snap2.plan_prior.is_none(), "清空后快照不得残留旧计划提示");
+        let _ = battle_session::end();
+    }
+
+    /// RM-AI-031 剩余批：goal 词表注入 → 剧本先验启用组装里程碑折叠器 → evidence
+    /// 计数进 confidence 回包；幂等（重复 set_plan_prior 不重复计）与清剧本降级。
+    #[test]
+    fn advisor_goal_vocab_injection_and_milestone_pipeline() {
+        let _guard = test_session_lock();
+        let json = r#"{
+            "my": {"pets": [{
+                "name": "迪莫A", "types": ["light"], "hp": 150, "energy": 10, "energy_cap": 10,
+                "skills": [{"name": "光之冲击", "power": 90, "type": "light", "category": "magical", "energy_cost": 5}]
+            }]},
+            "enemy": {"pets": [{
+                "name": "水灵C", "types": ["water"], "hp": 160, "energy": 10, "energy_cap": 10,
+                "skills": [{"name": "水炮", "power": 110, "type": "water", "category": "magical", "energy_cost": 7}]
+            }]}
+        }"#;
+        let _ = battle_session::end();
+        let no_sess: serde_json::Value = serde_json::from_str(
+            &crate::advisor_load_goal_vocab(r#"{"vocab_version":"t","goals":[]}"#, "{}"),
+        )
+        .unwrap();
+        assert_eq!(no_sess["status"], "no_session", "{no_sess}");
+
+        battle_session::start(json, "Free", None).expect("开局成功");
+        // 非法词表/绑定 ⇒ 显式拒收（不猜）。
+        let bad_v: serde_json::Value = serde_json::from_str(
+            &crate::advisor_load_goal_vocab("not-json", "{}"),
+        )
+        .unwrap();
+        assert_eq!(bad_v["status"], "invalid_vocab", "{bad_v}");
+        let bad_b: serde_json::Value = serde_json::from_str(
+            &crate::advisor_load_goal_vocab(r#"{"vocab_version":"t","goals":[]}"#, "not-json"),
+        )
+        .unwrap();
+        assert_eq!(bad_b["status"], "invalid_bindings", "{bad_b}");
+
+        // 合法注入 + 剧本先验启用 ⇒ 折叠器组装；回包带里程碑证据键（全零起步，
+        // 该夹具无天气事件 ⇒ 计数 0，confidence 走偏离滞回=1.0）。
+        let vocab = r#"{"vocab_version":"test","goals":[{"id":"setup_weather","name":"开天气","predicate":{"all_of":[{"kind":"weather_active","weather":"<体系天气>"}]}}]}"#;
+        let bindings = r#"{"weather_sets":{"体系天气":[5]}}"#;
+        let loaded: serde_json::Value =
+            serde_json::from_str(&crate::advisor_load_goal_vocab(vocab, bindings)).unwrap();
+        assert_eq!(loaded["status"], "applied", "{loaded}");
+
+        let plan = r#"{"schema":"team_gamescript/v1","steps":[{"goal":"setup_weather","actions":[{"type":"skill","ref":12345}]}]}"#;
+        let first: serde_json::Value =
+            serde_json::from_str(&crate::advisor_set_plan_prior(plan, "[]")).unwrap();
+        assert_eq!(first["status"], "applied", "{first}");
+        assert_eq!(first["milestonesCompleted"], 0, "{first}");
+        assert_eq!(first["milestonesLost"], 0);
+        assert_eq!(first["confidence"], 1.0);
+
+        // 幂等：重复调用不重复计（adapter 游标；无新事件 ⇒ 计数不变）。
+        let second: serde_json::Value =
+            serde_json::from_str(&crate::advisor_set_plan_prior(plan, "[]")).unwrap();
+        assert_eq!(second["milestonesCompleted"], first["milestonesCompleted"]);
+
+        // 空剧本 ⇒ 折叠器丢弃（清剧本降级）。
+        let cleared: serde_json::Value =
+            serde_json::from_str(&crate::advisor_set_plan_prior("", "[]")).unwrap();
+        assert_eq!(cleared["status"], "none", "{cleared}");
         let _ = battle_session::end();
     }
 

@@ -339,6 +339,12 @@ impl GamescriptParser {
         }
     }
 
+    /// 已产出的 goal 转移只读视图（非破坏；`finish(self)` 是消耗所有权终态口径，
+    /// 会话中途的实时消费（RM-AI-031 里程碑证据 → `ScriptConfidenceEvidence`）走这里）。
+    pub fn transitions(&self) -> &[GoalTransition] {
+        &self.transitions
+    }
+
     pub fn finish(self) -> SessionParseResult {
         let mut satisfied: Vec<String> = self.satisfied_goals.iter().cloned().collect();
         satisfied.sort();
