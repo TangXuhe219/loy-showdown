@@ -830,6 +830,23 @@ pub struct GameAnnotation {
     pub satisfied_goals: Vec<String>,
     /// 事件源观测缺口（adapter 台账；null = 源未提供）。
     pub source_gaps: serde_json::Value,
+    /// RM-AI-031 资源消耗型达成代价 v2：每个 Completed 转移时的资源账本快照
+    /// （口径近似登记见 [`GoalCostEvidenceRow`]）。
+    #[serde(default)]
+    pub goal_cost_evidence: Vec<GoalCostEvidenceRow>,
+}
+
+/// RM-AI-031 评估切片 · 资源消耗型达成代价 v2：goal `Completed` 时刻的资源账本快照。
+///
+/// 口径近似（L1-019 登记）：快照取「Completed 被观测到的下一个决策点」的
+/// `goal_layer::ResourceLedger`（state 与回合结算同拍——可能含回合初回能等微小偏差）；
+/// `defense_ready` 恒 false（无合法集上下文，不猜）。达成代价 = 达成时资源存量
+/// （消费方以「开局比」或直接读 my_energy / my_lives 聚合）。
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct GoalCostEvidenceRow {
+    pub goal: String,
+    pub turn: u32,
+    pub ledger: crate::goal_layer::ResourceLedger,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -990,6 +1007,10 @@ pub struct GamescriptAgent {
     fallback_turns: Vec<FallbackTurn>,
     skipped: Vec<SkipRecord>,
     per_step_emitted: Vec<usize>,
+    /// RM-AI-031 资源消耗型达成代价 v2：goal Completed 时资源快照（每 Completed 一条）。
+    goal_cost_evidence: Vec<GoalCostEvidenceRow>,
+    /// 已入账的 parser transitions 长度（去重游标，避免重复记同一条 Completed）。
+    seen_transition_count: usize,
 }
 
 impl GamescriptAgent {
@@ -1021,6 +1042,8 @@ impl GamescriptAgent {
             fallback_turns: Vec::new(),
             skipped: Vec::new(),
             per_step_emitted,
+            goal_cost_evidence: Vec::new(),
+            seen_transition_count: 0,
         }
     }
 
@@ -1088,12 +1111,41 @@ impl GamescriptAgent {
             unverified: parsed.unverified,
             satisfied_goals: parsed.satisfied_goals,
             source_gaps: self.source.gaps_summary(),
+            goal_cost_evidence: self.goal_cost_evidence.clone(),
         }
     }
 
     /// 局末 flush：把残余引擎事件折进 parser（GameOutcome 只带 events、无 state）。
     pub fn flush_final(&mut self, events: &[battle_core::models::battle_event::BattleEvent]) -> usize {
         self.source.flush_final(events)
+    }
+
+    /// RM-AI-031 资源消耗型达成代价 v2：把自上次入账以来的新 `Completed` 转移记入
+    /// `goal_cost_evidence`（附当时 `ResourceLedger` 快照；幂等游标 `seen_transition_count`）。
+    fn record_goal_cost_evidence(&mut self, state: &battle_core::models::battle_state::BattleState, side_idx: usize) {
+        let total = self.source.parser().transitions().len();
+        if total <= self.seen_transition_count {
+            return;
+        }
+        let ledger = crate::goal_layer::build_resource_ledger(state, side_idx, &[]);
+        let fresh: Vec<(String, u32)> = self
+            .source
+            .parser()
+            .transitions()
+            .get(self.seen_transition_count..)
+            .unwrap_or(&[])
+            .iter()
+            .filter(|t| matches!(t.kind, battle_core::gamescript::TransitionKind::Completed))
+            .map(|t| (t.goal.clone(), t.turn))
+            .collect();
+        for (goal, turn) in fresh {
+            self.goal_cost_evidence.push(GoalCostEvidenceRow {
+                goal,
+                turn,
+                ledger: ledger.clone(),
+            });
+        }
+        self.seen_transition_count = total;
     }
 
     /// 一回合决策：喂事件 → 失效判定 → 步内建议动作试发 → 兜底 takeover。
@@ -1105,6 +1157,8 @@ impl GamescriptAgent {
     ) -> Option<BattleAction> {
         // 1. 折叠自上次决策以来的引擎事件（幂等游标在 source 内）。
         self.source.poll(state);
+        // RM-AI-031 资源消耗型达成代价 v2：新 Completed 转移时抓资源账本快照。
+        self.record_goal_cost_evidence(state, side_idx);
         let turn = state.turn;
 
         // 2. 失效判定（D8）：eval_fail == True 永久切 takeover；Unknown = 观测缺口不回退。
