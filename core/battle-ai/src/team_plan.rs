@@ -1162,6 +1162,54 @@ pub fn replan_advice(
     None
 }
 
+/// RM-AI-031 条件矛盾判定素材：当前计划步的 `when` 条件表达式。
+///
+/// 从 raw 剧本 JSON 的 `steps[current].when` 重新 `parse_team_when`（`TeamPlanStep`
+/// 只保 text/status/trusted，丢了 expr）；`current` 与 `advance_plan_cursor` 同口径。
+/// 无当前步 / 无 when / when 解析失败 ⇒ None（不猜）。
+pub fn current_step_when(
+    raw: &str,
+    observed: &[ObservedPlanAction],
+) -> Option<crate::gamescript_condition::ConditionWhen> {
+    let block = parse_team_plan(raw, None)?;
+    if block.status != STATUS_OK || block.steps.is_empty() {
+        return None;
+    }
+    let (current, _) = advance_plan_cursor(&block, observed);
+    if current >= block.steps.len() {
+        return None;
+    }
+    let parsed: Value = serde_json::from_str(raw.trim()).ok()?;
+    let when_raw = parsed.get("steps")?.get(current)?.get("when")?;
+    crate::gamescript_condition::parse_team_when(when_raw).ok()
+}
+
+/// RM-AI-031 条件矛盾判定（CORR-BATTLE-096 矛盾弃置）：当前步 `when` 条件 × 敌方
+/// 阵容是否矛盾。
+///
+/// 口径（保守，ADR-591 追记）：仅当表达式为**纯阵容静态**（`is_roster_static`：
+/// 仅 `OpponentHasPet` + 布尔组合）且 `eval_when` 明确求值为 `Tri::False` 时判矛盾——
+/// True / Unknown（阵容未揭示 `opponent_team_unrevealed`）/ 含动态原子的表达式一律
+/// 不判（HP/回合类 False 是瞬态，不能推出「条件永不成立」）。
+pub fn script_when_contradicted(
+    raw: &str,
+    observed: &[ObservedPlanAction],
+    state: &BattleState,
+    side: usize,
+    legal: &[BattleAction],
+) -> bool {
+    let Some(when) = current_step_when(raw, observed) else {
+        return false;
+    };
+    if !crate::gamescript_condition::is_roster_static(&when.expr) {
+        return false;
+    }
+    matches!(
+        crate::gamescript_condition::eval_when(&when, state, side, legal),
+        battle_core::gamescript::Tri::False
+    )
+}
+
 fn goal_label(goal: &str) -> String {
     let trimmed = goal.trim();
     if trimmed.is_empty() {
@@ -1693,5 +1741,135 @@ mod tests {
         };
         let slots3 = plan_prior_slots(&state, 0, &legal, &switch_hint);
         assert_eq!(slots3.get(&50), Some(&1.0), "换人 pet_index=1 ⇒ 48+1*2=50");
+    }
+
+    // ── RM-AI-031 剩余批 B：条件矛盾判定（is_roster_static × eval_when False）──
+
+    /// 含敌方两宠的 state（剧本 `when` 求值用）。
+    fn state_with_opponent_pets() -> BattleState {
+        let mk = |name: &str| PetBattleState {
+            spec: BattlePetSpec {
+                name: name.to_string(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        BattleState {
+            sides: vec![
+                BattleSide {
+                    pets: vec![mk("雪影冰灵")],
+                    ..Default::default()
+                },
+                BattleSide {
+                    pets: vec![mk("陨星虫"), mk("花衣蝶")],
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        }
+    }
+
+    fn when_script(when: serde_json::Value) -> String {
+        serde_json::json!({
+            "schema": "team_gamescript/v1",
+            "steps": [{
+                "goal": "setup_weather",
+                "when": when,
+                "actions": [{ "type": "skill", "ref": 7160430 }]
+            }]
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn is_roster_static_accepts_only_has_pet_combos() {
+        use crate::gamescript_condition::{is_roster_static, ConditionExpr};
+        assert!(is_roster_static(&ConditionExpr::OpponentHasPet {
+            name: "花衣蝶".into()
+        }));
+        assert!(is_roster_static(&ConditionExpr::AllOf {
+            items: vec![
+                ConditionExpr::OpponentHasPet { name: "a".into() },
+                ConditionExpr::Not {
+                    item: Box::new(ConditionExpr::OpponentHasPet { name: "b".into() }),
+                },
+            ],
+        }));
+        // 混合动态原子 ⇒ false（保守：瞬态 False 不能判矛盾）
+        assert!(!is_roster_static(&ConditionExpr::AllOf {
+            items: vec![
+                ConditionExpr::OpponentHasPet { name: "a".into() },
+                ConditionExpr::TurnAtMost { value: 5 },
+            ],
+        }));
+        assert!(!is_roster_static(&ConditionExpr::OpponentActivePet {
+            name: "a".into()
+        }));
+        assert!(!is_roster_static(&ConditionExpr::SelfHpPctBelow { value: 0.5 }));
+        assert!(!is_roster_static(&ConditionExpr::Unresolved));
+        assert!(!is_roster_static(&ConditionExpr::AllOf { items: vec![] }));
+    }
+
+    #[test]
+    fn script_when_contradicted_only_on_static_false() {
+        let state = state_with_opponent_pets();
+        let legal = vec![];
+
+        // 对手阵容有花衣蝶：条件满足 ⇒ 不矛盾。
+        let ok = when_script(serde_json::json!({
+            "text": "对手有花衣蝶", "status": "explicit",
+            "expr": {"kind": "opponent_has_pet", "name": "花衣蝶"}
+        }));
+        assert!(!script_when_contradicted(&ok, &[], &state, 0, &legal));
+
+        // 对手阵容没有的宠：纯阵容静态条件求值 False ⇒ 矛盾。
+        let bad = when_script(serde_json::json!({
+            "text": "对手有火焰龙", "status": "explicit",
+            "expr": {"kind": "opponent_has_pet", "name": "不存在的宠"}
+        }));
+        assert!(script_when_contradicted(&bad, &[], &state, 0, &legal));
+        // 矛盾 ⇒ 置信度 0（script_confidence 既有语义）。
+        let ev = ScriptConfidenceEvidence {
+            condition_contradicted: true,
+            ..Default::default()
+        };
+        let raw_no_when = serde_json::json!({
+            "schema": "team_gamescript/v1",
+            "steps": [{ "goal": "setup_weather", "actions": [{ "type": "skill", "ref": 7160430 }] }]
+        })
+        .to_string();
+        assert_eq!(
+            script_confidence(&raw_no_when, &[], &ev).unwrap().value,
+            0.0
+        );
+
+        // 动态条件求值 False（回合已过）⇒ 不判矛盾（保守）。
+        let dynraw = when_script(serde_json::json!({
+            "text": "前5回合", "status": "explicit",
+            "expr": {"kind": "turn_at_most", "value": 5}
+        }));
+        let mut late = state.clone();
+        late.turn = 9;
+        assert!(!script_when_contradicted(&dynraw, &[], &late, 0, &legal));
+
+        // 未揭示（占位槽）：eval_when Unknown ⇒ 不判矛盾。
+        let mut unrevealed = state.clone();
+        unrevealed.sides[1].pets.push({
+            let mut p = PetBattleState {
+                spec: BattlePetSpec { name: "占位".to_string(), ..Default::default() },
+                ..Default::default()
+            };
+            p.is_placeholder = true;
+            p
+        });
+        let bad2 = when_script(serde_json::json!({
+            "text": "对手有火焰龙", "status": "explicit",
+            "expr": {"kind": "opponent_has_pet", "name": "不存在的宠"}
+        }));
+        assert!(!script_when_contradicted(&bad2, &[], &unrevealed, 0, &legal));
+
+        // 无 when 字段 / 无剧本 ⇒ 不判。
+        assert!(!script_when_contradicted(&raw_no_when, &[], &state, 0, &legal));
+        assert!(!script_when_contradicted("", &[], &state, 0, &legal));
     }
 }

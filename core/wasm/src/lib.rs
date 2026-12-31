@@ -2306,10 +2306,12 @@ pub(crate) mod battle_session {
         }
     }
 
-    /// RM-AI-031：从折叠器累积 goal 转移组装里程碑证据（`condition_contradicted`
-    /// 批后接 TeamBelief，本批显式 false——L1-019 不静默：口径在契约 goal_layer/v1）。
+    /// RM-AI-031：从折叠器累积 goal 转移组装里程碑证据（`condition_contradicted` =
+    /// 纯阵容静态 when × eval_when False，本批接线；口径见契约 goal_layer/v1 §7）。
     pub(crate) fn plan_milestone_evidence(
         sess: &SessionState,
+        raw_gamescript: &str,
+        observed: &[battle_ai::team_plan::ObservedPlanAction],
     ) -> battle_ai::team_plan::ScriptConfidenceEvidence {
         let mut evidence = battle_ai::team_plan::ScriptConfidenceEvidence::default();
         if let Some(adapter) = sess.plan_adapter.as_ref() {
@@ -2324,6 +2326,17 @@ pub(crate) mod battle_session {
                 }
             }
         }
+        // RM-AI-031：条件矛盾因子（保守口径：纯阵容静态 when 表达式 × eval_when=False；
+        // 未揭示 Unknown / 动态表达式 一律不判——见 team_plan::script_when_contradicted）。
+        let legal = battle_core::engine::legal_action_generator::LegalActionGenerator
+            .generate_actions(&sess.state, 0);
+        evidence.condition_contradicted = battle_ai::team_plan::script_when_contradicted(
+            raw_gamescript,
+            observed,
+            &sess.state,
+            0,
+            &legal,
+        );
         evidence
     }
 
@@ -7729,7 +7742,7 @@ pub fn advisor_set_plan_prior(my_gamescript: &str, observed_actions_json: &str) 
             .expect("已挂")
             .ingest(&sess.state, &sess.state.events);
     }
-    let evidence = battle_session::plan_milestone_evidence(sess);
+    let evidence = battle_session::plan_milestone_evidence(sess, my_gamescript, &observed);
     let hint = battle_ai::team_plan::plan_prior_hint_with_evidence(my_gamescript, &observed, &evidence);
     let status = match &hint {
         Some(h) => {
@@ -7745,6 +7758,8 @@ pub fn advisor_set_plan_prior(my_gamescript: &str, observed_actions_json: &str) 
                 // RM-AI-031：里程碑实时证据（折叠器未挂 = 全零，行为同旧）。
                 "milestonesCompleted": evidence.milestones_completed,
                 "milestonesLost": evidence.milestones_lost,
+                // RM-AI-031：条件矛盾因子（纯阵容静态 when × 已揭示 False；additive）。
+                "conditionContradicted": evidence.condition_contradicted,
             })
         }
         None => {
@@ -10427,6 +10442,43 @@ mod tests {
         let cleared: serde_json::Value =
             serde_json::from_str(&crate::advisor_set_plan_prior("", "[]")).unwrap();
         assert_eq!(cleared["status"], "none", "{cleared}");
+        let _ = battle_session::end();
+    }
+
+    /// RM-AI-031 剩余批 B：条件矛盾管线——剧本当前步 when（纯阵容静态）指向对手
+    /// 阵容里不存在的宠 ⇒ eval_when=False ⇒ conditionContradicted=true ⇒ confidence=0；
+    /// 条件指向在场对手 ⇒ 正常不判。
+    #[test]
+    fn advisor_script_when_contradiction_sets_confidence_zero() {
+        let _guard = test_session_lock();
+        let json = r#"{
+            "my": {"pets": [{
+                "name": "迪莫A", "types": ["light"], "hp": 150, "energy": 10, "energy_cap": 10,
+                "skills": [{"name": "光之冲击", "power": 90, "type": "light", "category": "magical", "energy_cost": 5}]
+            }]},
+            "enemy": {"pets": [{
+                "name": "水灵C", "types": ["water"], "hp": 160, "energy": 10, "energy_cap": 10,
+                "skills": [{"name": "水炮", "power": 110, "type": "water", "category": "magical", "energy_cost": 7}]
+            }]}
+        }"#;
+        let _ = battle_session::end();
+        battle_session::start(json, "Free", None).expect("开局成功");
+
+        // 条件指向对手阵容里不存在的宠 ⇒ 矛盾 ⇒ confidence 0。
+        let bad_plan = r#"{"schema":"team_gamescript/v1","steps":[{"goal":"setup_weather","when":{"text":"对手有龙炎王","status":"explicit","expr":{"kind":"opponent_has_pet","name":"龙炎王"}},"actions":[{"type":"skill","ref":12345}]}]}"#;
+        let applied: serde_json::Value =
+            serde_json::from_str(&crate::advisor_set_plan_prior(bad_plan, "[]")).unwrap();
+        assert_eq!(applied["status"], "applied", "{applied}");
+        assert_eq!(applied["conditionContradicted"], true, "{applied}");
+        assert_eq!(applied["confidence"], 0.0, "{applied}");
+
+        // 条件指向在场对手（水灵C）⇒ 不矛盾（confidence 1.0）。
+        let good_plan = r#"{"schema":"team_gamescript/v1","steps":[{"goal":"setup_weather","when":{"text":"对手有水灵C","status":"explicit","expr":{"kind":"opponent_has_pet","name":"水灵C"}},"actions":[{"type":"skill","ref":12345}]}]}"#;
+        let applied2: serde_json::Value =
+            serde_json::from_str(&crate::advisor_set_plan_prior(good_plan, "[]")).unwrap();
+        assert_eq!(applied2["status"], "applied", "{applied2}");
+        assert_eq!(applied2["conditionContradicted"], false, "{applied2}");
+        assert_eq!(applied2["confidence"], 1.0, "{applied2}");
         let _ = battle_session::end();
     }
 
