@@ -1779,8 +1779,20 @@ impl PetBattleState {
         self.apply_leader_form_info(direction)
     }
 
+    // 首领化时迁移已有层数，避免重复计算速度或多发一次回合开始事件。
+    fn inherit_warning(&mut self, was_warning: bool) {
+        if was_warning && self.is_leader_transformed && self.spec.trait_name.as_deref() == Some("先知") {
+            if let Some(n) = self.trait_buffs.remove("预警") {
+                if n > 0 {
+                    self.trait_buffs.insert("先知".to_owned(), n);
+                }
+            }
+        }
+    }
+
     /// 直接应用首领形态信息（标记/特性/名称/属性/种族值面板）；不走进化链、不触发钩子。
     fn apply_leader_form_info(&mut self, direction: Option<usize>) -> bool {
+        let was_warning = self.spec.trait_name.as_deref() == Some("预警");
         self.is_leader_transformed = true;
         let form = {
             let infos = &self.spec.leader_form_infos;
@@ -1807,6 +1819,7 @@ impl PetBattleState {
         if let Some(bs) = leader_base_stats {
             self.apply_leader_base_stats(&bs);
         }
+        self.inherit_warning(was_warning);
         true
     }
 
@@ -1958,6 +1971,7 @@ impl PetBattleState {
     /// - HP 不重算（2026-07-27 用户确认：进化之力不重算 maxHp）；
     /// - 特性切换受 trait_locked 约束（退化后再进化保持原特性）。
     pub fn evolve_up(&mut self) -> bool {
+        let was_warning = self.spec.trait_name.as_deref() == Some("预警");
         let Some(chain) = self.spec.devolution_chain.as_ref() else {
             return false;
         };
@@ -2000,6 +2014,7 @@ impl PetBattleState {
                 self.spec.name = n.clone();
             }
         }
+        self.inherit_warning(was_warning);
         true
     }
 
@@ -3609,6 +3624,26 @@ mod level_stat_recompute_tests {
             "首领形态面板 = 同个体/性格/培养 + 首领种族值"
         );
         assert_eq!(pet.max_hp, old_max_hp, "max_hp 不重算（既有进化之力口径）");
+    }
+
+    #[test]
+    fn warning_converts_once_on_direct_or_observed_leader_change() {
+        for observed in [false, true] {
+            let spec = BattlePetSpec {
+                trait_name: Some("预警".into()),
+                has_leader_form: true,
+                leader_trait_name: Some("先知".into()),
+                ..Default::default()
+            };
+            let mut pet = PetBattleState::new(spec, 1, 100, 0, 0);
+            pet.trait_buffs.insert("预警".into(), 4);
+            assert!(!pet.apply_observed_leader_form("其他"));
+            assert_eq!(pet.trait_buffs.get("预警"), Some(&4));
+            assert!(if observed { pet.apply_observed_leader_form("先知") } else { pet.transform_to_leader() });
+            assert!(!pet.trait_buffs.contains_key("预警"));
+            assert!(!pet.transform_to_leader());
+            assert_eq!(pet.trait_buffs.get("先知"), Some(&4));
+        }
     }
 
     /// ADR-484：协议观测到首领形态特性名时按方向应用（只命中首领特性才生效，幂等）。
