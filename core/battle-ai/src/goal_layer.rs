@@ -12,10 +12,14 @@
 //!   （防御技可用窗口的 v1 定义；冷却/未解锁由合法集枚举天然排除）。
 //! - `goal_conflict_pairs`：互斥翻车对判定（`on_conflict = strict_order`，按词表
 //!   `GoalEntry.priority`；缺省等权 0 ⇒ 退化为同回合不同目标 Completed+Lost 代理）。
+//! - `estimate_rounds_window`：回合窗估计（契约 §2 `eta_rounds_est` / §5 `estimate`
+//!   口径）——直接搬运引擎 K 段杀线快照（同源伤害估算，不另算公式、不做跨命格外推）；
+//!   显式 `estimate = true` 标签（非真值）。
 
 use battle_core::gamescript::{GoalTransition, TransitionKind};
 use battle_core::models::battle_action::BattleAction;
 use battle_core::models::battle_state::BattleState;
+use battle_core::state_encoder::StateEncoder;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -115,6 +119,51 @@ pub fn build_resource_ledger(
         my_hp_pct: hp_pct(my_pet),
         opp_hp_pct: hp_pct(opp_pet),
         my_defense_ready,
+    }
+}
+
+/// 回合窗估计（goal_layer/v1 契约 §2 `eta_rounds_est` / §5 `estimate` 口径）。
+///
+/// ## 当前实际实现效果
+/// - 直接搬运引擎 K 段杀线快照（`StateEncoder::kill_race_snapshot`，与特征编码
+///   `KillRaceSnapshot` 同源伤害估算，**不另写伤害公式**——L1-018/L1-016）。
+/// - **不做跨命格/跨后备外推**（外推需经校准的模型估计，缺验证前不编造——L1-019）；
+///   命格字段只搬运公开观测 `BattleSide.lives`（与 `ResourceLedger` 同源）。
+/// - 杀不动（伤害 ≤ 0 / 对侧缺失）字段显式 `None`，不填 0 冒充。
+/// - `estimate` 恒 `true`：消费方必须按「模型估计非真值」透传（契约 §5）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RoundsWindowEstimate {
+    /// 我方在场宠击倒敌方在场宠所需回合（`KillRaceSnapshot.my_hit_to_kill_turns`）。
+    pub my_ko_active_rounds: Option<u32>,
+    /// 敌方在场宠击倒我方在场宠所需回合（`enemy_hit_to_kill_turns`）。
+    pub opp_ko_active_rounds: Option<u32>,
+    /// 我方最快后备宠上手击倒敌方在场宠所需回合。
+    pub my_backup_ko_rounds: Option<u32>,
+    /// 敌方最快后备宠上手击倒我方在场宠所需回合。
+    pub opp_backup_ko_rounds: Option<u32>,
+    /// 杀线差（my − opp；正 = 我先杀；任一方杀不动 → None）。
+    pub race_margin_rounds: Option<i32>,
+    /// 我方剩余命格（公开观测）。
+    pub my_lives: Option<i32>,
+    /// 对手剩余命格（公开观测）。
+    pub opp_lives: Option<i32>,
+    /// 显式估计标签（契约 §5：estimate 不冒充真值；恒 true）。
+    pub estimate: bool,
+}
+
+/// 构造回合窗估计（纯读，不修改任何状态；目标层无决策权）。
+pub fn estimate_rounds_window(state: &BattleState, my_side: usize) -> RoundsWindowEstimate {
+    let snap = StateEncoder::kill_race_snapshot(state, my_side);
+    let opp_side = if my_side == 0 { 1 } else { 0 };
+    RoundsWindowEstimate {
+        my_ko_active_rounds: snap.my_hit_to_kill_turns,
+        opp_ko_active_rounds: snap.enemy_hit_to_kill_turns,
+        my_backup_ko_rounds: snap.my_backup_best_hit_to_kill_turns,
+        opp_backup_ko_rounds: snap.enemy_backup_best_hit_to_kill_turns,
+        race_margin_rounds: snap.kill_race_margin_turns(),
+        my_lives: state.sides.get(my_side).map(|s| s.lives),
+        opp_lives: state.sides.get(opp_side).map(|s| s.lives),
+        estimate: true,
     }
 }
 
@@ -329,5 +378,33 @@ mod tests {
             tr("b", TransitionKind::Lost, 3),
         ];
         assert!(goal_conflict_pairs(&cross, &prios).is_empty());
+    }
+
+    // ── 回合窗估计（eta_rounds_est / estimate 口径）────────────────────────
+
+    #[test]
+    fn rounds_window_estimate_mirrors_kill_race_snapshot_with_estimate_flag() {
+        let st = fixture_state(true);
+        let snap = StateEncoder::kill_race_snapshot(&st, 0);
+        let e = estimate_rounds_window(&st, 0);
+        assert!(e.estimate, "显式 estimate 标签恒 true（非真值）");
+        assert_eq!(e.my_ko_active_rounds, snap.my_hit_to_kill_turns);
+        assert_eq!(e.opp_ko_active_rounds, snap.enemy_hit_to_kill_turns);
+        assert_eq!(e.my_backup_ko_rounds, snap.my_backup_best_hit_to_kill_turns);
+        assert_eq!(e.opp_backup_ko_rounds, snap.enemy_backup_best_hit_to_kill_turns);
+        assert_eq!(e.race_margin_rounds, snap.kill_race_margin_turns());
+        assert_eq!(e.my_lives, Some(3));
+        assert_eq!(e.opp_lives, Some(2));
+    }
+
+    #[test]
+    fn rounds_window_estimate_missing_side_is_none_not_fake() {
+        let mut half = fixture_state(true);
+        half.sides.truncate(1);
+        let e = estimate_rounds_window(&half, 0);
+        assert_eq!(e.opp_lives, None, "缺侧不伪造");
+        assert_eq!(e.opp_ko_active_rounds, None);
+        assert_eq!(e.my_lives, Some(3));
+        assert!(e.estimate);
     }
 }

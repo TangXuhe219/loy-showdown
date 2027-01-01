@@ -7764,6 +7764,9 @@ pub fn advisor_set_plan_prior(my_gamescript: &str, observed_actions_json: &str) 
                 "conditionContradicted": evidence.condition_contradicted,
                 // RM-AI-031 呈现路：确定性重规划建议（additive）。
                 "replanAdvice": replan,
+                // RM-AI-031 剩余：回合窗估计（eta_rounds_est 首片；引擎杀线快照，
+                // 显式 estimate=true 非真值；additive）。
+                "etaRoundsEst": battle_ai::goal_layer::estimate_rounds_window(&sess.state, 0),
             })
         }
         None => {
@@ -10477,6 +10480,9 @@ mod tests {
         assert_eq!(applied["confidence"], 0.0, "{applied}");
         // RM-AI-031 呈现路：矛盾触发 replan_advice（建议非动作）。
         assert_eq!(applied["replanAdvice"]["kind"], "condition_contradicted", "{applied}");
+        // RM-AI-031 剩余：回合窗估计（eta_rounds_est 首片；additive，显式 estimate 标签）。
+        assert_eq!(applied["etaRoundsEst"]["estimate"], true, "{applied}");
+        assert!(applied["etaRoundsEst"]["my_lives"].is_i64(), "{applied}");
 
         // 条件指向在场对手（水灵C）⇒ 不矛盾（confidence 1.0）。
         let good_plan = r#"{"schema":"team_gamescript/v1","steps":[{"goal":"setup_weather","when":{"text":"对手有水灵C","status":"explicit","expr":{"kind":"opponent_has_pet","name":"水灵C"}},"actions":[{"type":"skill","ref":12345}]}]}"#;
