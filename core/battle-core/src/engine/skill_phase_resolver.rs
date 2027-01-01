@@ -199,6 +199,10 @@ impl SkillPhaseResolver {
                             continue;
                         }
                         let actor = state.sides[i].current_pet();
+                        if actor.action_skill_ref(*skill_index).is_some_and(|s| actor.blocks_devolved_skill(s)) {
+                            state.add_log("  [拒绝] 退化期间不能使用传说专属技能".to_owned());
+                            continue;
+                        }
                         if actor.action_skill_ref(*skill_index).is_some_and(|s| s.name == "疾风涡轮") {
                             state.add_log("  [拒绝] 疾风涡轮只能自动触发".to_owned());
                             continue;
@@ -249,7 +253,9 @@ impl SkillPhaseResolver {
                 }
                 if let Some(swift) = engine.ability_hooks.check_swift(state, i) {
                     let swift_idx = swift.skill_index.max(0) as usize;
+                    let actor = state.sides[i].current_pet();
                     if swift_idx < Self::runtime_skill_count(state, i)
+                        && !actor.action_skill_ref(swift_idx).is_some_and(|s| actor.blocks_devolved_skill(s))
                         && !engine.ability_hooks.is_skill_slot_disabled(state, i, swift_idx as i32)
                         && Self::preview_effective_energy_cost(state, engine, i, swift_idx) <= state.sides[i].current_pet().energy {
                         // P1-5：迅捷触发后消费一次性入场标记（对齐 Dart check_swift 内 remove），
@@ -338,7 +344,9 @@ impl SkillPhaseResolver {
                 state.sides[i].current_pet().spec.name,
                 Self::resolve_skill_at(state, i, charged_idx).name
             ));
-            skill_actions[i] = Some(charged_idx);
+            skill_actions[i] = (!state.sides[i].current_pet()
+                .blocks_devolved_skill(&Self::resolve_skill_at(state, i, charged_idx)))
+                .then_some(charged_idx);
             // 原 skillChoice 属于被覆盖的技能，对锁定技能无效；仅当该选择确实来自
             // 被锁定的一方时清除（current_skill_choice 为单槽，最后写入者胜）。
             if matches!(
@@ -1706,7 +1714,10 @@ impl SkillPhaseResolver {
             return true;
         }
         let count = pet.carried_skills_override.as_ref().unwrap_or(&pet.spec.skills).len();
-        let Some(slot) = (0..count).find(|&i| Self::resolve_skill_at(state, side, i).name == "疾风涡轮")
+        let Some(slot) = (0..count).find(|&i| {
+            let skill = Self::resolve_skill_at(state, side, i);
+            skill.name == "疾风涡轮" && !pet.blocks_devolved_skill(&skill)
+        })
             else { return true; };
         state.sides[side].current_pet_mut().wing_skill_use_count -= engine.rules().param_i32(817, 3);
         state.add_log(format!("    [疾风涡轮] 翼系技能累计 {v0} 次，额外释放！",
@@ -1752,6 +1763,11 @@ impl SkillPhaseResolver {
         // Resolve once. An extra use replays the paid skill even if it moved the team slots.
         let actor = state.sides[attacker_idx].current_idx;
         let skill = repeat.unwrap_or_else(|| Self::resolve_skill_at(state, attacker_idx, skill_index));
+        // 选招后可能被先手萌化，追加释放也须按当前阶位重新检查。
+        if state.sides[attacker_idx].current_pet().blocks_devolved_skill(&skill) {
+            state.add_log(format!("  [拒绝] 退化期间不能使用传说专属技能「{}」", skill.name));
+            return true;
+        }
         if !chained && state.sides[attacker_idx].current_pet().skill_cooldowns.contains_key(&skill.name) {
             let name = &skill.name;
             state.add_log(format!(
@@ -4569,6 +4585,70 @@ mod tests {
             None,
             |_, _| 1.0,
         )
+    }
+
+    fn devolved_fixture(name: &str, flagged: bool) -> BattleState {
+        use crate::models::battle_pet_spec::DevolutionStage;
+        let mut state = make_state(None, None, name, 40, "physical", None);
+        let pet = state.sides[0].current_pet_mut();
+        pet.spec.skills[0].legendary_exclusive = flagged;
+        pet.spec.devolution_chain = Some(vec![DevolutionStage {
+            hp: 100, attack: 100, magic_attack: 100, defense: 100,
+            magic_defense: 100, speed: 100, ..Default::default()
+        }; 3]);
+        pet.sync_moe_stacks_from_protocol(2);
+        assert_eq!(pet.evolution_stage_index, Some(0));
+        state
+    }
+
+    fn offers_first_slot(state: &BattleState) -> bool {
+        crate::engine::LegalActionGenerator.generate_actions(state, 0).iter()
+            .any(|a| matches!(a, BattleAction::UseSkill { skill_index: 0, .. }))
+    }
+
+    #[test]
+    fn devolved_exclusives_require_full_recovery() {
+        for name in ["过山车", "疾风连袭", "恶念交换", "做好事", "吃独食",
+                     "月蚀", "荒芜之噬", "圣龙狂斩", "标记专属"] {
+            let mut state = devolved_fixture(name, name == "标记专属");
+            assert!(!offers_first_slot(&state), "{name}");
+            state.sides[0].current_pet_mut().sync_moe_stacks_from_protocol(1);
+            assert!(!offers_first_slot(&state), "{name}");
+            state.sides[0].current_pet_mut().sync_moe_stacks_from_protocol(0);
+            assert!(offers_first_slot(&state), "{name}");
+        }
+        assert!(offers_first_slot(&devolved_fixture("普通攻击", false)));
+    }
+
+    #[test]
+    fn devolved_exclusive_rechecks_execution_and_initial_stage() {
+        let engine = make_engine();
+        let mut state = devolved_fixture("标记专属", true);
+        let energy = state.sides[0].current_pet().energy;
+        let hp = state.sides[1].current_pet().current_hp;
+        use_skill(&mut state, &engine);
+        SkillPhaseResolver::execute_skill_for_side(&mut state, &engine, 0, 0);
+        assert_eq!(state.sides[0].current_pet().energy, energy);
+        assert_eq!(state.sides[1].current_pet().current_hp, hp);
+        let pet = state.sides[0].current_pet_mut();
+        pet.spec.initial_evolution_index = Some(0);
+        assert!(offers_first_slot(&state));
+        use_skill(&mut state, &engine);
+        assert!(state.sides[1].current_pet().current_hp < hp);
+    }
+
+    #[test]
+    fn devolved_turbine_does_not_spend_trigger_or_announce_release() {
+        let engine = make_engine();
+        let mut state = devolved_fixture("疾风涡轮", false);
+        let threshold = engine.rules().param_i32(817, 3);
+        state.sides[0].current_pet_mut().wing_skill_use_count = threshold;
+        SkillPhaseResolver::release_turbine(&mut state, &engine, 0, 0);
+        assert_eq!(state.sides[0].current_pet().wing_skill_use_count, threshold);
+        assert!(!state.log.iter().any(|s| s.contains("额外释放")));
+        state.sides[0].current_pet_mut().sync_moe_stacks_from_protocol(0);
+        SkillPhaseResolver::release_turbine(&mut state, &engine, 0, 0);
+        assert!(state.log.iter().any(|s| s.contains("额外释放")));
     }
 
     /// 让 side 0 对 side 1 使用第 0 个技能，返回结算后的 state。

@@ -71,7 +71,11 @@ impl BattleSkillSpec {
     #[inline]
     pub fn is_morph_target(&self) -> bool {
         // Older snapshots omit the flag. Ownership does not change eligibility.
-        !self.is_common && !self.legendary_exclusive && !matches!(
+        !self.is_common && !self.is_legendary_exclusive()
+    }
+
+    pub(crate) fn is_legendary_exclusive(&self) -> bool {
+        self.legendary_exclusive || matches!(
             self.name.as_str(),
             "过山车" | "疾风连袭" | "恶念交换" | "疾风涡轮" | "做好事"
                 | "吃独食" | "月蚀" | "荒芜之噬" | "圣龙狂斩"

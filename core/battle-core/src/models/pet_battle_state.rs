@@ -1349,6 +1349,15 @@ impl PetBattleState {
         self.skill_face_source = source;
     }
 
+    /// 萌化可能只解除首领形态或已到链底。仅低于入场阶位时禁用专属。
+    pub(crate) fn blocks_devolved_skill(&self, skill: &BattleSkillSpec) -> bool {
+        let Some(stage) = self.evolution_stage_index else { return false };
+        let start = self.spec.initial_evolution_index.or_else(|| {
+            self.spec.devolution_chain.as_ref()?.len().checked_sub(1).map(|i| i as i32)
+        });
+        start.is_some_and(|i| stage < i) && skill.is_legendary_exclusive()
+    }
+
     /// Slot overlays in execution order; resonance-only actions are handled by the engine.
     pub fn action_skill_ref(&self, index: usize) -> Option<&BattleSkillSpec> {
         let face = self.carried_skills_override.as_deref().unwrap_or(&self.spec.skills);
