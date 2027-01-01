@@ -140,7 +140,9 @@ mod run {
     use anyhow::Context;
     use battle_ai::perception::intent::{SkillBucketTable, TemplateKind, TemplateVariant};
     use battle_ai::rng::SimpleRng;
-    use battle_core::gamescript::{ClusterId, EffectBindings, GoalVocabFile};
+    use battle_core::gamescript::{
+        ClusterId, EffectBindings, GoalTransition, GoalVocabFile, TransitionKind,
+    };
     use battle_core::models::battle_action::BattleAction;
     use battle_core::models::battle_event::BattleEvent;
     use self_play::ai_bench::{self, PoolConfig};
@@ -220,6 +222,9 @@ mod run {
                 .with_context(|| format!("读取绑定表失败: {}", bindings_path.display()))?,
         )?;
         let vocab_version = vocab.vocab_version.clone();
+        // RM-AI-031 互斥翻车 strict_order 判定：goal id → priority（词表缺省 = 0 等权）。
+        let goal_priorities: HashMap<String, i32> =
+            vocab.goals.iter().map(|g| (g.id.clone(), g.priority)).collect();
 
         // ── 骨架来源：authored 库（其余臂）或队卡适配（teamcard 臂）──
         let teamcard_arm = args.arm == "teamcard";
@@ -447,7 +452,14 @@ mod run {
         }
 
         // ── summary.json（本臂口径；从 JSONL result 行单源聚合）──
-        write_summary(&out_dir, &jsonl_path, args, &vocab_version, &identity_gaps)?;
+        write_summary(
+            &out_dir,
+            &jsonl_path,
+            args,
+            &vocab_version,
+            &identity_gaps,
+            &goal_priorities,
+        )?;
         println!("JSONL: {}", jsonl_path.display());
         println!("summary: {}", out_dir.join("summary.json").display());
         Ok(0)
@@ -711,6 +723,7 @@ mod run {
         args: &Args,
         vocab_version: &str,
         identity_gaps: &[String],
+        goal_priorities: &HashMap<String, i32>,
     ) -> anyhow::Result<()> {
         let content = std::fs::read_to_string(jsonl_path)?;
         let mut games = 0u32;
@@ -723,12 +736,16 @@ mod run {
         let mut gap_counts: HashMap<String, u32> = HashMap::new();
         // RM-AI-031 目标条件评估切片（consume result 行 annotation.goal_transitions）：
         // 达成代价 v1 = 每局每 goal 首次 Completed 的 turn（达成回合数口径）；
-        // 互斥翻车 v1 = 同 turn 内 Completed 与 Lost 并存的局数（无冲突配置下的保守代理）。
+        // 互斥翻车 = on_conflict strict_order 判定（单词表 priority；缺省等权 0）。
         let mut completion_turns: HashMap<String, Vec<u32>> = HashMap::new();
         let mut goal_conflict_games = 0u32;
-        // RM-AI-031 资源消耗型达成代价 v2：goal Completed 时资源账本快照（my_energy / my_lives）。
+        let mut conflict_pair_games: HashMap<(String, String), u32> = HashMap::new();
+        // RM-AI-031 资源消耗型达成代价 v2：goal Completed 时资源账本快照
+        // （my_energy / my_lives / my_hp_pct / my_resonance_uses_left）。
         let mut cost_energy: HashMap<String, Vec<f64>> = HashMap::new();
         let mut cost_lives: HashMap<String, Vec<f64>> = HashMap::new();
+        let mut cost_hp_pct: HashMap<String, Vec<f64>> = HashMap::new();
+        let mut cost_resonance: HashMap<String, Vec<f64>> = HashMap::new();
         for line in content.lines() {
             let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else { continue };
             if v["type"] != "result" {
@@ -753,32 +770,46 @@ mod run {
                         .collect()
                 })
                 .unwrap_or_default();
-            // RM-AI-031 目标条件评估切片：达成代价（首次 Completed 的 turn）+ 互斥翻车代理。
+            // RM-AI-031 目标条件评估切片：达成代价（首次 Completed 的 turn）+
+            // 互斥翻车 strict_order 判定（goal_layer::goal_conflict_pairs）。
             if let Some(ts) = ann["goal_transitions"].as_array() {
                 let mut seen_goals: std::collections::HashSet<&str> =
                     std::collections::HashSet::new();
-                let mut turn_flags: HashMap<u64, (bool, bool)> = HashMap::new();
+                let mut transitions: Vec<GoalTransition> = Vec::new();
                 for t in ts {
-                    let turn = t["turn"].as_u64().unwrap_or(0);
-                    let f = turn_flags.entry(turn).or_insert((false, false));
+                    let turn = t["turn"].as_u64().unwrap_or(0) as u32;
+                    let Some(goal) = t["goal"].as_str() else { continue };
                     match t["kind"].as_str() {
                         Some("completed") => {
-                            f.0 = true;
-                            if let Some(goal) = t["goal"].as_str() {
-                                if seen_goals.insert(goal) {
-                                    completion_turns
-                                        .entry(goal.to_string())
-                                        .or_default()
-                                        .push(turn as u32);
-                                }
+                            transitions.push(GoalTransition {
+                                goal: goal.to_string(),
+                                kind: TransitionKind::Completed,
+                                turn,
+                                actor: None,
+                            });
+                            if seen_goals.insert(goal) {
+                                completion_turns
+                                    .entry(goal.to_string())
+                                    .or_default()
+                                    .push(turn);
                             }
                         }
-                        Some("lost") => f.1 = true,
+                        Some("lost") => transitions.push(GoalTransition {
+                            goal: goal.to_string(),
+                            kind: TransitionKind::Lost,
+                            turn,
+                            actor: None,
+                        }),
                         _ => {}
                     }
                 }
-                if turn_flags.values().any(|(c, l)| *c && *l) {
+                let pairs =
+                    battle_ai::goal_layer::goal_conflict_pairs(&transitions, goal_priorities);
+                if !pairs.is_empty() {
                     goal_conflict_games += 1;
+                    for p in pairs {
+                        *conflict_pair_games.entry(p).or_insert(0) += 1;
+                    }
                 }
             }
             // RM-AI-031 资源消耗型达成代价 v2：annotation.goal_cost_evidence 达成时资源快照。
@@ -790,6 +821,12 @@ mod run {
                     }
                     if let Some(l) = r["ledger"]["my_lives"].as_f64() {
                         cost_lives.entry(g.to_string()).or_default().push(l);
+                    }
+                    if let Some(h) = r["ledger"]["my_hp_pct"].as_f64() {
+                        cost_hp_pct.entry(g.to_string()).or_default().push(h);
+                    }
+                    if let Some(c) = r["ledger"]["my_resonance_uses_left"].as_f64() {
+                        cost_resonance.entry(g.to_string()).or_default().push(c);
                     }
                 }
             }
@@ -851,23 +888,29 @@ mod run {
                 serde_json::json!({"goal": goal, "all_emitted_games": done, "games": total}))
                 .collect::<Vec<_>>(),
             // RM-AI-031 目标条件评估切片：达成代价 v1（达成回合数口径——每局首次
-            // Completed 的 turn 均值；资源消耗型代价缓批）与互斥翻车 v1（同 turn
-            // Completed+Lost 并存局数代理；真 on_conflict 判定缓批）。
+            // Completed 的 turn 均值）与互斥翻车（on_conflict strict_order 判定）。
             "goal_cost": completion_turns.iter().map(|(goal, turns)| {
                 let mean = turns.iter().sum::<u32>() as f64 / turns.len().max(1) as f64;
                 serde_json::json!({"goal": goal, "games_completed": turns.len(), "mean_completion_turn": mean,
-                    // RM-AI-031 资源消耗型达成代价 v2：达成时资源快照均值（my_energy / my_lives；无样本 null）。
+                    // RM-AI-031 资源消耗型达成代价 v2：达成时资源快照均值
+                    // （my_energy / my_lives / my_hp_pct / my_resonance_uses_left；无样本 null）。
                     "mean_my_energy_at_completion": mean_or_null(cost_energy.get(goal)),
-                    "mean_my_lives_at_completion": mean_or_null(cost_lives.get(goal))})
+                    "mean_my_lives_at_completion": mean_or_null(cost_lives.get(goal)),
+                    "mean_my_hp_pct_at_completion": mean_or_null(cost_hp_pct.get(goal)),
+                    "mean_my_resonance_uses_left_at_completion": mean_or_null(cost_resonance.get(goal))})
             }).collect::<Vec<_>>(),
             "goal_conflict_games": goal_conflict_games,
             "goal_conflict_rate": goal_conflict_games as f64 / n,
+            // RM-AI-031 互斥翻车对分布（on_conflict strict_order；按 lost/completed 对计数）。
+            "goal_conflict_pairs": conflict_pair_games.iter().map(|((lost, completed), games)|
+                serde_json::json!({"lost_goal": lost, "completed_goal": completed, "games": games}))
+                .collect::<Vec<_>>(),
             "vocab_version": vocab_version,
             "gaps": {
                 "identity": identity_gaps,
                 "adapter_gap_counts": gap_counts,
                 "unverified_goals": unverified_totals,
-                "note": "①天 weather id 映射未定（DBT-DATA-091②）→ weather_skipped、setup_weather 恒 Unknown 属预期；②冻结族 20580010 不在任何绑定类；③状态/能量/在场差分按决策点快照差归上一回合；④决策时合法集仅 skeleton 臂有（其余臂 null，不猜）；⑤goal_completion = parser 谓词转移口径，step_emission 仅动作发出口径（二者不等价）；⑥goal_cost 达成代价 v1 = 达成回合数口径（首次 Completed 的 turn 均值；资源消耗型代价缓批）；⑦goal_conflict_games 互斥翻车 v1 = 同 turn Completed+Lost 并存局数代理（无冲突配置，保守近似；真互斥对判定缓批）；⑧goal_cost 的 mean_my_energy_at_completion/mean_my_lives_at_completion = 资源消耗型达成代价 v2（达成时 ResourceLedger 快照；近似口径：取 Completed 被观测到的下一个决策点 state，可能含回合初回能微偏；无样本 null）",
+                "note": "①天 weather id 映射未定（DBT-DATA-091②）→ weather_skipped、setup_weather 恒 Unknown 属预期；②冻结族 20580010 不在任何绑定类；③状态/能量/在场差分按决策点快照差归上一回合；④决策时合法集仅 skeleton 臂有（其余臂 null，不猜）；⑤goal_completion = parser 谓词转移口径，step_emission 仅动作发出口径（二者不等价）；⑥goal_cost 达成代价 v1 = 达成回合数口径（首次 Completed 的 turn 均值；资源消耗型 v2 见 ⑧）；⑦goal_conflict_games 互斥翻车 = on_conflict strict_order 判定（同回合不同目标：Lost 优先级 ≥ Completed 优先级 ⇒ 翻车；词表 priority 缺省等权 0 ⇒ 退化为 Completed+Lost 并存代理，不计同 goal 失守再达成）；goal_conflict_pairs = 翻车对分布；⑧goal_cost 的 mean_my_energy_at_completion/mean_my_lives_at_completion/mean_my_hp_pct_at_completion/mean_my_resonance_uses_left_at_completion = 资源消耗型达成代价 v2（达成时 ResourceLedger 快照；近似口径：取 Completed 被观测到的下一个决策点 state，可能含回合初回能微偏；无样本 null）",
             },
         });
         std::fs::write(out_dir.join("summary.json"), serde_json::to_string_pretty(&summary)?)?;
@@ -946,6 +989,10 @@ mod tests {
         assert!(
             summary.get("goal_conflict_games").is_some(),
             "goal_conflict_games 应存在: {summary}"
+        );
+        assert!(
+            summary.get("goal_conflict_pairs").is_some(),
+            "goal_conflict_pairs 应存在（strict_order 翻车对分布）: {summary}"
         );
     }
 
