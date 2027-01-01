@@ -1707,6 +1707,7 @@ mod tests {
                         id: id.into(),
                         name: id.into(),
                         priority: 0,
+                        goal_type: String::new(),
                         predicate,
                         phi: None,
                     })
@@ -2209,6 +2210,7 @@ mod tests {
             id: "shadow_dup".into(),
             name: named.name.clone(),
             priority: 0,
+            goal_type: String::new(),
             predicate: json!({"complete": {"all_of": []}, "fail": {"any_of": []}}),
             phi: None,
         });
