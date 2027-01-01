@@ -45,6 +45,10 @@ pub struct GoalEntry {
     /// 且不同目标）⇒ 记互斥翻车（`battle_ai::goal_layer::goal_conflict_pairs`）。
     #[serde(default)]
     pub priority: i32,
+    /// 目标类型（additive 元数据，ADR-593 D6）：`"achieve"` | `"maintain"` | `"deny"`；
+    /// 缺省 / 旧词表 / 未知串 = achieve（见 [`GoalEntry::goal_type_or_default`]）。
+    #[serde(default)]
+    pub goal_type: String,
     /// 声明式谓词：`{"complete": Cond, "fail": Cond}`（Cond 见模块注释）。
     pub predicate: Value,
     /// Φ/T/A 语义投影（ADR-466 D6：goal↔Φ/T/A 对表 SSOT = 词表 phi 字段）。
@@ -52,6 +56,35 @@ pub struct GoalEntry {
     /// （battle-ai 意图层骨架投影）phi 缺失时报错不猜测。
     #[serde(default)]
     pub phi: Option<GoalPhi>,
+}
+
+impl GoalEntry {
+    /// 解析目标类型；空串 / 未知串按 achieve 容错（不报错，旧词表行为不变）。
+    pub fn goal_type_or_default(&self) -> GoalType {
+        GoalType::parse(&self.goal_type)
+    }
+}
+
+/// goal 目标类型（ADR-593 D6 / `team_gamescript/v3` 契约 §2.1）：
+/// `achieve` = 达成型（缺省）；`maintain` = 维持型（完成后被清可再次达成，失守可逆）；
+/// `deny` = 阻止型（对手条件成立为可逆失守）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GoalType {
+    #[default]
+    Achieve,
+    Maintain,
+    Deny,
+}
+
+impl GoalType {
+    /// 容错解析：`maintain` / `deny` 精确命中，其余（含空串 / 缺省 / 未知串）一律按 achieve。
+    pub fn parse(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "maintain" => GoalType::Maintain,
+            "deny" => GoalType::Deny,
+            _ => GoalType::Achieve,
+        }
+    }
 }
 
 /// goal 词条的语义投影（对表 SSOT 字段，ADR-466 D6）：
@@ -575,6 +608,7 @@ mod tests {
                 id: id.into(),
                 name: id.into(),
                 priority: 0,
+                goal_type: String::new(),
                 predicate: json!({ "complete": complete, "fail": fail }),
                 phi: None,
             }],
@@ -691,8 +725,8 @@ mod tests {
         let v = GoalVocabFile {
             vocab_version: "t".into(),
             goals: vec![
-                GoalEntry { id: "pivot".into(), name: "p".into(), priority: 0, predicate: json!({"complete": json!({"all_of":[{"kind":"switched_in"}]}), "fail": json!({"any_of":[{"kind":"actor_dead"}]}) }), phi: None },
-                GoalEntry { id: "energy_bank".into(), name: "e".into(), priority: 0, predicate: json!({"complete": json!({"all_of":[{"kind":"energy_at_least","holder":"executor_any","min":8}]}), "fail": json!({"any_of":[{"kind":"actor_dead"}]}) }), phi: None },
+                GoalEntry { id: "pivot".into(), name: "p".into(), priority: 0, goal_type: String::new(), predicate: json!({"complete": json!({"all_of":[{"kind":"switched_in"}]}), "fail": json!({"any_of":[{"kind":"actor_dead"}]}) }), phi: None },
+                GoalEntry { id: "energy_bank".into(), name: "e".into(), priority: 0, goal_type: String::new(), predicate: json!({"complete": json!({"all_of":[{"kind":"energy_at_least","holder":"executor_any","min":8}]}), "fail": json!({"any_of":[{"kind":"actor_dead"}]}) }), phi: None },
             ],
         };
         let mut p = GamescriptParser::new(v, bindings(), members(), opponents());
@@ -713,8 +747,8 @@ mod tests {
         let v = GoalVocabFile {
             vocab_version: "t".into(),
             goals: vec![
-                GoalEntry { id: "sweep".into(), name: "s".into(), priority: 0, predicate: json!({"complete": json!({"all_of":[{"kind":"actor_on_field"},{"kind":"damage_by_actor","min_hits":1}]}), "fail": json!({"any_of":[{"kind":"actor_dead"}]}) }), phi: None },
-                GoalEntry { id: "break_wall".into(), name: "b".into(), priority: 0, predicate: json!({"complete": json!({"all_of":[{"kind":"opponent_dead_count","min":1}]}), "fail": json!({"any_of":[{"kind":"actor_dead"}]}) }), phi: None },
+                GoalEntry { id: "sweep".into(), name: "s".into(), priority: 0, goal_type: String::new(), predicate: json!({"complete": json!({"all_of":[{"kind":"actor_on_field"},{"kind":"damage_by_actor","min_hits":1}]}), "fail": json!({"any_of":[{"kind":"actor_dead"}]}) }), phi: None },
+                GoalEntry { id: "break_wall".into(), name: "b".into(), priority: 0, goal_type: String::new(), predicate: json!({"complete": json!({"all_of":[{"kind":"opponent_dead_count","min":1}]}), "fail": json!({"any_of":[{"kind":"actor_dead"}]}) }), phi: None },
             ],
         };
         let mut p = GamescriptParser::new(v, bindings(), members(), opponents());
@@ -818,5 +852,29 @@ mod tests {
         .expect("旧词表缺 priority 必须可解析");
         let got: Vec<i32> = v.goals.iter().map(|g| g.priority).collect();
         assert_eq!(got, vec![0, 2, -1], "缺省=0 等权；显式值原样保留（strict_order 优先级）");
+    }
+
+    #[test]
+    fn goal_type_defaults_to_achieve_and_tolerates_unknown() {
+        let v: GoalVocabFile = serde_json::from_value(json!({
+            "vocab_version": "t",
+            "goals": [
+                {"id": "a", "name": "a", "predicate": {}},
+                {"id": "m", "name": "m", "goal_type": "maintain", "predicate": {}},
+                {"id": "d", "name": "d", "goal_type": "deny", "predicate": {}},
+                {"id": "u", "name": "u", "goal_type": "no_such_type", "predicate": {}}
+            ]
+        }))
+        .expect("缺省/未知 goal_type 不得报错");
+        let got: Vec<GoalType> = v.goals.iter().map(|g| g.goal_type_or_default()).collect();
+        assert_eq!(
+            got,
+            vec![
+                GoalType::Achieve,
+                GoalType::Maintain,
+                GoalType::Deny,
+                GoalType::Achieve
+            ]
+        );
     }
 }

@@ -598,6 +598,7 @@ mod tests {
                 id: "sweep".into(),
                 name: "s".into(),
                 priority: 0,
+                goal_type: String::new(),
                 predicate: json!({
                     "complete": {"all_of": [{"kind": "actor_on_field"}, {"kind": "damage_by_actor", "min_hits": 1}]},
                     "fail": {"any_of": [{"kind": "actor_dead"}]}
@@ -763,6 +764,7 @@ mod tests {
                 id: "lead".into(),
                 name: "l".into(),
                 priority: 0,
+                goal_type: String::new(),
                 predicate: json!({
                     "complete": {"all_of": [{"kind": "effect_on", "effect": "<首领化特性效果>", "holder": "executor_actor", "min_stacks": 1}]},
                     "fail": {"any_of": [{"kind": "actor_dead"}]}
