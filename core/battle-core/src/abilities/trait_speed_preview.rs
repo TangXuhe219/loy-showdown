@@ -43,7 +43,7 @@ impl TraitSpeedBonusEntry {
             format!("{}%", value.trim_end_matches('0').trim_end_matches('.'))
         } else { return };
         let suffix = match self.trait_name {
-            "先知" => "/层（可叠加）".to_string(),
+            "预警" | "先知" => "/层（可叠加）".to_string(),
             "变形活画" => "/敌方增益层".to_string(),
             _ if self.stacks != 1 => format!("×{}", self.stacks),
             _ => String::new(),
@@ -162,10 +162,9 @@ fn trait_speed_bonus_preview_inner(trait_name: &str, rules: &crate::balance::Bat
             multiplier: Some(rules.param_f64(240, 0.2)),
             description: "特性+20%".to_owned(),
         }],
-        // 先知（黑猫巫师）：回合开始若敌方技能可击败自己 +50/层，逐回合可叠加
-        // （YuJingTrait 式条件触发但引擎无层数上限，故只出单档，叠加语义写入描述）
-        "先知" => vec![TraitSpeedBonusEntry {
-            trait_name: "先知",
+        // 预警、先知按每层展示，避免把示例层数当成上限。
+        "预警" | "先知" => vec![TraitSpeedBonusEntry {
+            trait_name: if trait_name == "预警" { "预警" } else { "先知" },
             kind: "flat",
             stacks: 1,
             flat_value: Some(rules.param_i32(460, 50)),
@@ -181,25 +180,6 @@ fn trait_speed_bonus_preview_inner(trait_name: &str, rules: &crate::balance::Bat
             multiplier: None,
             description: "敌方每1层增益+5（可叠加）".to_owned(),
         }],
-        // 预警（#122 黑猫巫师）：+50/层，可累加至 2 层（两档展示）
-        "预警" => vec![
-            TraitSpeedBonusEntry {
-                trait_name: "预警",
-                kind: "flat",
-                stacks: 1,
-                flat_value: Some(rules.param_i32(460, 50)),
-                multiplier: None,
-                description: "特性+50".to_owned(),
-            },
-            TraitSpeedBonusEntry {
-                trait_name: "预警",
-                kind: "flat",
-                stacks: rules.param_i32(733, 2),
-                flat_value: Some(rules.param_i32(460, 50)),
-                multiplier: None,
-                description: "特性+50×2".to_owned(),
-            },
-        ],
         _ => Vec::new(),
     }
 }
@@ -208,14 +188,15 @@ fn trait_speed_bonus_preview_inner(trait_name: &str, rules: &crate::balance::Bat
 mod tests {
     use super::*;
 
-    /// 表值与引擎通道一致性抽检（哨兵 +50 / 预警两档 / 先知单档 / 变形活画 +5 档 /
+    /// 表值与引擎通道一致性抽检（哨兵 +50 / 预警单档 / 先知单档 / 变形活画 +5 档 /
     /// 未知名空数组）。
     #[test]
     fn preview_table_shape_and_values() {
         assert_eq!(trait_speed_bonus_preview("哨兵")[0].flat_value, Some(50));
         let yu = trait_speed_bonus_preview("预警");
-        assert_eq!(yu.len(), 2);
-        assert_eq!(yu[1].stacks, 2);
+        assert_eq!(yu.len(), 1);
+        assert_eq!(yu[0].trait_name, "预警");
+        assert_eq!(yu[0].stacks, 1);
         assert_eq!(trait_speed_bonus_preview("先知")[0].flat_value, Some(50));
         assert!(trait_speed_bonus_preview("不存在的特性").is_empty());
         // 变形活画：官方文本含速度 +5/层（on_turn_start 写入层数）⇒ 入表

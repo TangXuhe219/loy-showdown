@@ -1199,6 +1199,41 @@ mod tests {
         }
     }
 
+    #[test]
+    fn warning_persists_and_converts_without_an_extra_trigger() {
+        use crate::abilities::{r#trait::Trait, XianZhiTrait, YuJingTrait};
+        use crate::engine::effect_context::EngineContext;
+
+        let mut state = create_test_state();
+        let pet = state.sides[0].current_pet_mut();
+        pet.spec.trait_name = Some("预警".into());
+        pet.spec.has_leader_form = true;
+        pet.spec.leader_trait_name = Some("先知".into());
+        pet.spec.stats.speed = 200;
+        let base_speed = pet.effective_stats(&|_| 0.0).speed;
+        for (damage, expected) in [(100, 1), (100, 2), (99, 2), (100, 3)] {
+            let events = state.events.len();
+            state.phase_context.predicted_max_incoming_damage[0] = damage;
+            YuJingTrait.on_turn_start(&mut EngineContext::new(&mut state, 0, 1), 0);
+            assert_eq!(state.sides[0].current_pet().trait_buffs.get("预警"), Some(&expected));
+            if damage < 100 {
+                assert_eq!(state.events.len(), events);
+            }
+        }
+
+        let pet = state.sides[0].current_pet_mut();
+        assert!(pet.transform_to_leader());
+        assert_eq!(pet.effective_stats(&|_| 0.0).speed, base_speed + 150);
+        assert_eq!(XianZhiTrait.get_conditional_stat_bonus(pet, "attack"), 1.5);
+        for (damage, expected) in [(99, 3), (100, 4)] {
+            state.phase_context.predicted_max_incoming_damage[0] = damage;
+            XianZhiTrait.on_turn_start(&mut EngineContext::new(&mut state, 0, 1), 0);
+            let buffs = &state.sides[0].current_pet().trait_buffs;
+            assert!(!buffs.contains_key("预警"));
+            assert_eq!(buffs.get("先知"), Some(&expected));
+        }
+    }
+
     /// W48：1.5 复活扫描复活成功 → Revive 事件（player_id + pet_id + hp_after）。
     #[test]
     fn test_revive_emits_event() {
