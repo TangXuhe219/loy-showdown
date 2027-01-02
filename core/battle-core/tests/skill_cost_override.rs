@@ -428,3 +428,49 @@ fn thunder_does_not_boost_electric_skill_damage() {
     );
 }
 
+
+#[test]
+fn leader_wave_retains_soak_discount_without_growing_old_stacks() {
+    use battle_core::engine::SkillPhaseResolver;
+    use battle_core::models::battle_pet_spec::LeaderFormInfo;
+
+    let engine = engine();
+    for layers in 0..=2 {
+        let mut s = state();
+        let pet = s.sides[0].current_pet_mut();
+        pet.spec.trait_name = Some("浸润".into());
+        pet.spec.has_leader_form = true;
+        pet.spec.leader_form_infos = vec![LeaderFormInfo {
+            name: "圣水守护".into(),
+            trait_name: Some("浪潮".into()),
+            types: vec!["water".into()],
+            base_stats: None,
+        }];
+        let mut water = skill("测试水招", 2);
+        water.r#type = "water".into();
+        pet.spec.skills = vec![water, skill("测试普通招", 5)];
+
+        for _ in 0..layers {
+            engine.execute_turn(&mut s, use_skill(0), BattleAction::Wait);
+        }
+        engine.activate_evolution_power(&mut s, 0);
+        assert!(s.sides[0].current_pet().is_leader_transformed);
+
+        for waves in 0..=2 {
+            let pet = s.sides[0].current_pet();
+            assert_eq!(pet.trait_buffs.get("浸润").copied().unwrap_or(0), layers);
+            assert_eq!(pet.trait_buffs.get("浪潮").copied().unwrap_or(0), waves);
+            for (slot, base) in [2_i32, 5].into_iter().enumerate() {
+                let expected = (base - layers - 2 * waves).max(0);
+                let preview = SkillPhaseResolver::preview_effective_energy_cost(&s, &engine, 0, slot);
+                assert_eq!(preview, expected, "浸润 {layers} 浪潮 {waves} 槽 {slot}");
+                let mut trial = s.clone();
+                engine.execute_turn(&mut trial, use_skill(slot), BattleAction::Wait);
+                assert_eq!(pet.energy - trial.sides[0].current_pet().energy, expected);
+            }
+            if waves < 2 {
+                engine.execute_turn(&mut s, use_skill(0), BattleAction::Wait);
+            }
+        }
+    }
+}
