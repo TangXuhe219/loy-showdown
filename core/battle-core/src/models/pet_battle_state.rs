@@ -1651,7 +1651,8 @@ impl PetBattleState {
         // 2026-10-19（赤子之心「永久-2」）：permanentCostReduction 是永久键——
         // 不随换人/阵亡清除；其余 trait buff 按调用方谓词/瞬态语义处理。
         self.trait_buffs
-            .retain(|key, _| matches!(key.as_str(), "permanentCostReduction" | "化茧" | "_不死鸟_已用") || keep_trait_buff(key));
+            .retain(|key, _| matches!(key.as_str(), "permanentCostReduction" | "化茧" | "_不死鸟_已用")
+                || crate::season6::leaders::persists(key) || keep_trait_buff(key));
         self.buffs.clear();
         // 冻结触发的能耗修正随换下场清零（ADR-108 P0-1：「能耗不存续」；
         // 冻结层数本身换人保留，见 clear_switch_clearable_statuses）

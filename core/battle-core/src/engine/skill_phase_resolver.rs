@@ -2663,6 +2663,10 @@ impl SkillPhaseResolver {
             );
         }
 
+        if actual_main_damage > 0 {
+            Self::apply_ice_follow_up(state, engine, attacker_idx, defender_idx);
+        }
+
         // ── ADR-042：幻系附加伤害（重组「下一次攻击时额外造成 100% 幻系伤害」）──
         // 用户口径（2026-09-16）：可顺延、只要在场可跨回合；应对防御（本回合防御态）
         // 时为 3 倍。基 = 主段实际伤害（口径登记 ADR-042 D6，待实测校正）。
@@ -2766,6 +2770,9 @@ impl SkillPhaseResolver {
         // defenderDefeated 在阵亡结算前捕获（含星陨引爆致死），供 6.7 击败触发
         // 与步骤8 onAfterSkillDamage 使用（换人后仍视为本次击杀）。
         let defender_defeated = state.sides[defender_idx].current_pet().fainted;
+        if defender_defeated && skill.is_attack() && actual_main_damage > 0 {
+            crate::season6::leaders::reward(state, engine, attacker_idx);
+        }
         if defender_defeated {
             state.phase_context.chain_target = None;
             state.phase_context.pending_extra_burst_attacker = None;
@@ -6319,6 +6326,9 @@ impl SkillPhaseResolver {
             engine.ability_hooks.get_energy_cost_change_multiplier(state, attacker_idx);
         cost_change -= state.sides[attacker_idx].current_pet().neighbor_bonus(skill_index, "轴承支撑", engine.rules().param_i32(688, 1), engine.rules().param_i32(689, 1));
         energy_cost += (cost_multiplier * cost_change as f64).floor() as i32;
+        if let Some(season) = &engine.rules().season6 {
+            energy_cost -= crate::season6::leaders::discount(state, attacker_idx, season);
+        }
 
         // ── 非乘区通道（对齐 Dart：markCostDelta / burst / conditional 在乘区外）──
         // 蓄势印记：攻击技能能耗 +1/层（官方文本「全攻击技能威力+30%，且能耗+1」）
@@ -6397,5 +6407,88 @@ impl SkillPhaseResolver {
             return skill.energy_cost;
         }
         Self::read_effective_energy_cost(state, engine, side_idx, defender_idx, &skill, skill_index, Some(dark))
+    }
+}
+
+impl SkillPhaseResolver {
+    pub(super) fn preview_ice_follow_up(
+        state: &BattleState,
+        engine: &BattleEngine,
+        a: usize,
+        d: usize,
+    ) -> i32 {
+        let Some((k, count)) = crate::season6::leaders::follow_up(state, engine, a, d) else {
+            return 0;
+        };
+        Self::calculate_damage(state, engine, a, d, &k, 0, 1., 0, None)
+            .0
+            .saturating_mul(count)
+    }
+    fn apply_ice_follow_up(
+        state: &mut BattleState,
+        engine: &BattleEngine,
+        attacker_idx: usize,
+        defender_idx: usize,
+    ) {
+        use crate::abilities::ability_hooks::DamageSource;
+        let Some((extra, count)) =
+            crate::season6::leaders::follow_up(state, engine, attacker_idx, defender_idx)
+        else {
+            return;
+        };
+        for _ in 0..count {
+            let defender = state.sides[defender_idx].current_pet();
+            if defender.fainted || defender.current_hp <= 0 {
+                break;
+            }
+            let (damage, modifier, _, _, _) = Self::calculate_damage(
+                state,
+                engine,
+                attacker_idx,
+                defender_idx,
+                &extra,
+                0,
+                1.,
+                0,
+                None,
+            );
+            if damage <= 0 {
+                break;
+            }
+            let (lost, _, saved) = Self::apply_attack_packet(
+                state,
+                engine,
+                attacker_idx,
+                defender_idx,
+                damage,
+                DamageSource::MainSkill,
+            );
+            if saved {
+                Self::record_survival(state, defender_idx, DamageSource::MainSkill);
+            }
+            state.add_event(BattleEvent::Damage {
+                attacker_id: state.sides[attacker_idx].current_pet().spec.id.clone(),
+                defender_id: state.sides[defender_idx].current_pet().spec.id.clone(),
+                skill_id: extra.id.clone(),
+                skill_name: extra.name.clone(),
+                damage: lost,
+                defender_hp_after: state.sides[defender_idx].current_pet().current_hp,
+                hit_count: 1,
+                is_counter_success: false,
+                countered_skill_category: None,
+                derivation: None,
+            });
+            if lost > 0 {
+                engine.ability_hooks.on_after_taking_damage_mut(
+                    state,
+                    attacker_idx,
+                    defender_idx,
+                    &extra,
+                    lost,
+                    modifier,
+                    1,
+                );
+            }
+        }
     }
 }

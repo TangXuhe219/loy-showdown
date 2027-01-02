@@ -2,6 +2,7 @@
 //! the existing versioned rules. Skill fields and leader panels remain catalogue inputs.
 use crate::balance::BattleRules;
 use std::sync::Arc;
+pub(crate) mod leaders;
 
 macro_rules! slots {
     ($idx:ident, $schema:ident, $field:ident, $ty:ty, $($id:ident => ($name:literal, $min:expr, $max:expr)),+ $(,)?) => {

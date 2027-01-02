@@ -260,6 +260,9 @@ impl ResonancePhaseResolver {
 
             // 类型归一化（Android FFI 传中文名 / Web 传英文键），统一匹配标准键
             let type_key = resonance_type_key(&resonance_type);
+            if let Some(season) = &engine.rules().season6 {
+                crate::season6::leaders::resonate(state, type_key, season);
+            }
 
             // 结构化事件：共鸣魔法触发（resonance_type 归一化键，供 web RESONANCE_LABELS 反查）
             state.add_event(BattleEvent::Resonance {
