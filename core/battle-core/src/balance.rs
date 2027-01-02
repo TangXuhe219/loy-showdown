@@ -456,13 +456,20 @@ impl BattleRules {
         if self.version.is_none() || self.parameters.is_some() {
             return Err("invalid parameter binding");
         }
-        // These fields describe independent behavior proposals in #588.
-        // Keep their indices stable but never activate them through migration.
-        if [910, 920, 923, 924].iter().any(|&i| parameters.ints[i] != 0) {
+        // #652 permits only the explicit S2 poison-fang variant. Keep the
+        // pre-S2 proposal (mode 2) and the other #588 variants disabled.
+        if !matches!(parameters.ints[920], 0 | 1)
+            || [910, 923, 924].iter().any(|&i| parameters.ints[i] != 0)
+        {
             return Err("unsupported mechanism variant");
         }
         self.parameters = Some(Box::new(parameters));
         Ok(self)
+    }
+
+    pub(crate) fn poison_fang_debuff(&self) -> Option<(i32, i32)> {
+        let params = self.parameters.as_ref()?;
+        (params.ints[920] == 1).then(|| (params.ints[921], params.ints[922]))
     }
 
     pub(crate) fn has_parameters(&self) -> bool { self.parameters.is_some() }

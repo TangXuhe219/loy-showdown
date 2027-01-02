@@ -4888,6 +4888,72 @@ mod tests {
         assert_eq!(ctx.get_damage_multiplier(0), Some(0.54));
     }
 
+    #[test]
+    fn du_ya_versioned_poison_is_exclusive_and_respects_source() {
+        use crate::models::buff::{BuffKey, BuffType};
+        use crate::models::status_effect::StatusType;
+        use crate::parameters::{Parameters, SCHEMA, tests::inputs};
+
+        for (mode, first, second) in [(0, 4, 4), (1, 4, 4), (1, 3, 5)] {
+            let (mut ints, rates) = inputs();
+            for (key, value) in [
+                ("poison_fang.mode", mode),
+                ("poison_fang.first_stages", first),
+                ("poison_fang.second_stages", second),
+                ("du_ya_trait.extra_stacks", 2),
+            ] {
+                ints.iter_mut().find(|row| row.0 == key).unwrap().1 = value;
+            }
+            let params = Parameters::load(SCHEMA, &ints, &rates).unwrap();
+            let rules = crate::balance::sample("fang", 3, "", 0.0, 0)
+                .with_parameters(params).unwrap();
+            let engine = make_engine().with_rules(std::sync::Arc::new(rules));
+            let new_state = || {
+                let mut state = make_state(Some("毒牙"), None, "随便", 0, "status", None);
+                engine.bind_state_parameters(&mut state);
+                state
+            };
+            let observe = |state: &BattleState| {
+                let target = state.sides[1].current_pet();
+                let stages = |buff_type| {
+                    let key = BuffKey::Typed { buff_type, halved: false, source: None, from_trait: false };
+                    target.buffs.get(&key).map_or(0, |entry| entry.stacks)
+                };
+                (target.status_stacks(StatusType::Poison), stages(BuffType::Attack), stages(BuffType::Speed))
+            };
+            let mut state = new_state();
+            for n in 1..=2 {
+                engine.ability_hooks.with_status_callback(&mut state, 0, &mut |s| {
+                    s.sides[1].current_pet_mut().add_status(StatusType::Poison, 5);
+                });
+                let poison = if mode == 0 { 7 } else { 5 };
+                assert_eq!(observe(&state), (n * poison, -n * mode * first, -n * mode * second));
+                assert_eq!(state.sides[0].current_pet().inflicted_stat_drops, 2 * n * mode);
+            }
+
+            for (source, status, stacks, fainted, expected) in [
+                (1, StatusType::Poison, 5, false, 5),
+                (0, StatusType::Burn, 5, false, 0),
+                (0, StatusType::Poison, 0, false, 0),
+                (0, StatusType::Poison, 5, true, 5),
+            ] {
+                let mut state = new_state();
+                engine.ability_hooks.with_status_callback(&mut state, source, &mut |s| {
+                    let target = s.sides[1].current_pet_mut();
+                    if stacks > 0 {
+                        target.add_status(status, stacks);
+                    }
+                    if fainted {
+                        target.current_hp = 0;
+                        target.fainted = true;
+                    }
+                });
+                assert_eq!(observe(&state), (expected, 0, 0));
+                assert_eq!(state.sides[0].current_pet().inflicted_stat_drops, 0);
+            }
+        }
+    }
+
     /// side0 精灵带「毒牙」：其对手（side1）被挂 5 层中毒后，毒牙应追加 2 层（共 7）。
     #[test]
     fn test_du_ya_extra_poison_on_opponent_status_applied() {
