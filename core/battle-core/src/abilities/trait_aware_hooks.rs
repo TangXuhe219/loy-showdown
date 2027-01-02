@@ -863,6 +863,9 @@ impl AbilityHooks for TraitAwareHooks {
     }
 
     fn on_leader_transform(&self, state: &mut BattleState, side_idx: usize) {
+        if self.registry.rules.season6.is_some() {
+            crate::season6::leaders::transform(state, side_idx);
+        }
         if let Some(t) = self.trait_of(state, side_idx) {
             let mut ctx = EngineContext::new_status(state, side_idx).with_rules(&self.registry.rules);
             t.on_leader_transform(&mut ctx, side_idx);

@@ -69,6 +69,7 @@ pub struct BattleRules {
     version: Option<String>,
     pub(crate) catalog_digest: Option<[u8; 32]>,
     parameters: Option<Box<crate::parameters::Parameters>>,
+    pub(crate) season6: Option<std::sync::Arc<crate::season6::Season>>,
     matrix: Option<Box<TypeMatrix>>,
     amounts: Option<[i32; STATUS_FIELDS.len()]>,
     ints: [i32; INT_KEYS.len()],
@@ -104,6 +105,7 @@ impl BattleRules {
         version: None,
         catalog_digest: None,
         parameters: None,
+        season6: None,
         amounts: None, matrix: None,
         ints: [Weather::SNOW_FREEZE_STACKS, 2, 1],
         rates: [0.02, 0.02, 0.03],
@@ -129,7 +131,7 @@ impl BattleRules {
             let (_, min, max) = RATES[j];
             v.is_finite() && (min..=max).contains(&v)
         })?;
-        Ok(Self { version: Some(version.to_owned()), catalog_digest: None, parameters: None, ints, rates, amounts: None, matrix: None })
+        Ok(Self { version: Some(version.to_owned()), catalog_digest: None, parameters: None, season6: None, ints, rates, amounts: None, matrix: None })
     }
 
     pub const MATRIX_LAYOUT: u32 = 5;
@@ -219,6 +221,20 @@ impl BattleRules {
         if self.parameters.is_some() {
             field(&mut layout, crate::parameters::SCHEMA.as_bytes());
         }
+        if self.season6.is_some() {
+            field(&mut layout, b"battle.season6.v1.i32");
+            for &(key, lo, hi) in crate::season6::INTEGERS {
+                field(&mut layout, key.as_bytes());
+                field(&mut layout, &lo.to_le_bytes());
+                field(&mut layout, &hi.to_le_bytes());
+            }
+            field(&mut layout, b"battle.season6.v1.f64");
+            for &(key, lo, hi) in crate::season6::RATES {
+                field(&mut layout, key.as_bytes());
+                field(&mut layout, &canonical(lo));
+                field(&mut layout, &canonical(hi));
+            }
+        }
         if self.catalog_digest.is_some() { field(&mut layout, b"battle.catalog.v1"); }
         let layout: [u8; 32] = layout.finalize().into();
         let mut content = Sha256::new();
@@ -242,6 +258,10 @@ impl BattleRules {
         if let Some(values) = &self.parameters {
             for value in &values.ints { content.update(value.to_le_bytes()); }
             for &value in &values.rates { content.update(canonical(value)); }
+        }
+        if let Some(season) = &self.season6 {
+            for value in &season.ints { content.update(value.to_le_bytes()); }
+            for &value in &season.rates { content.update(canonical(value)); }
         }
         if let Some(digest) = self.catalog_digest { content.update(digest); }
         RulesIdentity { layout, content: content.finalize().into() }

@@ -32,6 +32,7 @@ pub mod models;
 pub mod abilities;
 pub mod balance;
 pub mod parameters;
+pub mod season6;
 pub mod rules_snapshot;
 pub mod skill_catalog;
 pub mod battle_catalog;

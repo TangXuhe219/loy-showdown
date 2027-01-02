@@ -631,7 +631,12 @@ pub fn predict_skill_damage(
     // 连击数与结算器同源派生（含连击增减通道），不再走 clamp 的保守下限（PR #491）。
     let hit_count = SkillPhaseResolver::derive_hit_count(state, engine, attacker_idx, skill);
 
-    single_damage * hit_count
+    let main = single_damage.saturating_mul(hit_count);
+    if main > 0 {
+        main.saturating_add(SkillPhaseResolver::preview_ice_follow_up(state, engine, attacker_idx, defender_idx))
+    } else {
+        main
+    }
 }
 
 #[cfg(test)]

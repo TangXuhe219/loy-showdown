@@ -14,6 +14,16 @@ pub struct TraitRegistry {
 
 impl TraitRegistry {
     pub(crate) fn bind_parameters(&mut self, rules: std::sync::Arc<crate::balance::BattleRules>) {
+        if self.rules.season6.is_some() || rules.season6.is_some() {
+            for &name in crate::season6::leaders::NAMES {
+                if let Some(season) = &rules.season6 {
+                    let handler = crate::season6::leaders::Leader(name, season.clone());
+                    self.traits.insert(name.to_owned(), Box::new(handler));
+                } else {
+                    self.traits.remove(name);
+                }
+            }
+        }
         for handler in self.traits.values_mut() {
             handler.bind_parameters(&rules);
         }

@@ -231,6 +231,9 @@ impl TurnEndPhaseResolver {
 
     /// ① 回合末特性 + 脱离检查。
     fn apply_turn_end_abilities(state: &mut BattleState, engine: &BattleEngine, side_idx: usize) -> bool {
+        if engine.rules().season6.is_some() {
+            crate::season6::leaders::end(state.sides[side_idx].current_pet_mut());
+        }
         // 阵亡精灵跳过整个回合末
         if state.sides[side_idx].current_pet().fainted || state.sides[side_idx].skip_to_end {
             // 换入当回合 skip_to_end 只跳过技能阶段；回合末被动 watcher（水波术/绵里藏针）
