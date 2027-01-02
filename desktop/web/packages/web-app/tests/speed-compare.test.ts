@@ -404,8 +404,8 @@ test('buildSpeedReference：速度严格降序，且满速基准 = 加速 + 速�
   }
 });
 
-// WASM 未就绪的 node 环境：注入预警两档桩（与引擎 trait_speed_preview 表同值），
-// 本测试验证的是「展开/去重逻辑」而非数值本身
+// WASM 未就绪的 node 环境：注入合成两档桩（引擎 trait_speed_preview 表自 #659 起预警为
+// 单档 +50/层（可叠加）；此处保留两档形状仅为覆盖「多档展开/去重逻辑」，不代表引擎表当前值）
 __setCachedWasmModuleForTests('damage-core', {
   trait_speed_bonus_preview: (name: string) =>
     name === '预警'

@@ -19128,8 +19128,9 @@ mod tests {
             sentry.contains("\"trait_name\":\"哨兵\"") && sentry.contains("\"flat_value\":50"),
             "{sentry}"
         );
-        // 预警两档（1层/2层）；先知 2026-09-28 补录（黑猫密探）
-        assert!(super::trait_speed_bonus_preview("预警".to_string()).contains("\"stacks\":2"));
+        // 预警单档 +50/层（可叠加）：#659 起无两档枚举（层数无上限）；先知 2026-09-28 补录（黑猫密探）
+        assert!(super::trait_speed_bonus_preview("预警".to_string()).contains("\"stacks\":1"));
+        assert!(super::trait_speed_bonus_preview("预警".to_string()).contains("/层（可叠加）"));
         assert!(super::trait_speed_bonus_preview("先知".to_string()).contains("\"flat_value\":50"));
         // 变形活画：2026-11-10 修正——官方文本含「速度+5/层」，引擎已有生产写入方
         // （BianXingHuoHuaTrait::on_turn_start）⇒ 入表，+5/层
