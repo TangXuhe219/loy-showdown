@@ -52,6 +52,8 @@ class SpeedRankingViewModelTest {
     fun `traitBonusPreview - parses engine json contract`() {
         TraitSpeedBonusPreview.querySource = { name ->
             when (name) {
+                // 合成两档桩：引擎表自 #659 起预警为单档 +50/层（可叠加），
+                // 此处保留两档形状仅为覆盖多档解析与 computeBonusSpeed 的叠层路径
                 "预警" -> """[{"trait_name":"预警","kind":"flat","stacks":1,"flat_value":50,"description":"特性+50"},
                     {"trait_name":"预警","kind":"flat","stacks":2,"flat_value":50,"description":"特性+50×2"}]"""
                 "虫群鼓舞" -> """[{"trait_name":"虫群鼓舞","kind":"multiplier","stacks":5,"multiplier":0.1,"description":"特性+50%（5只虫系队友×10%）"}]"""
