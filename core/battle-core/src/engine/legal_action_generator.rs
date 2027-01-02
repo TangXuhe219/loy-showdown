@@ -216,6 +216,9 @@ impl LegalActionGenerator {
             // 技能冷却检查
             // 技能冷却（单通道，键 = 技能名；含「一意孤行/有求必应」与威慑/
             // 破防/上锁——同键空间 ⇒ 多来源天然叠加，用户 2026-09-25 裁定）
+            if pet.blocks_devolved_skill(skill) {
+                continue;
+            }
             if skill.name == "疾风涡轮" || pet.skill_cooldowns.contains_key(&skill.name) {
                 continue;
             }
