@@ -7,7 +7,7 @@ pub struct Parameters {
     pub(crate) rates: Box<[f64]>,
 }
 
-fn collect<T: Copy + PartialOrd>(
+pub(crate) fn collect<T: Copy + PartialOrd>(
     schema: &[(&str, T, T)], rows: &[(&str, T)],
 ) -> Result<Box<[T]>, &'static str> {
     if rows.len() != schema.len() { return Err("incorrect parameter count"); }
